@@ -1,0 +1,412 @@
+import type {
+  FundingRate,
+  FundingStatus,
+  Instrument,
+  Kline,
+  OpenInterest,
+  OpenInterestStatus,
+} from "../market/types";
+import type {
+  BacktestCreate,
+  BacktestDetailOut,
+  BacktestSummaryOut,
+  StrategyOut,
+} from "../backtest/types";
+import type {
+  AccountCreate,
+  AccountOut,
+  AutoTradeConfigIn,
+  AutoTradeConfigOut,
+  AutoTradeRunOut,
+  FillOut,
+  FundingPaymentOut,
+  LeverageChangeIn,
+  LeverageChangeOut,
+  OrderCreate,
+  OrderOut,
+  OrderPreviewOut,
+  PendingOrderOut,
+  PositionOut,
+} from "../paper/types";
+import type {
+  UniverseCreate,
+  UniverseDetailOut,
+  UniverseMembershipUpdate,
+  UniverseOut,
+  UniversePatch,
+  UniverseSnapshotOut,
+} from "../universe/types";
+import type { FactorOut, ScreenerRequest, ScreenerResponse } from "../screener/types";
+import type { FactorEvalRequest, FactorEvalResponse } from "../factor/types";
+import type { MLModelCreate, MLModelDetailOut, MLModelSummaryOut } from "../models/types";
+import type { AuthModeOut, TokenResponse, UserOut } from "../auth/types";
+import { useAuthStore } from "../auth/authStore";
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+
+/** 单用户模式下没有 token,这里返回的空对象直接展开进 `headers` 就是
+ * 什么都不加——`get_current_user` 在单用户模式下压根不看这个请求头
+ * (见 app/auth/dependencies.py),前端也不需要区分"有没有 token"两条
+ * 代码路径。
+ */
+function authHeaders(): Record<string, string> {
+  const token = useAuthStore.getState().token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** 401 只有一种含义:当前 token 不可信(缺失/过期/伪造)——清掉本地 token,
+ * `App.tsx` 订阅同一份 store,`token` 变 `null` 会自动切回登录页,不需要
+ * 每个调用点各自处理"该不该跳登录页"。单用户模式下 `get_current_user`
+ * 不会返回 401,这段代码路径天然不会被触发。
+ */
+function handleUnauthorized(status: number): void {
+  if (status === 401) useAuthStore.getState().clear();
+}
+
+export interface HealthResponse {
+  status: "ok" | "degraded";
+  db: boolean;
+  redis: boolean;
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  const response = await fetch(`${API_BASE_URL}/health`);
+  if (!response.ok) {
+    throw new Error(`健康检查请求失败: ${response.status}`);
+  }
+  return response.json() as Promise<HealthResponse>;
+}
+
+async function getJSON<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const url = new URL(`${API_BASE_URL}${path}`);
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, String(value));
+  }
+  const response = await fetch(url, { headers: authHeaders() });
+  if (!response.ok) {
+    handleUnauthorized(response.status);
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.detail ?? `请求失败: ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export function fetchInstruments(params: { status?: string; exchange?: string } = {}) {
+  return getJSON<Instrument[]>(
+    "/api/instruments",
+    Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)) as Record<
+      string,
+      string
+    >,
+  );
+}
+
+export function fetchKlines(
+  exchange: string,
+  symbol: string,
+  interval: string,
+  limit: number,
+  opts: { start?: string; end?: string } = {},
+): Promise<Kline[]> {
+  const params: Record<string, string | number> = { exchange, symbol, interval, limit };
+  if (opts.start !== undefined) params.start = opts.start;
+  if (opts.end !== undefined) params.end = opts.end;
+  return getJSON<Kline[]>("/api/klines", params);
+}
+
+export function fetchFundingStatus(exchange: string, symbol: string): Promise<FundingStatus> {
+  return getJSON<FundingStatus>("/api/funding-status", { exchange, symbol });
+}
+
+export function fetchFundingRates(
+  exchange: string,
+  symbol: string,
+  limit: number,
+): Promise<FundingRate[]> {
+  return getJSON<FundingRate[]>("/api/funding-rates", { exchange, symbol, limit });
+}
+
+export function fetchOpenInterest(
+  exchange: string,
+  symbol: string,
+): Promise<OpenInterest | null> {
+  return getJSON<OpenInterest | null>("/api/open-interest", { exchange, symbol });
+}
+
+export function fetchOpenInterestHistory(
+  exchange: string,
+  symbol: string,
+  limit: number,
+): Promise<OpenInterest[]> {
+  return getJSON<OpenInterest[]>("/api/open-interest-history", { exchange, symbol, limit });
+}
+
+/** `fetchFundingStatus`/`fetchOpenInterest` 的批量版本——行情列表页
+ * (`MarketList.tsx`)曾经对页面上每个合约都各发一次请求轮询这两项数据,
+ * Gate.io 一家 889 个线性永续意味着每 30 秒上千次请求。这两个函数一次
+ * 请求覆盖任意多个合约,对应后端的批量端点。
+ */
+export function fetchFundingStatusBatch(
+  instruments: { exchange: string; symbol: string }[],
+): Promise<FundingStatus[]> {
+  return postJSON<FundingStatus[]>("/api/funding-status/batch", { instruments });
+}
+
+export function fetchOpenInterestBatch(
+  instruments: { exchange: string; symbol: string }[],
+): Promise<OpenInterestStatus[]> {
+  return postJSON<OpenInterestStatus[]>("/api/open-interest/batch", { instruments });
+}
+
+async function postJSON<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    handleUnauthorized(response.status);
+    const problem = await response.json().catch(() => null);
+    // FastAPI 校验失败(422)时 detail 是"字段路径 + 消息"的数组,不是字符串;
+    // 提交阶段的校验错误(未知策略、未知合约等)是字符串。两种都要能显示。
+    const detail = Array.isArray(problem?.detail)
+      ? problem.detail.map((d: { msg?: string }) => d.msg).join("; ")
+      : (problem?.detail ?? `请求失败: ${response.status}`);
+    throw new Error(detail);
+  }
+  return response.json() as Promise<T>;
+}
+
+export function fetchStrategies(): Promise<StrategyOut[]> {
+  return getJSON<StrategyOut[]>("/api/strategies");
+}
+
+export function createBacktest(body: BacktestCreate): Promise<BacktestSummaryOut> {
+  return postJSON<BacktestSummaryOut>("/api/backtests", body);
+}
+
+export function fetchBacktest(id: number): Promise<BacktestDetailOut> {
+  return getJSON<BacktestDetailOut>(`/api/backtests/${id}`);
+}
+
+export function fetchBacktests(): Promise<BacktestSummaryOut[]> {
+  return getJSON<BacktestSummaryOut[]>("/api/backtests");
+}
+
+/** WS 端点地址。`http(s)` → `ws(s)` 的替换只做一次,集中在这里,
+ * 避免各个调用点各自拼一遍容易拼错的协议前缀。 */
+export function marketWebSocketUrl(): string {
+  return `${API_BASE_URL.replace(/^http/, "ws")}/ws/market`;
+}
+
+async function patchJSON<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    handleUnauthorized(response.status);
+    const problem = await response.json().catch(() => null);
+    throw new Error(problem?.detail ?? `请求失败: ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+async function deleteJSON<T>(path: string): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, { method: "DELETE", headers: authHeaders() });
+  if (!response.ok) {
+    handleUnauthorized(response.status);
+    const problem = await response.json().catch(() => null);
+    throw new Error(problem?.detail ?? `请求失败: ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+/** 给返回 204 No Content 的 DELETE 端点用——`deleteJSON` 对空响应体调用
+ * `.json()` 会直接抛错,两者不能共用一个实现。 */
+async function deleteVoid(path: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}${path}`, { method: "DELETE", headers: authHeaders() });
+  if (!response.ok) {
+    handleUnauthorized(response.status);
+    const problem = await response.json().catch(() => null);
+    throw new Error(problem?.detail ?? `请求失败: ${response.status}`);
+  }
+}
+
+async function putJSON<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    handleUnauthorized(response.status);
+    const problem = await response.json().catch(() => null);
+    throw new Error(problem?.detail ?? `请求失败: ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+// --- 模拟盘(Task 24 API / Task 25 UI) ---
+
+export function createPaperAccount(body: AccountCreate): Promise<AccountOut> {
+  return postJSON<AccountOut>("/api/paper/accounts", body);
+}
+
+export function fetchPaperAccounts(): Promise<AccountOut[]> {
+  return getJSON<AccountOut[]>("/api/paper/accounts");
+}
+
+export function fetchPaperAccount(accountId: number): Promise<AccountOut> {
+  return getJSON<AccountOut>(`/api/paper/accounts/${accountId}`);
+}
+
+export function previewPaperOrder(accountId: number, body: OrderCreate): Promise<OrderPreviewOut> {
+  return postJSON<OrderPreviewOut>(`/api/paper/accounts/${accountId}/orders/preview`, body);
+}
+
+export function placePaperOrder(accountId: number, body: OrderCreate): Promise<OrderOut> {
+  return postJSON<OrderOut>(`/api/paper/accounts/${accountId}/orders`, body);
+}
+
+export function cancelPaperOrder(accountId: number, orderId: number): Promise<{ cancelled: boolean }> {
+  return deleteJSON<{ cancelled: boolean }>(`/api/paper/accounts/${accountId}/orders/${orderId}`);
+}
+
+export function changePaperLeverage(
+  accountId: number,
+  body: LeverageChangeIn,
+): Promise<LeverageChangeOut> {
+  return patchJSON<LeverageChangeOut>(`/api/paper/accounts/${accountId}/leverage`, body);
+}
+
+export function fetchPaperPositions(accountId: number): Promise<PositionOut[]> {
+  return getJSON<PositionOut[]>(`/api/paper/accounts/${accountId}/positions`);
+}
+
+export function fetchPaperPendingOrders(accountId: number): Promise<PendingOrderOut[]> {
+  return getJSON<PendingOrderOut[]>(`/api/paper/accounts/${accountId}/orders`);
+}
+
+export function fetchPaperFills(accountId: number): Promise<FillOut[]> {
+  return getJSON<FillOut[]>(`/api/paper/accounts/${accountId}/fills`);
+}
+
+export function fetchPaperFunding(accountId: number): Promise<FundingPaymentOut[]> {
+  return getJSON<FundingPaymentOut[]>(`/api/paper/accounts/${accountId}/funding`);
+}
+
+// --- 自动调仓(Phase D) ---
+
+export function upsertAutoTradeConfig(accountId: number, body: AutoTradeConfigIn): Promise<AutoTradeConfigOut> {
+  return putJSON<AutoTradeConfigOut>(`/api/paper/accounts/${accountId}/auto-trade`, body);
+}
+
+export function fetchAutoTradeConfig(accountId: number): Promise<AutoTradeConfigOut> {
+  return getJSON<AutoTradeConfigOut>(`/api/paper/accounts/${accountId}/auto-trade`);
+}
+
+export function deleteAutoTradeConfig(accountId: number): Promise<void> {
+  return deleteVoid(`/api/paper/accounts/${accountId}/auto-trade`);
+}
+
+export function resetAutoTradeKillSwitch(accountId: number): Promise<AutoTradeConfigOut> {
+  return postJSON<AutoTradeConfigOut>(`/api/paper/accounts/${accountId}/auto-trade/reset-kill-switch`, {});
+}
+
+export function fetchAutoTradeRuns(accountId: number): Promise<AutoTradeRunOut[]> {
+  return getJSON<AutoTradeRunOut[]>(`/api/paper/accounts/${accountId}/auto-trade/runs`);
+}
+
+export function paperAccountWebSocketUrl(accountId: number): string {
+  const base = `${API_BASE_URL.replace(/^http/, "ws")}/ws/paper/${accountId}`;
+  // 浏览器原生 WebSocket 不支持自定义请求头,鉴权凭证只能走查询参数
+  // ——与后端 `app/api/ws.py::paper_account_stream` 的 `?token=` 约定对应。
+  // 单用户模式下没有 token,不拼这个参数,后端也不会检查它。
+  const token = useAuthStore.getState().token;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+}
+
+// --- 标的池管理(Task 26 API / Task 30a UI) ---
+
+export function createUniverse(body: UniverseCreate): Promise<UniverseDetailOut> {
+  return postJSON<UniverseDetailOut>("/api/universes", body);
+}
+
+export function fetchUniverses(): Promise<UniverseOut[]> {
+  return getJSON<UniverseOut[]>("/api/universes");
+}
+
+export function fetchUniverse(universeId: number): Promise<UniverseDetailOut> {
+  return getJSON<UniverseDetailOut>(`/api/universes/${universeId}`);
+}
+
+export function patchUniverse(universeId: number, body: UniversePatch): Promise<UniverseOut> {
+  return patchJSON<UniverseOut>(`/api/universes/${universeId}`, body);
+}
+
+export function deleteUniverse(universeId: number): Promise<void> {
+  return deleteVoid(`/api/universes/${universeId}`);
+}
+
+export function updateUniverseMembership(
+  universeId: number,
+  body: UniverseMembershipUpdate,
+): Promise<UniverseSnapshotOut> {
+  return putJSON<UniverseSnapshotOut>(`/api/universes/${universeId}/membership`, body);
+}
+
+export function fetchUniverseSnapshots(universeId: number): Promise<UniverseSnapshotOut[]> {
+  return getJSON<UniverseSnapshotOut[]>(`/api/universes/${universeId}/snapshots`);
+}
+
+export function fetchUniverseSymbolsAt(universeId: number, ts: string): Promise<UniverseSnapshotOut> {
+  return getJSON<UniverseSnapshotOut>(`/api/universes/${universeId}/symbols-at`, { ts });
+}
+
+// --- 选股与因子(Task 29 API / Task 30b UI) ---
+
+export function fetchFactors(): Promise<FactorOut[]> {
+  return getJSON<FactorOut[]>("/api/factors");
+}
+
+export function runScreener(body: ScreenerRequest): Promise<ScreenerResponse> {
+  return postJSON<ScreenerResponse>("/api/screener", body);
+}
+
+export function runFactorEval(body: FactorEvalRequest): Promise<FactorEvalResponse> {
+  return postJSON<FactorEvalResponse>("/api/factor-eval", body);
+}
+
+// --- ML 模型训练(Phase A API / Phase C UI) ---
+
+export function createMLModel(body: MLModelCreate): Promise<MLModelSummaryOut> {
+  return postJSON<MLModelSummaryOut>("/api/ml-models", body);
+}
+
+export function fetchMLModel(id: number): Promise<MLModelDetailOut> {
+  return getJSON<MLModelDetailOut>(`/api/ml-models/${id}`);
+}
+
+export function fetchMLModels(): Promise<MLModelSummaryOut[]> {
+  return getJSON<MLModelSummaryOut[]>("/api/ml-models");
+}
+
+// --- 鉴权(Task 32) ---
+
+export function fetchAuthMode(): Promise<AuthModeOut> {
+  return getJSON<AuthModeOut>("/api/auth/mode");
+}
+
+export function register(email: string, password: string): Promise<TokenResponse> {
+  return postJSON<TokenResponse>("/api/auth/register", { email, password });
+}
+
+export function login(email: string, password: string): Promise<TokenResponse> {
+  return postJSON<TokenResponse>("/api/auth/login", { email, password });
+}
+
+export function fetchMe(): Promise<UserOut> {
+  return getJSON<UserOut>("/api/auth/me");
+}

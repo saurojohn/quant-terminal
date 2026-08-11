@@ -1,0 +1,141 @@
+name: quant-terminal
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg17
+    container_name: qt-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -q suppresses output; without it a healthy check still logs to container stdout
+      test: ["CMD-SHELL", "pg_isready -q -U ${POSTGRES_USER:-quant} -d ${POSTGRES_DB:-quant_terminal}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: qt-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # 一次性任务:跑完 `alembic upgrade head` 就退出(退出码 0)。backend/worker
+  # 都 `depends_on: migrate: condition: service_completed_successfully`——
+  # 两个长驻服务谁先启动不确定,但谁都不能在迁移跑完之前连库,拆成独立的
+  # 一次性服务比在 backend 的 CMD 里"启动前先跑一遍迁移"更明确,也让
+  # "手动单独重跑一次迁移"这个操作(`docker compose run --rm migrate`)
+  # 不需要临时拼一条命令。
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-migrate
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+    command: ["uv", "run", "alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-backend
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
+      AUTH_MODE: ${AUTH_MODE:-single}
+      JWT_SECRET: ${JWT_SECRET:-change-me-before-enabling-multi-user-mode}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Source is mounted so edits reload without a rebuild. `uv run` resolves against
+    # the image's baked-in .venv (UV_PROJECT_ENVIRONMENT), which the mount does not shadow.
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic
+    restart: unless-stopped
+
+  # 异步执行回测(arq)——没有它,`POST /api/backtests` 提交的任务会一直
+  # 停在 `pending`,永远没有进程去消费队列。跟 backend 是同一个镜像,
+  # 只是换了 command:业务代码(app.worker.WorkerSettings)本来就是
+  # 为"回测与模拟盘共用同一套内核"设计的,构建两份镜像没有必要。
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-worker
+    command: ["uv", "run", "arq", "app.worker.WorkerSettings"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/app:/app/app
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # 浏览器跑在宿主机上,访问的是发布到宿主机的端口,不是容器内部的
+        # docker 网络地址——`VITE_API_BASE_URL` 因此必须指向 `localhost:
+        # ${API_PORT}`,不能填 `http://backend:8000`(那个地址从容器网络
+        # 内部可达,从宿主机浏览器里不可达)。
+        VITE_API_BASE_URL: http://localhost:${API_PORT:-8000}
+    container_name: qt-frontend
+    ports:
+      - "${FRONTEND_PORT:-5173}:8080"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

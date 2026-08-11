@@ -1,0 +1,173 @@
+"""内置轮动策略注册表(Task 21)。
+
+回测 API 收到的是"字符串 key + 参数字典",引擎要的是一个已配置好的
+`RotationStrategy` 实例——这层翻译就是本模块存在的全部意义。
+
+`params_schema()` 的输出还落库到 `Strategy.params_schema`(Task 22 前端据此
+动态生成参数表单),所以字段描述要写得让不熟悉代码的人也能看懂在配什么。
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal, DecimalException
+from typing import Any, cast
+
+from app.strategies.examples import FundingCarry, MomentumRotation, VolatilityAdjustedMomentum
+from app.strategies.rotation import RotationStrategy
+from app.strategies.schedule import period_to_timedelta
+from app.strategies.weighting import Weighting
+
+
+class UnknownStrategyError(ValueError):
+    """请求了注册表里不存在的策略 key。"""
+
+
+class InvalidStrategyParamsError(ValueError):
+    """参数名或参数值不合法。"""
+
+
+@dataclass(frozen=True)
+class ParamField:
+    type: str
+    """`"int" | "decimal" | "bool" | "weighting" | "period"`,决定校验与前端控件。"""
+
+    default: Any
+    description: str
+
+
+@dataclass(frozen=True)
+class StrategyDescriptor:
+    key: str
+    display_name: str
+    description: str
+    cls: type[RotationStrategy]
+    params: dict[str, ParamField] = field(default_factory=dict)
+
+
+def _common_params(cls: type[RotationStrategy]) -> dict[str, ParamField]:
+    return {
+        "rebalance": ParamField(
+            "period", cls.rebalance, "调仓周期,格式 <数字><m/h/d>(如 4h、1d),或 1w"
+        ),
+        "top_n": ParamField("int", cls.top_n, "做多(以及做空,若开启)的标的数"),
+        "weighting": ParamField(
+            "weighting", cls.weighting.value, "权重分配方案:等权/打分比例/逆波动率/风险平价"
+        ),
+        "leverage": ParamField(
+            "decimal", str(cls.leverage), "目标组合杠杆——总敞口相对权益的倍数,不是保证金杠杆"
+        ),
+        "allow_short": ParamField("bool", cls.allow_short, "是否同时做空打分最低的 top_n 个标的"),
+    }
+
+
+REGISTRY: dict[str, StrategyDescriptor] = {
+    "momentum_rotation": StrategyDescriptor(
+        key="momentum_rotation",
+        display_name="动量轮动",
+        description="按过去 N 根 bar 的累计收益打分,做多最强的几个。",
+        cls=MomentumRotation,
+        params={
+            **_common_params(MomentumRotation),
+            "lookback": ParamField("int", MomentumRotation.lookback, "打分所需的历史 bar 数"),
+        },
+    ),
+    "volatility_adjusted_momentum": StrategyDescriptor(
+        key="volatility_adjusted_momentum",
+        display_name="波动率调整动量",
+        description="用收益/波动率打分,按风险平价分配权重。",
+        cls=VolatilityAdjustedMomentum,
+        params={
+            **_common_params(VolatilityAdjustedMomentum),
+            "lookback": ParamField(
+                "int", VolatilityAdjustedMomentum.lookback, "打分与协方差估计所需的历史 bar 数"
+            ),
+        },
+    ),
+    "funding_carry": StrategyDescriptor(
+        key="funding_carry",
+        display_name="资金费率套利(裸腿)",
+        description=(
+            "做多资金费率最负的合约,收取多头方向的资金费。"
+            "⚠️ 未对冲价格风险,极端费率往往伴随单边行情。"
+        ),
+        cls=FundingCarry,
+        params=_common_params(FundingCarry),
+    ),
+}
+
+
+def list_strategies() -> list[StrategyDescriptor]:
+    return [REGISTRY[key] for key in sorted(REGISTRY)]
+
+
+def _get(key: str) -> StrategyDescriptor:
+    descriptor = REGISTRY.get(key)
+    if descriptor is None:
+        raise UnknownStrategyError(f"未知策略 {key!r},可选:{', '.join(sorted(REGISTRY))}")
+    return descriptor
+
+
+def params_schema(key: str) -> dict[str, Any]:
+    descriptor = _get(key)
+    return {
+        name: {"type": f.type, "default": f.default, "description": f.description}
+        for name, f in descriptor.params.items()
+    }
+
+
+def build_strategy(key: str, params: Mapping[str, Any]) -> RotationStrategy:
+    """按 key 构造策略实例,并用 `params` 覆盖声明式参数。
+
+    **必须在构造前把覆盖值定成类属性,再实例化**——不能"先 `cls()` 再逐个
+    赋值给实例"。`RotationStrategy.__init__` 在构造那一刻就用 `self.rebalance`
+    建好了 `RebalanceSchedule`;构造后再改实例的 `rebalance`,调度器用的
+    还是旧值,配置看起来生效、实际没生效,是本项目反复出现过的那类坑
+    (Task 19 的 `_schedule` 就是因为这个原因不能是类属性)。
+    """
+    descriptor = _get(key)
+    unknown = set(params) - set(descriptor.params)
+    if unknown:
+        raise InvalidStrategyParamsError(
+            f"{key} 不支持这些参数:{', '.join(sorted(unknown))}"
+        )
+
+    overrides = {
+        name: _coerce(name, descriptor.params[name].type, value)
+        for name, value in params.items()
+    }
+    if not overrides:
+        return descriptor.cls()
+
+    configured = cast(
+        "type[RotationStrategy]",
+        type(f"{descriptor.cls.__name__}Configured", (descriptor.cls,), overrides),
+    )
+    return configured()
+
+
+def _coerce(name: str, type_name: str, value: Any) -> Any:
+    try:
+        if type_name == "int":
+            coerced_int = int(value)
+            if coerced_int <= 0:
+                raise ValueError("必须为正整数")
+            return coerced_int
+        if type_name == "decimal":
+            coerced_decimal = Decimal(str(value))
+            if coerced_decimal <= 0:
+                raise ValueError("必须为正数")
+            return coerced_decimal
+        if type_name == "bool":
+            if not isinstance(value, bool):
+                raise ValueError("必须为布尔值")
+            return value
+        if type_name == "weighting":
+            return Weighting(value)
+        if type_name == "period":
+            text = str(value)
+            if text != "1w":
+                period_to_timedelta(text)  # 只借用它的校验,格式不对会抛 ValueError
+            return text
+    except (ValueError, DecimalException) as exc:
+        raise InvalidStrategyParamsError(f"参数 {name!r} 的值 {value!r} 不合法:{exc}") from exc
+    raise AssertionError(f"未知的参数类型 {type_name!r}(注册表定义有误)")

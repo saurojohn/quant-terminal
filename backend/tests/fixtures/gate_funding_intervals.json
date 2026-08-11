@@ -1,0 +1,3558 @@
+{
+ "0G_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "1INCH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "2Z_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "4_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AAL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AAOI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AAPLX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AAPU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AAVE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ABBV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ABNB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ACE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ACH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ACN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ACT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ACU_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ADA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ADBE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ADI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ADSK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AEON_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AERO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AEVO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AGG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AGLD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AGT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AIGENSYN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AIN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AIOT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AIO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AIXBT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AKESO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AKE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AKT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ALAB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ALB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ALCH_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ALGO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ALICE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ALLO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ALL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ALPINE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ALT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMAT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMEC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMGN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMKR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMZNX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AMZU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ANDURIL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ANET_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ANIME_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ANKR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ANTA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ANTHROPIC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "APD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "APE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "APH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "API3_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "APP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "APR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "APT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ARB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ARC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ARIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ARKM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ARK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ARM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ARPA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ARX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ASML_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ASR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ASTEROID_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ASTER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ASTR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ASTS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ASX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ATH_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ATOM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AUCTION_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AUS200_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AVAAI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AVAX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AVA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "AVGO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AVNT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AWE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AXS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AXTI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "AZTEC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "A_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "B2_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "B3_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BABA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BABY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BAC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BANANAS31_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BANANA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BAND_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BANK_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BAN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BARD_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BASED_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BAS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BAT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BCH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BEAMX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BEAT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BEL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BERA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BGSC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BICO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BIGTIME_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BILL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BIO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BIRB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BITO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BKNG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BLEND_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BLESS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BLUAI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BLUEFOCUS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BLUR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BMNR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BMT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BNB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BNT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BOB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BOE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BOME_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BONK_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BOTZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BOT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BRETT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BREV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BRKB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BROCCOLIF3B_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BROCCOLI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BSB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BSP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BSV_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BSX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BTC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BTGOON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BTR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BTW_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BUD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BULLA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "BVOL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BWXT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BYD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "BZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "B_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "C98_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CAKE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CAMBRICON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CAP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CARR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CARV_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CATI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CATL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CAT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CBRS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CCJ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CCL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CEG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CELO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CELR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CETUS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CFG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CFX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CGNX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CGPT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CHEEMS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CHILLGUY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CHIP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CHR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CHZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CIEN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CITIC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CKB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CLANKER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CLO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CLS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CMCSA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CMI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CMOC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COAI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COF_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COHR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COINX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COLLECT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "COMP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COOKIE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "COP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CORE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COST_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "COTI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "COW_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CPNG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CRCLX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CRDO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CRM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CROSS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CRO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CRV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CRWV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CSCO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CTC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CTK_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CTR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "CTSI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CVC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CVS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CVX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CXMT_USDT": {
+  "interval_hours": 1,
+  "offset_seconds": 0
+ },
+ "CYBER_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "CYS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "C_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DAM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DASH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DATA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DDOG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DEEPTECH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DEEP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DELL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DEXE_USDT": {
+  "interval_hours": 1,
+  "offset_seconds": 0
+ },
+ "DFDVX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DIS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DKNG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DOGE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DOGS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DOLO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DOOD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DOT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DRAM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DRIFT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "DSBJ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DUSK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DYDX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "DYM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "EBAY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EDEN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EDGEX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "EDGE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "EDU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EEM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EGLD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EIGEN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ELSA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ENA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ENJ_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ENSO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ENS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EOPTOLINK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EPIC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ERA_USDT": {
+  "interval_hours": 1,
+  "offset_seconds": 0
+ },
+ "ESPORTS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ESP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ETC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ETHFI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ETHW_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ETH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EUL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "EURUSD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EVAA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EVOL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EWJ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EWT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EWY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "EWZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FARTCOIN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FCX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FENGHUA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FET_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FF_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FHE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FIDA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FIGHT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FII_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FIL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FIX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLEX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLNC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLOCK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLOKI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLOW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FLUID_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FLUX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FOGO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FOLKS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FORM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FOXA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FRAX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "FSLR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "FUTUON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "F_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GAIB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GALA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GAS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GBPUSD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GDX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GEELY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GENIUS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GER40_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GEV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GGLL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GIGADEV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GIGGLE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GILD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GLD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GLM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GLW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GME_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GMT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GMX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GOAT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GOOGLX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GPS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GRAM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GRASS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GRIFFAIN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GRT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GRVT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GUA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GUN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "GVZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "GWEI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "G_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HAEDAL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HANA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HBAR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HEI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HEMI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HFT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HHGRACE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HIMS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HIVE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HK50_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HMSTR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HNT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HOLO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HOME_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HOODX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HPE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HPSP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HSBC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HSCHKD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HTGD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "HUMA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HYPER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HYPE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "HYUNDAI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "H_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "IAU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IBB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IBIT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IBM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ICNT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ICP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ICX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IDOL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ID_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "IEFA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IEIT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ILV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IMX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "INFQ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "INIT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "INJ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "INTC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "INTU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "INTW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "INX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "IN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "IONQ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IOST_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IOTA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IOTX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "IREN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IRYS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ISRG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IVV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "IWM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JASMY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JCI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JCT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "JDON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JELLYJELLY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "JMKE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JNJ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JOE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JPM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JPN225_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JST_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "JTO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "JUP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "JUSUNG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KAIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KAITO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KALSHI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KAS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KAT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KAVA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KBHLD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KBLAM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KERNEL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KGEN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KIMI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KIOXIA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KITE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KLAC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KMNO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KNC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KOMA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "KORU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KR200_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KSM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KSTR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KUAISHOU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "KWEB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LAB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LAYER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LDO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LENOVO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LIGHT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LINEA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LINK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LIN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LISTA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LITE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LIT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LLY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LMT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LONGSYS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LPT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LQD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LQTY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LRCX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LRC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LSK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LTC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LUMIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "LUNA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LUNC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LUNR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "LYN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MAGIC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MAGMA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MANA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MANTA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MANTRA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MAR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MASK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MAVIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MAV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MBABYDOGE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MCD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MCHP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MDB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MEGA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MEITUAN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MELANIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MELI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MEME_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MERL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "METAX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "METIS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "METU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MET_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MEW_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ME_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MINA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MINIMAXHKD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MINIMAX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MIRA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MITO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MMT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MNT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MOCA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MOG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MONTAGE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MON_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MOODENG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MORPHO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MOVE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MOVR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MPWR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MRK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MRVL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MSFT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MSFU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MSTRX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MTL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MUBARAK_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "MUFG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MUU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MVLL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "MYX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "M_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NAORIS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "NAS100_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NAURA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NBIS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NEAR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NEE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NEO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NES_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "NEURALINK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NEWT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NFLX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NIGHT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NIL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "NKE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NMR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NOC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NOK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NOM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "NOT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "NOW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NVDAX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NVDL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NVO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NXPC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "NXT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "OGN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "OG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "OKB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ONDO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ONDS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ONE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ONG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ONT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ON_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "OPENAI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "OPEN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "OPG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "OPN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "OP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ORCA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ORCLX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ORDER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ORDI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "O_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PANW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PARTI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PAXG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PAYP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PDD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PENDLE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PENGU_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PENG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PEOPLE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PEPE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PEP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PFE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PG_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PHA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PIEVERSE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PIPPIN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PIXEL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PLAY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PLTRX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PLUME_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PNUT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "POLYMARKET_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "POLYX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "POL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "POPCAT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "POPMART_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "POWER_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "POWR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PRL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PROMPT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PROM_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PROS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PROVE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PSG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PTB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PUMP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PUNDIX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "PYPL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "PYTH_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "QCOM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "QNTX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "QNT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "QQQX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "QTUM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "Q_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RARE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RATS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RAVE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RAY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RDDTON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RDW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RECALL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RED_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RENDER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RESOLV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "REZ_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RIF_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RIVER_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "RIVN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RKLB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RLC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RLS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ROBO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ROKU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ROK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ROSE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RPL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RSR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RTX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RUNE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "RVN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SAFE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SAGA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SAHARA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SAMSUNGEM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SAMSUNG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SAND_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SAPIEN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SATS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SBP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SCHW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SCRT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SCR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SEI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SENT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SFP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SHAZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SHELL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SHIB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SHLD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SHOP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SHTECH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SIGN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SIREN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SKDD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SKHYNIX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SKHY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SKL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SKR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SKSQUARE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SKUU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SKYAI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SKY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SLP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SLVON_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SLX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SMCI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SMH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SMIC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SNDK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SNOW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SNXX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SNX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOFI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOLV_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SOL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOMI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SONIC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SONY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOON_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SOPH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOXL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOXS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SOXX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SPACE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SPCX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SPELL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SPK_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SPOT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SPX500_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SPX_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SPYM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SPYX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SQD_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SQQQ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SSV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "STABLE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STAR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STBL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STEEM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "STG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "STORJ_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STRC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "STRK_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "STX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SUI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SUNAC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SUNGROW_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SUN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SUPER_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SUSHI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SWARMS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "SYK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "SYRUP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "S_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TAC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TAG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TAIKO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TAKE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TAO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TBT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TENCENTHKD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TENCENT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TER_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TFC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "THETA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "THE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TJX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TLM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TLT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TMF_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TMO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TMUS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TNSR_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TOSHI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TOWNS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TQQQX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TRADOOR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TRAHK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TRB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TREE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TRIA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TRUMP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TRUST_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TRUTH_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TRX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TSEM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TSLAX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TSLL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TSM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TSTBSC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TTWO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TURBO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TURTLE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TUT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "TW88_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TWLO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TWT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TXN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "TZA_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "T_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "UAI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UBER_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "UK100_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UMA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "UNH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UNIS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UNITREE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UNI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "UP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "URNM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "US2000_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "US30_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "USAR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "USD1_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "USDC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "USELESS_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "USTC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "USUAL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "US_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "UVXY_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VANA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VANRY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VCX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VELODROME_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VELO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VELVET_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VET_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VINE_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VIRTUAL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VOLX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VOO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VRT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "VTHO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VVV_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "VZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "V_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WAL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "WAXP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "WCT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WDC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WEN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WET_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WFC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WIF_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "WLD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WLFI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "WMT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WOO_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "WUXIAPPTEC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "W_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XAG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XAI_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XAL_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XAN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XAUT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XAU_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XBI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XCN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XCU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XDC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XIAOMIHKD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XIAOMI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XLE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XLF_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XLK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XLM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XLU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XLV_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XMR_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XNI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XNO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XNY_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XOM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XPB_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XPD_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XPIN_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XPL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XPT_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "XRP_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XTZ_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XUNCE_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "XVS_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "YB_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "YFI_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "YGG_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "YJTECH_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "YOFC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZAMA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZBCN_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZBT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZEC_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZEREBRO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZEST_USDT": {
+  "interval_hours": 1,
+  "offset_seconds": 0
+ },
+ "ZETA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZHIPUHKD_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZHIPU_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZIJINMINING_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZIL_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZJINNOLIGHT_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZKC_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZKP_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZK_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZM_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "ZORA_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZRO_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ },
+ "ZRX_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "\u5e01\u5b89\u4eba\u751f_USDT": {
+  "interval_hours": 8,
+  "offset_seconds": 0
+ },
+ "\u9f99\u867e_USDT": {
+  "interval_hours": 4,
+  "offset_seconds": 0
+ }
+}

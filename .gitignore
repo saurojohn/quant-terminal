@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Env
+.env
+.env.local
+
+# ML model artifacts (trained binaries, regenerable via training jobs)
+backend/data/
+
+# OS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

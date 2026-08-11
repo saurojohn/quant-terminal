@@ -1,0 +1,63 @@
+.rebalance-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  font-size: 0.85rem;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.rebalance-table-status {
+  color: #888;
+  padding: 1rem;
+}
+
+.rebalance-table-entry {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+}
+
+.rebalance-table-entry summary {
+  cursor: pointer;
+  color: #ccc;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.rebalance-table-badge {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  background: #1e293b;
+  border-radius: 4px;
+  padding: 0.1rem 0.4rem;
+}
+
+.rebalance-table-badge--warn {
+  color: #facc15;
+  background: #3f2f0a;
+}
+
+.rebalance-table-entry table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.rebalance-table-entry th,
+.rebalance-table-entry td {
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid #262626;
+}
+
+.rebalance-table-skipped {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  color: #facc15;
+  font-size: 0.8rem;
+}

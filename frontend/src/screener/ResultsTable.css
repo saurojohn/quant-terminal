@@ -1,0 +1,45 @@
+.results-table-status {
+  color: #888;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  padding: 1rem 0;
+}
+
+.results-table-wrap {
+  overflow-x: auto;
+}
+
+.results-table {
+  border-collapse: collapse;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.85rem;
+  color: #e6e6e6;
+  width: 100%;
+}
+
+.results-table th,
+.results-table td {
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid #262626;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.results-table th:nth-child(1),
+.results-table th:nth-child(2),
+.results-table td:nth-child(1),
+.results-table td:nth-child(2) {
+  text-align: left;
+}
+
+.results-table-row {
+  cursor: pointer;
+}
+
+.results-table-row:hover {
+  outline: 1px solid #3b82f6;
+}
+
+.results-table-rank {
+  color: #999;
+  font-size: 0.75rem;
+}

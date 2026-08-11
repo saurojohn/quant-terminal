@@ -1,0 +1,206 @@
+.auto-trade-form {
+  width: 100%;
+  max-width: 720px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.auto-trade-form h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.auto-trade-form h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.88rem;
+  color: #bbb;
+}
+
+.auto-trade-form-warning {
+  background: #201a08;
+  border: 1px solid #6b5215;
+  border-radius: 6px;
+  color: #facc15;
+  font-size: 0.8rem;
+  padding: 0.5rem 0.7rem;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.auto-trade-form-kill-switch {
+  background: #200808;
+  border: 1px solid #6b1515;
+  border-radius: 6px;
+  color: #f87171;
+  font-size: 0.85rem;
+  padding: 0.6rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.auto-trade-form-kill-switch-reason {
+  color: #fca5a5;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  display: block;
+  max-height: 6rem;
+  overflow-y: auto;
+}
+
+.auto-trade-form-kill-switch button {
+  align-self: flex-start;
+  background: #f87171;
+  color: #200808;
+  border: none;
+  border-radius: 6px;
+  padding: 0.4rem 0.8rem;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-trade-form-kill-switch button:disabled {
+  background: #555;
+  color: #aaa;
+  cursor: not-allowed;
+}
+
+.auto-trade-form form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.auto-trade-form-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.auto-trade-form-row label {
+  min-width: 11rem;
+  color: #bbb;
+  font-size: 0.88rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.auto-trade-form-row input[type="text"],
+.auto-trade-form-row input[type="number"],
+.auto-trade-form-row select {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e6e6e6;
+  padding: 0.35rem 0.55rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+  flex: 1;
+}
+
+.auto-trade-form-error {
+  color: #f87171;
+  font-size: 0.78rem;
+}
+
+.auto-trade-form-hint {
+  color: #888;
+  font-size: 0.78rem;
+}
+
+.auto-trade-form-safety {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.auto-trade-form-safety legend {
+  color: #bbb;
+  font-size: 0.82rem;
+  padding: 0 0.3rem;
+}
+
+.auto-trade-form-actions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.auto-trade-form button[type="submit"] {
+  background: #22c55e;
+  color: #0a0a0a;
+  border: none;
+  border-radius: 6px;
+  padding: 0.55rem 1rem;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-trade-form button[type="submit"]:disabled {
+  background: #333;
+  color: #888;
+  cursor: not-allowed;
+}
+
+.auto-trade-form-delete {
+  background: none;
+  border: 1px solid #6b1515;
+  color: #f87171;
+  border-radius: 6px;
+  padding: 0.55rem 1rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.auto-trade-form-delete:disabled {
+  color: #888;
+  border-color: #333;
+  cursor: not-allowed;
+}
+
+.auto-trade-form-status {
+  color: #888;
+  padding: 1rem;
+}
+
+.auto-trade-form-status--error {
+  color: #f87171;
+}
+
+.auto-trade-form-meta {
+  color: #888;
+  font-size: 0.78rem;
+}
+
+.auto-trade-form-runs table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+
+.auto-trade-form-runs th,
+.auto-trade-form-runs td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #222;
+}
+
+.auto-trade-form-runs th {
+  color: #888;
+  font-weight: 500;
+}
+
+.auto-trade-form-run-row--error td {
+  color: #f87171;
+}

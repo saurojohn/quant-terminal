@@ -1,0 +1,133 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AutoTradeConfigForm } from "./AutoTradeConfigForm";
+import * as apiClient from "../api/client";
+import type { AutoTradeConfigOut, AutoTradeRunOut } from "./types";
+import type { MLModelSummaryOut } from "../models/types";
+
+const MODELS: MLModelSummaryOut[] = [
+  {
+    id: 4, name: "phase-b-verify", status: "completed", algorithm: "ridge", progress_pct: 100,
+    universe_id: 10, target_horizon: 1, created_at: "2026-08-11T00:00:00Z", finished_at: "2026-08-11T00:01:00Z",
+    error: null,
+  },
+  {
+    id: 6, name: "still-training", status: "running", algorithm: "ridge", progress_pct: 40,
+    universe_id: 10, target_horizon: 1, created_at: "2026-08-11T00:00:00Z", finished_at: null, error: null,
+  },
+];
+
+const UNIVERSES = [{ id: 10, name: "E2E演练池" }];
+
+function config(overrides: Partial<AutoTradeConfigOut> = {}): AutoTradeConfigOut {
+  return {
+    account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
+    leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
+    margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
+    kill_switch_tripped: false, kill_switch_reason: null, last_run_at: "2026-08-11T13:30:00Z",
+    created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:30:01Z",
+    ...overrides,
+  };
+}
+
+function run(overrides: Partial<AutoTradeRunOut> = {}): AutoTradeRunOut {
+  return {
+    id: 1, account_id: 51, ts: "2026-08-11T13:30:00Z",
+    target_weights: { "ETH/USDT:USDT": "1" }, achieved_weights: { "ETH/USDT:USDT": "0.9" },
+    skipped: [], scaled_down: "0.9", order_count: 1, error: null, created_at: "2026-08-11T13:30:01Z",
+    ...overrides,
+  };
+}
+
+function renderForm(accountId = 51) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AutoTradeConfigForm accountId={accountId} />
+    </QueryClientProvider>,
+  );
+}
+
+describe("<AutoTradeConfigForm />", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function stubDeps() {
+    vi.spyOn(apiClient, "fetchMLModels").mockResolvedValue(MODELS);
+    vi.spyOn(apiClient, "fetchUniverses").mockResolvedValue(UNIVERSES as never);
+  }
+
+  it("shows an empty form and only lists completed models when no config exists yet", async () => {
+    stubDeps();
+    vi.spyOn(apiClient, "fetchAutoTradeConfig").mockRejectedValue(new Error("404"));
+
+    renderForm();
+
+    await waitFor(() => expect(screen.getByText("自动调仓")).toBeInTheDocument());
+    expect(screen.getByRole("option", { name: /phase-b-verify/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /still-training/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "创建配置" })).toBeInTheDocument();
+    expect(screen.queryByTestId("kill-switch-banner")).not.toBeInTheDocument();
+  });
+
+  it("pre-fills the form from an existing config", async () => {
+    stubDeps();
+    vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config());
+    vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([]);
+
+    renderForm();
+
+    await waitFor(() => expect(screen.getByLabelText("Top N(做多标的数)")).toHaveValue(1));
+    expect(screen.getByLabelText("组合杠杆上限")).toHaveValue("1.0000");
+    expect(screen.getByRole("button", { name: "更新配置" })).toBeInTheDocument();
+  });
+
+  it("shows the kill switch banner and lets the user reset it", async () => {
+    stubDeps();
+    vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(
+      config({ kill_switch_tripped: true, kill_switch_reason: "RuntimeError: 模拟故障" }),
+    );
+    vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([]);
+    const resetSpy = vi.spyOn(apiClient, "resetAutoTradeKillSwitch").mockResolvedValue(config());
+
+    renderForm();
+
+    await waitFor(() => expect(screen.getByTestId("kill-switch-banner")).toBeInTheDocument());
+    expect(screen.getByText(/RuntimeError: 模拟故障/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /复位熔断/ }));
+    await waitFor(() => expect(resetSpy).toHaveBeenCalledWith(51));
+  });
+
+  it("submits the built request when the form is valid", async () => {
+    stubDeps();
+    vi.spyOn(apiClient, "fetchAutoTradeConfig").mockRejectedValue(new Error("404"));
+    const upsertSpy = vi.spyOn(apiClient, "upsertAutoTradeConfig").mockResolvedValue(config());
+
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("驱动模型")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("驱动模型"), "4");
+    await userEvent.selectOptions(screen.getByLabelText("标的池"), "10");
+    await userEvent.click(screen.getByRole("button", { name: "创建配置" }));
+
+    await waitFor(() =>
+      expect(upsertSpy).toHaveBeenCalledWith(
+        51,
+        expect.objectContaining({ model_id: 4, universe_id: 10, enabled: false, top_n: 3 }),
+      ),
+    );
+  });
+
+  it("renders the recent runs table once a config and runs exist", async () => {
+    stubDeps();
+    vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config());
+    vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([run()]);
+
+    renderForm();
+
+    await waitFor(() => expect(screen.getByText("最近调仓记录")).toBeInTheDocument());
+    expect(screen.getByText(/ETH\/USDT:USDT: 100.00%/)).toBeInTheDocument();
+  });
+});

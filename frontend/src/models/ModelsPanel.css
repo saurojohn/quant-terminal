@@ -1,0 +1,44 @@
+.models-panel {
+  display: flex;
+  gap: 2rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.models-panel-history {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  min-width: 260px;
+}
+
+.models-panel-history h3 {
+  font-size: 0.9rem;
+  color: #bbb;
+  margin: 0 0 0.5rem;
+}
+
+.models-panel-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.models-panel-history button {
+  width: 100%;
+  text-align: left;
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #ccc;
+  padding: 0.4rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.models-panel-history button:hover {
+  border-color: #4ade80;
+}

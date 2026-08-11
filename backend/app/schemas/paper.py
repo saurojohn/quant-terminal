@@ -1,0 +1,159 @@
+"""模拟盘 API 的请求/响应模型(Task 24)。
+
+`Decimal` 保持 pydantic 默认的字符串序列化——与 `app/schemas/backtest.py`
+同样的理由:经 float 中间态会引入原本不存在的误差。
+"""
+
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.domain.enums import (
+    MarginMode,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    PositionMode,
+    TimeInForce,
+)
+
+
+class FeeConfigIn(BaseModel):
+    """没有默认值:手续费是交易所/账户等级特有的,不该替用户猜一个数字。"""
+
+    maker_fee: Decimal
+    taker_fee: Decimal
+    liquidation_fee_rate: Decimal = Field(
+        default=Decimal(0),
+        description=(
+            "对齐 Gate.io 真实强平价请设为合约 taker 基准费率(BTC/USDT:USDT 实测 "
+            "0.00075)——官方逐仓强平价公式已确认预留该项,详见 "
+            "app/schemas/backtest.py 同名字段的完整说明。对齐 Binance 留 0。"
+        ),
+    )
+
+
+class AccountCreate(BaseModel):
+    name: str = Field(min_length=1)
+    settle_currency: str = "USDT"
+    wallet_balance: Decimal
+    margin_mode: MarginMode = MarginMode.CROSS
+    position_mode: PositionMode = PositionMode.ONE_WAY
+    fee_config: FeeConfigIn
+
+    @field_validator("wallet_balance")
+    @classmethod
+    def _positive_balance(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("wallet_balance 必须为正")
+        return value
+
+
+class AccountOut(BaseModel):
+    id: int
+    name: str
+    settle_currency: str
+    margin_mode: MarginMode
+    position_mode: PositionMode
+    wallet_balance: Decimal
+    equity: Decimal
+    available_margin: Decimal
+    used_margin: Decimal
+    margin_ratio: Decimal | None
+    maker_fee: Decimal
+    taker_fee: Decimal
+    liquidation_fee_rate: Decimal
+
+
+class OrderCreate(BaseModel):
+    exchange: str
+    symbol: str
+    side: OrderSide
+    order_type: OrderType
+    qty: Decimal
+    price: Decimal | None = None
+    stop_price: Decimal | None = None
+    reduce_only: bool = False
+    time_in_force: TimeInForce = TimeInForce.GTC
+    client_order_id: str | None = None
+
+    @field_validator("qty")
+    @classmethod
+    def _positive_qty(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("qty 必须为正")
+        return value
+
+
+class OrderPreviewOut(BaseModel):
+    """下单前的估算,不产生任何持久化状态。"""
+
+    accepted: bool
+    required_margin: Decimal | None
+    liquidation_price: Decimal | None
+    rejection_code: str | None
+    rejection_message: str | None
+
+
+class FillOut(BaseModel):
+    order_id: int
+    symbol: str
+    price: Decimal
+    qty: Decimal
+    fee: Decimal
+    is_maker: bool
+    realized_pnl: Decimal
+    ts: datetime
+
+
+class OrderOut(BaseModel):
+    accepted: bool
+    order_id: int | None
+    status: OrderStatus | None
+    fill: FillOut | None
+    rejection_code: str | None
+    rejection_message: str | None
+
+
+class PendingOrderOut(BaseModel):
+    order_id: int
+    symbol: str
+    side: OrderSide
+    order_type: OrderType
+    qty: Decimal
+    price: Decimal | None
+    stop_price: Decimal | None
+    reduce_only: bool
+    time_in_force: TimeInForce
+
+
+class PositionOut(BaseModel):
+    """强平价/保证金率是随行情实时变动的派生量,不落库,每次查询现算。"""
+
+    symbol: str
+    qty: Decimal
+    entry_price: Decimal
+    mark_price: Decimal | None
+    leverage: int
+    isolated_margin: Decimal
+    unrealized_pnl: Decimal | None
+    liquidation_price: Decimal | None
+    margin_ratio: Decimal | None
+
+
+class FundingPaymentOut(BaseModel):
+    symbol: str
+    rate: Decimal
+    amount: Decimal
+    ts: datetime
+
+
+class LeverageChangeIn(BaseModel):
+    symbol: str
+    leverage: int = Field(gt=0)
+
+
+class LeverageChangeOut(BaseModel):
+    accepted: bool
+    rejection: str | None

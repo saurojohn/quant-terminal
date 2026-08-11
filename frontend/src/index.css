@@ -1,0 +1,45 @@
+/* 全局深色主题——Task 31 实测发现:这个文件此前一直是 `npm create vite`
+ * 脚手架自带的营销页样式(浅色页面背景 + 无关的 h1/h2/code 排版),从
+ * 未替换过。每个组件自己的卡片/表格确实一直按深色配色写(#161616 底
+ * 配 #e6e6e6 字),但页面本身的背景从没被设成深色过——整个 session 里
+ * 浏览器截图看到的"深色卡片摆在白色页面上"不是设计意图,是这个文件被
+ * 漏改了。这里统一成一套深色主题变量,新组件(shell/*)引用变量,旧组件
+ * 各自的硬编码深色值本来就已经和这套配色视觉一致,不需要跟着重写。
+ */
+:root {
+  --bg: #0d0d0d;
+  --bg-raised: #161616;
+  --bg-hover: #1f1f1f;
+  --border: #333;
+  --text: #e6e6e6;
+  --text-dim: #999;
+  --accent-green: #4ade80;
+  --accent-red: #f87171;
+  --accent-blue: #3b82f6;
+
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+#root {
+  width: 100%;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+p {
+  margin: 0;
+}

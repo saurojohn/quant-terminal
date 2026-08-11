@@ -1,0 +1,92 @@
+import { fetchKlines } from "../api/client";
+import type { LinePoint } from "../chart/chartData";
+import { toChartTime } from "../chart/timeUtils";
+import type { Kline } from "../market/types";
+import type { EquityPointOut } from "./types";
+
+const BENCHMARK_SYMBOL = "BTC/USDT:USDT";
+/** 单页最多能拿 5000 根(后端 `MAX_KLINE_LIMIT`)。真实回测样本点数可能
+ * 超过这个数(实测一年期 1h 窗口有 9000+ 点),所以要分页往回拉,而不是
+ * 拿一页就当作拿到了全部——`load_klines` 在 `start`+`limit` 同时给定时
+ * **静默丢弃靠近 `start` 的那一段**(见后端同名函数的说明),一页不够时
+ * 图会显示成"基准从回测中途才开始",看起来正常实则是错的。
+ */
+const PAGE_SIZE = 5000;
+const MAX_PAGES = 6;
+
+export interface BenchmarkFetchResult {
+  klines: Kline[];
+  /** 分页在触达 `MAX_PAGES` 时被截断——用来在 UI 上如实标注,而不是让
+   * 一段静默缺失的历史看起来和真实取到的没有区别。 */
+  truncated: boolean;
+}
+
+/** 分页拉取 [start, end] 区间内某标的的全部 K 线,方向与
+ * `chart/KlineChart.tsx::loadMoreHistory` 一致:从 `end` 往回翻页、按
+ * `open_time` 去重合并、直到覆盖到 `start` 或翻到页数上限。
+ */
+export async function fetchBenchmarkKlines(
+  exchange: string,
+  interval: string,
+  start: string,
+  end: string,
+): Promise<BenchmarkFetchResult> {
+  const collected = new Map<string, Kline>();
+  let cursor = end;
+  let truncated = false;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const batch = await fetchKlines(exchange, BENCHMARK_SYMBOL, interval, PAGE_SIZE, {
+      start,
+      end: cursor,
+    });
+    for (const bar of batch) collected.set(bar.open_time, bar);
+
+    if (batch.length < 2) break; // 不足两根:再往前已经没有数据了
+    const earliest = batch[0].open_time;
+    if (earliest <= start) break; // 已经覆盖到起点
+
+    cursor = earliest;
+    if (page === MAX_PAGES - 1) truncated = true;
+  }
+
+  return {
+    klines: [...collected.values()].sort((a, b) => a.open_time.localeCompare(b.open_time)),
+    truncated,
+  };
+}
+
+/** 把基准 K 线对齐到回测权益曲线的采样点上,归一化成"同样的初始资金
+ * 买入并持有,現在值多少"。纯函数,不碰网络——`fetchBenchmarkKlines` 负责
+ * IO,这里只负责对齐与归一化,两者分开是为了对齐逻辑能脱离网络单独测试。
+ *
+ * 对齐用**该采样点之前(含)最近的一根 K 线收盘价**:回测的权益采样点
+ * 与基准 K 线的时间栅格不一定完全重合,用"之前最近"而不是"最接近"
+ * 保证不会用到基准侧的未来价格。
+ */
+export function alignBenchmarkToEquityCurve(
+  points: EquityPointOut[],
+  klines: Kline[],
+  initialCapital: number,
+): LinePoint[] {
+  if (klines.length === 0 || points.length === 0) return [];
+
+  const sorted = [...klines].sort((a, b) => a.open_time.localeCompare(b.open_time));
+  const firstClose = Number(sorted[0].close);
+  if (!(firstClose > 0)) return [];
+
+  const result: LinePoint[] = [];
+  let cursor = 0;
+  for (const point of points) {
+    while (cursor + 1 < sorted.length && sorted[cursor + 1].open_time <= point.ts) {
+      cursor++;
+    }
+    if (sorted[cursor].open_time > point.ts) continue; // 基准历史还没开始
+    const close = Number(sorted[cursor].close);
+    result.push({
+      time: toChartTime(point.ts),
+      value: initialCapital * (close / firstClose),
+    });
+  }
+  return result;
+}

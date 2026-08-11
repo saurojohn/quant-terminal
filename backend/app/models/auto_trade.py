@@ -1,0 +1,110 @@
+"""模拟盘实时自动调仓的配置与审计流水(Phase D)。
+
+`AutoTradeConfig` 与 `accounts` 1:1(`account_id` 主键,没有独立自增 id),
+没有 `user_id`——归属经 `account_id` 外键间接推导,与 `MLModelResult` 同一
+个设计。`AutoTradeRun` 是每次 tick 一行的审计流水,理由见 `app/services/
+auto_trading.py` 模块文档字符串:自动化执行不留痕就是审计黑洞。
+"""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+RATE = Numeric(14, 10)
+LEVERAGE = Numeric(8, 4)
+"""与 `RotationStrategy.leverage: Decimal` 同一个精度诉求——这是"目标组合
+杠杆"(可以是 1.5 这样的小数),不是 `Position.leverage`/`Instrument.
+max_leverage` 那种交易所整数杠杆挡位,两者概念不同,不能共用 `Integer`。
+"""
+
+
+class AutoTradeConfig(Base):
+    __tablename__ = "auto_trade_configs"
+
+    account_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    model_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ml_models.id", ondelete="CASCADE"), nullable=False
+    )
+    universe_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("universes.id", ondelete="CASCADE"), nullable=False
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    """默认关闭——自动化执行必须逐账户显式开启,不能因为建了一行配置就
+    生效。"""
+
+    top_n: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=3)
+    allow_short: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    leverage_cap: Mapped[Decimal] = mapped_column(LEVERAGE, nullable=False, default=Decimal(1))
+    """目标组合杠杆的**上限**,由账户配置给死——模型只产出打分用于排名/
+    选股,永远不能决定这个数字,这是安全阀设计里最硬的一条。"""
+
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
+    min_rebalance_interval_minutes: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=60
+    )
+    margin_buffer: Mapped[Decimal] = mapped_column(
+        RATE, nullable=False, default=Decimal("0.10")
+    )
+    min_weight_change: Mapped[Decimal] = mapped_column(
+        RATE, nullable=False, default=Decimal("0.005")
+    )
+    kill_switch_tripped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    kill_switch_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    extra_params: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    """逃生舱——给以后可能加的配置项预留,当前 tick 逻辑不读它。"""
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class AutoTradeRun(Base):
+    """每次 tick 一行,不管这次是真的下了单、被判定"这一轮该跳过"、还是
+    抛了异常触发熔断——全部留痕,不是只记成功的那些。
+    """
+
+    __tablename__ = "auto_trade_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    account_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    target_weights: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    achieved_weights: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    skipped: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    """`RebalancePlan.skipped` 的序列化——理由与回测的 `RebalanceOut.skipped`
+    完全一致:策略以为调到了目标权重、实际没调成,不留痕这个偏差就不可见。"""
+
+    scaled_down: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
+    order_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """非空时表示这次 tick 是"预期内跳过"(标的池为空/模型不可用/还没到
+    调仓间隔)或触发熔断的那次失败——两者的区分不落在这一行,落在
+    `AutoTradeConfig.kill_switch_tripped` 是否被这次连带置位。"""
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

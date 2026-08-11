@@ -1,0 +1,50 @@
+.universe-list {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 220px;
+}
+
+.universe-list h3 {
+  margin: 0;
+}
+
+.universe-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.universe-list button {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #161616;
+  color: #e6e6e6;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.universe-list-item--active {
+  border-color: #4ade80 !important;
+}
+
+.universe-list-item-description {
+  color: #888;
+  font-size: 0.75rem;
+}
+
+.universe-list-status {
+  margin: 0;
+  color: #888;
+  font-size: 0.85rem;
+}

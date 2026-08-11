@@ -1,0 +1,314 @@
+"""实时行情采集服务(Task 8)。
+
+订阅 WebSocket 行情,写入 Redis 供看盘 UI 读取,并通过 pub/sub 广播;
+K 线同时落库,断线重连后**自动回补断线期间的缺口**。
+
+**三条设计原则:**
+
+1. **断线是常态,不是异常。** WebSocket 连接必然会断——交易所重启、网络抖动、
+   连接被中间设备回收。所以重连不是错误处理路径,而是主循环的一部分:
+   断开 → 退避重连 → **回补缺口** → 继续。少了回补那一步,每次断线都会在
+   历史数据里留下一个永久的洞。
+
+2. **Redis 里的每个值都带时间戳。** 没有时间戳就无法区分"价格没变"和
+   "数据流死了"——后者对模拟盘是致命的:强平判定会基于一个陈旧的标记价。
+   消费方必须能自己判断数据新鲜度。
+
+3. **K 线只在收盘后落库。** WS 推送的当前 K 线是**未收盘**的,其 high/low/close
+   还会变。把未收盘 K 线写进历史表,会让回测读到一根随时间变化的"历史"——
+   这是最隐蔽的未来函数之一。
+"""
+
+import asyncio
+import contextlib
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+import redis.asyncio as aioredis
+
+from app.domain.market_data import Kline, MarkPrice
+from app.exchanges.base import ExchangeAdapter
+from app.exchanges.retention import INTERVAL_SECONDS
+from app.exchanges.retry import RetryPolicy, compute_delay
+from app.repositories.market_data import MarketDataRepository
+
+MARK_PRICE_KEY = "mark_price:{exchange}:{symbol}"
+LAST_TRADE_KEY = "last_trade:{exchange}:{symbol}"
+MARK_PRICE_CHANNEL = "quant:mark_price"
+TRADE_CHANNEL = "quant:trade"
+KLINE_CHANNEL = "quant:kline"
+
+
+@dataclass
+class StreamStats:
+    """单条订阅流的运行统计。用于诊断"流还活着吗"。"""
+
+    messages: int = 0
+    reconnects: int = 0
+    last_message_at: datetime | None = None
+    last_error: str | None = None
+
+    def is_stale(self, max_age: timedelta, now: datetime | None = None) -> bool:
+        """超过 max_age 没收到消息即视为陈旧。
+
+        流"看起来在跑"但实际没有数据,和流挂掉一样危险——尤其对模拟盘,
+        陈旧的标记价会让强平判定失效。
+        """
+        if self.last_message_at is None:
+            return True
+        return (now or datetime.now(UTC)) - self.last_message_at > max_age
+
+
+@dataclass
+class CollectorStats:
+    trades: StreamStats = field(default_factory=StreamStats)
+    mark_prices: StreamStats = field(default_factory=StreamStats)
+    klines: StreamStats = field(default_factory=StreamStats)
+    gap_bars_backfilled: int = 0
+    gap_backfill_errors: list[str] = field(default_factory=list)
+    """回补失败的记录。
+
+    **不静默吞掉**:回补一直在失败却看不见,等于以为缺口已被补上——
+    而缺口正是断线重连要解决的核心问题。记录下来,由运维/健康检查发现。
+    """
+
+
+class RealtimeCollector:
+    """把交易所的实时流接到 Redis 与数据库。"""
+
+    def __init__(
+        self,
+        adapter: ExchangeAdapter,
+        redis: aioredis.Redis,
+        symbols: Sequence[str],
+        *,
+        interval: str = "1m",
+        market_data: MarketDataRepository | None = None,
+        instrument_ids: dict[str, int] | None = None,
+        retry_policy: RetryPolicy | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.adapter = adapter
+        self.redis = redis
+        self.symbols = list(symbols)
+        self.interval = interval
+        self.market_data = market_data
+        self.instrument_ids = instrument_ids or {}
+        self.retry_policy = retry_policy or RetryPolicy()
+        self._sleep = sleep
+        # 时间源可注入:K 线收盘判定依赖"现在几点",挂在墙上时钟上会让
+        # 测试变成掷骰子——同一份测试数据在不同时刻跑出不同结果。
+        self._now = now
+        self.stats = CollectorStats()
+        # 每个合约最后一根**已落库**的 K 线时间,重连后据此确定回补区间。
+        self._last_stored_bar: dict[str, datetime] = {}
+
+    # ------------------------------------------------------------------
+    # 主循环
+    # ------------------------------------------------------------------
+
+    async def run(self, stop: asyncio.Event | None = None) -> None:
+        """并发跑三条订阅流,任一断开只影响它自己。"""
+        stop_event = stop or asyncio.Event()
+        tasks = [
+            asyncio.create_task(self._supervise(self._consume_trades, self.stats.trades, stop_event)),
+            asyncio.create_task(
+                self._supervise(self._consume_mark_prices, self.stats.mark_prices, stop_event)
+            ),
+            asyncio.create_task(
+                self._supervise(self._consume_klines, self.stats.klines, stop_event)
+            ),
+        ]
+        try:
+            await stop_event.wait()
+        finally:
+            for task in tasks:
+                task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _supervise(
+        self,
+        consume: Callable[[], AsyncIterator[None]],
+        stats: StreamStats,
+        stop: asyncio.Event,
+    ) -> None:
+        """把一条订阅流跑成"永不放弃"的循环。
+
+        **断线不是异常路径**:断开后退避重连,重连成功先回补缺口再继续。
+        重连次数记进 stats,便于发现"一直在重连"这种半死不活的状态——
+        那比彻底断开更难察觉。
+        """
+        attempt = 0
+        while not stop.is_set():
+            try:
+                async for _ in consume():
+                    attempt = 0  # 收到数据即认为连接健康,重置退避
+                    if stop.is_set():
+                        return
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — 任何故障都应重连而非终止采集
+                stats.last_error = f"{type(exc).__name__}: {exc}"
+                stats.reconnects += 1
+                attempt += 1
+                await self._sleep(compute_delay(attempt, self.retry_policy, None))
+                await self._backfill_gap_after_reconnect()
+
+    # ------------------------------------------------------------------
+    # 三条流
+    # ------------------------------------------------------------------
+
+    async def _consume_trades(self) -> AsyncIterator[None]:
+        async for symbol, trade in self.adapter.watch_trades(self.symbols):
+            payload = {
+                "exchange": self.adapter.name,
+                "symbol": symbol,
+                "price": str(trade.price),
+                "qty": str(trade.qty),
+                "ts": trade.ts.isoformat(),
+            }
+            await self.redis.hset(  # type: ignore[misc]
+                LAST_TRADE_KEY.format(exchange=self.adapter.name, symbol=symbol),
+                mapping=payload,
+            )
+            await self.redis.publish(TRADE_CHANNEL, json.dumps(payload))
+            self._record(self.stats.trades)
+            yield None
+
+    async def _consume_mark_prices(self) -> AsyncIterator[None]:
+        async for symbol, mark in self.adapter.watch_mark_price(self.symbols):
+            await self._store_mark_price(symbol, mark)
+            self._record(self.stats.mark_prices)
+            yield None
+
+    async def _store_mark_price(self, symbol: str, mark: MarkPrice) -> None:
+        payload = {
+            "exchange": self.adapter.name,
+            "symbol": symbol,
+            "mark_price": str(mark.mark_price),
+            "index_price": str(mark.index_price) if mark.index_price is not None else "",
+            # 时间戳是必需的:消费方要靠它判断数据是否陈旧。没有它就无法
+            # 区分"价格没变"和"数据流死了"。
+            "ts": mark.ts.isoformat(),
+            "received_at": self._now().isoformat(),
+        }
+        await self.redis.hset(  # type: ignore[misc]
+            MARK_PRICE_KEY.format(exchange=self.adapter.name, symbol=symbol),
+            mapping=payload,
+        )
+        await self.redis.publish(MARK_PRICE_CHANNEL, json.dumps(payload))
+
+    async def _consume_klines(self) -> AsyncIterator[None]:
+        async for symbol, kline in self.adapter.watch_klines(self.symbols, self.interval):
+            await self.redis.publish(
+                KLINE_CHANNEL,
+                json.dumps(
+                    {
+                        "exchange": self.adapter.name,
+                        "symbol": symbol,
+                        "interval": self.interval,
+                        "open_time": kline.open_time.isoformat(),
+                        "close": str(kline.close),
+                    }
+                ),
+            )
+            await self._store_if_closed(symbol, kline)
+            self._record(self.stats.klines)
+            yield None
+
+    async def _store_if_closed(self, symbol: str, kline: Kline) -> None:
+        """只落库**已收盘**的 K 线。
+
+        WS 推送的当前 K 线是未收盘的,high/low/close 还会继续变。把它写进
+        历史表,回测就会读到一根随时间变化的"历史 K 线"——最隐蔽的未来函数
+        之一,而且回测曲线照样画得出来,只是描述的是一个不存在的市场。
+        """
+        if self.market_data is None:
+            return
+        instrument_id = self.instrument_ids.get(symbol)
+        if instrument_id is None:
+            return
+
+        step = timedelta(seconds=INTERVAL_SECONDS.get(self.interval, 60))
+        if self._now() < kline.open_time + step:
+            return  # 尚未收盘
+
+        await self.market_data.upsert_klines(instrument_id, self.interval, [kline])
+        self._last_stored_bar[symbol] = max(
+            self._last_stored_bar.get(symbol, kline.open_time), kline.open_time
+        )
+
+    def _record(self, stats: StreamStats) -> None:
+        stats.messages += 1
+        stats.last_message_at = self._now()
+
+    # ------------------------------------------------------------------
+    # 重连后的缺口回补
+    # ------------------------------------------------------------------
+
+    async def _backfill_gap_after_reconnect(self) -> None:
+        """用 REST 补齐断线期间缺失的 K 线。
+
+        **这一步是重连逻辑的重点,不是附属品。** 没有它,每次断线都会在历史
+        数据里留下一个永久的洞——而 WS 流本身永远不会回头补发。
+        """
+        if self.market_data is None:
+            return
+
+        for symbol in self.symbols:
+            instrument_id = self.instrument_ids.get(symbol)
+            if instrument_id is None:
+                continue
+            since = self._last_stored_bar.get(symbol)
+            if since is None:
+                continue
+            try:
+                klines = await self.adapter.fetch_klines(
+                    symbol, self.interval, since=since, limit=1000
+                )
+            except Exception as exc:  # noqa: BLE001 — 回补失败不该中断采集
+                # 但也**不能静默吞掉**:一直补不上却看不见,等于以为缺口
+                # 已被补上。记进 stats,由健康检查暴露出来。
+                self.stats.gap_backfill_errors.append(
+                    f"{symbol}: {type(exc).__name__}: {exc}"
+                )
+                continue
+            if not klines:
+                continue
+            inserted = await self.market_data.upsert_klines(
+                instrument_id, self.interval, klines
+            )
+            self.stats.gap_bars_backfilled += inserted
+            self._last_stored_bar[symbol] = klines[-1].open_time
+
+
+async def read_mark_price(
+    redis: aioredis.Redis, exchange: str, symbol: str
+) -> dict[str, str] | None:
+    """读取 Redis 中的最新标记价。消费方应自行检查 `ts` 判断是否陈旧。"""
+    key = MARK_PRICE_KEY.format(exchange=exchange, symbol=symbol)
+    data: dict[bytes | str, bytes | str] = await redis.hgetall(key)  # type: ignore[misc]
+    if not data:
+        return None
+    return {
+        (k.decode() if isinstance(k, bytes) else k): (
+            v.decode() if isinstance(v, bytes) else v
+        )
+        for k, v in data.items()
+    }
+
+
+def is_stale(payload: dict[str, str], max_age: timedelta, now: datetime | None = None) -> bool:
+    """判断 Redis 里的行情是否已陈旧。
+
+    以 `received_at`(本地收到时刻)而非 `ts`(交易所时刻)为准:两者的时钟
+    可能有偏差,而我们真正关心的是"我方多久没收到新数据了"。
+    """
+    received = payload.get("received_at")
+    if not received:
+        return True
+    return (now or datetime.now(UTC)) - datetime.fromisoformat(received) > max_age

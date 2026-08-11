@@ -1,0 +1,636 @@
+{
+  "DEXEUSDT": {
+    "symbol": "DEXEUSDT",
+    "updateTime": 1783060650311,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 5000,
+        "bracketMaintenanceMarginRate": 0.025,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 11,
+        "maxOpenPosLeverage": 20
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 5000,
+        "bracketNotionalCap": 10000,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 125,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 10000,
+        "bracketNotionalCap": 60000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 625,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 60000,
+        "bracketNotionalCap": 70000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 2125,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 70000,
+        "bracketNotionalCap": 250000,
+        "bracketMaintenanceMarginRate": 0.1667,
+        "cumFastMaintenanceAmount": 5044,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 250000,
+        "bracketNotionalCap": 2500000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 25869,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 7,
+        "bracketNotionalFloor": 2500000,
+        "bracketNotionalCap": 5000000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 650869,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  },
+  "ETHUSDT": {
+    "symbol": "ETHUSDT",
+    "updateTime": 1755585987074,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 300000,
+        "bracketMaintenanceMarginRate": 0.004,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 101,
+        "maxOpenPosLeverage": 150
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 300000,
+        "bracketNotionalCap": 800000,
+        "bracketMaintenanceMarginRate": 0.005,
+        "cumFastMaintenanceAmount": 300,
+        "minOpenPosLeverage": 76,
+        "maxOpenPosLeverage": 100
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 800000,
+        "bracketNotionalCap": 3000000,
+        "bracketMaintenanceMarginRate": 0.0065,
+        "cumFastMaintenanceAmount": 1500,
+        "minOpenPosLeverage": 51,
+        "maxOpenPosLeverage": 75
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 3000000,
+        "bracketNotionalCap": 12000000,
+        "bracketMaintenanceMarginRate": 0.01,
+        "cumFastMaintenanceAmount": 12000,
+        "minOpenPosLeverage": 26,
+        "maxOpenPosLeverage": 50
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 12000000,
+        "bracketNotionalCap": 50000000,
+        "bracketMaintenanceMarginRate": 0.02,
+        "cumFastMaintenanceAmount": 132000,
+        "minOpenPosLeverage": 21,
+        "maxOpenPosLeverage": 25
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 50000000,
+        "bracketNotionalCap": 65000000,
+        "bracketMaintenanceMarginRate": 0.025,
+        "cumFastMaintenanceAmount": 382000,
+        "minOpenPosLeverage": 11,
+        "maxOpenPosLeverage": 20
+      },
+      {
+        "bracketSeq": 7,
+        "bracketNotionalFloor": 65000000,
+        "bracketNotionalCap": 150000000,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 2007000,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 8,
+        "bracketNotionalFloor": 150000000,
+        "bracketNotionalCap": 320000000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 9507000,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 9,
+        "bracketNotionalFloor": 320000000,
+        "bracketNotionalCap": 400000000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 17507000,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 10,
+        "bracketNotionalFloor": 400000000,
+        "bracketNotionalCap": 530000000,
+        "bracketMaintenanceMarginRate": 0.15,
+        "cumFastMaintenanceAmount": 27507000,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 11,
+        "bracketNotionalFloor": 530000000,
+        "bracketNotionalCap": 800000000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 80507000,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 12,
+        "bracketNotionalFloor": 800000000,
+        "bracketNotionalCap": 1200000000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 280507000,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  },
+  "XTZUSDT": {
+    "symbol": "XTZUSDT",
+    "updateTime": 1752986872431,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 5000,
+        "bracketMaintenanceMarginRate": 0.01,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 51,
+        "maxOpenPosLeverage": 75
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 5000,
+        "bracketNotionalCap": 10000,
+        "bracketMaintenanceMarginRate": 0.015,
+        "cumFastMaintenanceAmount": 25,
+        "minOpenPosLeverage": 26,
+        "maxOpenPosLeverage": 50
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 10000,
+        "bracketNotionalCap": 50000,
+        "bracketMaintenanceMarginRate": 0.02,
+        "cumFastMaintenanceAmount": 75,
+        "minOpenPosLeverage": 21,
+        "maxOpenPosLeverage": 25
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 50000,
+        "bracketNotionalCap": 100000,
+        "bracketMaintenanceMarginRate": 0.025,
+        "cumFastMaintenanceAmount": 325,
+        "minOpenPosLeverage": 16,
+        "maxOpenPosLeverage": 20
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 100000,
+        "bracketNotionalCap": 175000,
+        "bracketMaintenanceMarginRate": 0.0333,
+        "cumFastMaintenanceAmount": 1155,
+        "minOpenPosLeverage": 11,
+        "maxOpenPosLeverage": 15
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 175000,
+        "bracketNotionalCap": 250000,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 4077.5,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 7,
+        "bracketNotionalFloor": 250000,
+        "bracketNotionalCap": 750000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 16577.5,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 8,
+        "bracketNotionalFloor": 750000,
+        "bracketNotionalCap": 1500000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 35327.5,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 9,
+        "bracketNotionalFloor": 1500000,
+        "bracketNotionalCap": 4500000,
+        "bracketMaintenanceMarginRate": 0.1667,
+        "cumFastMaintenanceAmount": 97877.5,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 10,
+        "bracketNotionalFloor": 4500000,
+        "bracketNotionalCap": 7500000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 472727.5,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 11,
+        "bracketNotionalFloor": 7500000,
+        "bracketNotionalCap": 12000000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 2347727.5,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  },
+  "BTCUSDT": {
+    "symbol": "BTCUSDT",
+    "updateTime": 1755585384254,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 300000,
+        "bracketMaintenanceMarginRate": 0.004,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 101,
+        "maxOpenPosLeverage": 150
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 300000,
+        "bracketNotionalCap": 800000,
+        "bracketMaintenanceMarginRate": 0.005,
+        "cumFastMaintenanceAmount": 300,
+        "minOpenPosLeverage": 76,
+        "maxOpenPosLeverage": 100
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 800000,
+        "bracketNotionalCap": 3000000,
+        "bracketMaintenanceMarginRate": 0.0065,
+        "cumFastMaintenanceAmount": 1500,
+        "minOpenPosLeverage": 51,
+        "maxOpenPosLeverage": 75
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 3000000,
+        "bracketNotionalCap": 12000000,
+        "bracketMaintenanceMarginRate": 0.01,
+        "cumFastMaintenanceAmount": 12000,
+        "minOpenPosLeverage": 26,
+        "maxOpenPosLeverage": 50
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 12000000,
+        "bracketNotionalCap": 70000000,
+        "bracketMaintenanceMarginRate": 0.02,
+        "cumFastMaintenanceAmount": 132000,
+        "minOpenPosLeverage": 21,
+        "maxOpenPosLeverage": 25
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 70000000,
+        "bracketNotionalCap": 100000000,
+        "bracketMaintenanceMarginRate": 0.025,
+        "cumFastMaintenanceAmount": 482000,
+        "minOpenPosLeverage": 11,
+        "maxOpenPosLeverage": 20
+      },
+      {
+        "bracketSeq": 7,
+        "bracketNotionalFloor": 100000000,
+        "bracketNotionalCap": 230000000,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 2982000,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 8,
+        "bracketNotionalFloor": 230000000,
+        "bracketNotionalCap": 480000000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 14482000,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 9,
+        "bracketNotionalFloor": 480000000,
+        "bracketNotionalCap": 600000000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 26482000,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 10,
+        "bracketNotionalFloor": 600000000,
+        "bracketNotionalCap": 800000000,
+        "bracketMaintenanceMarginRate": 0.15,
+        "cumFastMaintenanceAmount": 41482000,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 11,
+        "bracketNotionalFloor": 800000000,
+        "bracketNotionalCap": 1200000000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 121482000,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 12,
+        "bracketNotionalFloor": 1200000000,
+        "bracketNotionalCap": 1800000000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 421482000,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  },
+  "GRVTUSDT": {
+    "symbol": "GRVTUSDT",
+    "updateTime": 1785499068585,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 10000,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 10000,
+        "bracketNotionalCap": 50000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 500,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 50000,
+        "bracketNotionalCap": 100000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 1750,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 100000,
+        "bracketNotionalCap": 250000,
+        "bracketMaintenanceMarginRate": 0.1667,
+        "cumFastMaintenanceAmount": 5920,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 250000,
+        "bracketNotionalCap": 2500000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 26745,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 2500000,
+        "bracketNotionalCap": 5000000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 651745,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  },
+  "COTIUSDT": {
+    "symbol": "COTIUSDT",
+    "updateTime": 1763282622140,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 5000,
+        "bracketMaintenanceMarginRate": 0.015,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 26,
+        "maxOpenPosLeverage": 50
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 5000,
+        "bracketNotionalCap": 10000,
+        "bracketMaintenanceMarginRate": 0.02,
+        "cumFastMaintenanceAmount": 25,
+        "minOpenPosLeverage": 21,
+        "maxOpenPosLeverage": 25
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 10000,
+        "bracketNotionalCap": 25000,
+        "bracketMaintenanceMarginRate": 0.025,
+        "cumFastMaintenanceAmount": 75,
+        "minOpenPosLeverage": 11,
+        "maxOpenPosLeverage": 20
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 25000,
+        "bracketNotionalCap": 62500,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 700,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 62500,
+        "bracketNotionalCap": 125000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 3825,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 125000,
+        "bracketNotionalCap": 250000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 6950,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 7,
+        "bracketNotionalFloor": 250000,
+        "bracketNotionalCap": 500000,
+        "bracketMaintenanceMarginRate": 0.1667,
+        "cumFastMaintenanceAmount": 17375,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 8,
+        "bracketNotionalFloor": 500000,
+        "bracketNotionalCap": 7500000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 59025,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 9,
+        "bracketNotionalFloor": 7500000,
+        "bracketNotionalCap": 12500000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 1934025,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  },
+  "ONTUSDT": {
+    "symbol": "ONTUSDT",
+    "updateTime": 1781246256806,
+    "notionalLimit": 100,
+    "riskBrackets": [
+      {
+        "bracketSeq": 1,
+        "bracketNotionalFloor": 0,
+        "bracketNotionalCap": 5000,
+        "bracketMaintenanceMarginRate": 0.015,
+        "cumFastMaintenanceAmount": 0,
+        "minOpenPosLeverage": 21,
+        "maxOpenPosLeverage": 50
+      },
+      {
+        "bracketSeq": 2,
+        "bracketNotionalFloor": 5000,
+        "bracketNotionalCap": 10000,
+        "bracketMaintenanceMarginRate": 0.025,
+        "cumFastMaintenanceAmount": 50,
+        "minOpenPosLeverage": 11,
+        "maxOpenPosLeverage": 20
+      },
+      {
+        "bracketSeq": 3,
+        "bracketNotionalFloor": 10000,
+        "bracketNotionalCap": 20000,
+        "bracketMaintenanceMarginRate": 0.05,
+        "cumFastMaintenanceAmount": 300,
+        "minOpenPosLeverage": 6,
+        "maxOpenPosLeverage": 10
+      },
+      {
+        "bracketSeq": 4,
+        "bracketNotionalFloor": 20000,
+        "bracketNotionalCap": 50000,
+        "bracketMaintenanceMarginRate": 0.1,
+        "cumFastMaintenanceAmount": 1300,
+        "minOpenPosLeverage": 5,
+        "maxOpenPosLeverage": 5
+      },
+      {
+        "bracketSeq": 5,
+        "bracketNotionalFloor": 50000,
+        "bracketNotionalCap": 250000,
+        "bracketMaintenanceMarginRate": 0.125,
+        "cumFastMaintenanceAmount": 2550,
+        "minOpenPosLeverage": 4,
+        "maxOpenPosLeverage": 4
+      },
+      {
+        "bracketSeq": 6,
+        "bracketNotionalFloor": 250000,
+        "bracketNotionalCap": 500000,
+        "bracketMaintenanceMarginRate": 0.1667,
+        "cumFastMaintenanceAmount": 12975,
+        "minOpenPosLeverage": 3,
+        "maxOpenPosLeverage": 3
+      },
+      {
+        "bracketSeq": 7,
+        "bracketNotionalFloor": 500000,
+        "bracketNotionalCap": 7500000,
+        "bracketMaintenanceMarginRate": 0.25,
+        "cumFastMaintenanceAmount": 54625,
+        "minOpenPosLeverage": 2,
+        "maxOpenPosLeverage": 2
+      },
+      {
+        "bracketSeq": 8,
+        "bracketNotionalFloor": 7500000,
+        "bracketNotionalCap": 12500000,
+        "bracketMaintenanceMarginRate": 0.5,
+        "cumFastMaintenanceAmount": 1929625,
+        "minOpenPosLeverage": 1,
+        "maxOpenPosLeverage": 1
+      }
+    ]
+  }
+}

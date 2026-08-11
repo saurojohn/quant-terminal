@@ -1,0 +1,57 @@
+.backtest-results {
+  width: 100%;
+  max-width: 900px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.backtest-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.backtest-results-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.backtest-results-header button {
+  background: none;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #ccc;
+  padding: 0.35rem 0.7rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.backtest-results section h3 {
+  font-size: 0.95rem;
+  color: #bbb;
+  margin: 0 0 0.6rem;
+}
+
+.backtest-results-status {
+  color: #888;
+  padding: 1rem;
+}
+
+.backtest-results-status--error {
+  color: #f87171;
+}
+
+.backtest-results-error {
+  color: #f87171;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow-y: auto;
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.5rem;
+}

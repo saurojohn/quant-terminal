@@ -1,0 +1,23 @@
+.equity-chart {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.equity-chart-canvas {
+  width: 100%;
+  height: 420px;
+}
+
+.equity-chart-status {
+  color: #888;
+  padding: 2rem;
+  text-align: center;
+}
+
+.equity-chart-note {
+  color: #facc15;
+  font-size: 0.8rem;
+  margin: 0;
+}

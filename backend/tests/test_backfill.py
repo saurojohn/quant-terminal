@@ -1,0 +1,666 @@
+"""历史数据回填服务测试(Task 6)。
+
+需要 docker-compose 的 postgres 正在运行且已跑过 `alembic upgrade head`
+(幂等性必须在真实数据库上验证——它靠的是主键 + ON CONFLICT,用假仓储
+测出来的"幂等"证明不了任何事)。
+
+交易所侧用假适配器,不打真实网络。
+"""
+
+import asyncio
+from collections.abc import AsyncIterator, Sequence
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import ClassVar
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.domain.enums import ContractType, InstrumentStatus, MarginModel
+from app.domain.instruments import Instrument, MarginTier
+from app.domain.market_data import FundingRate, Kline, MarkPrice, OpenInterestPoint, Trade
+from app.exchanges.base import ExchangeAdapter
+from app.exchanges.retention import NO_LIMIT, DataKind, RetentionWindow
+from app.models.market_data import FundingRate as FundingRateRow
+from app.models.market_data import Kline as KlineRow
+from app.models.market_data import OpenInterest as OpenInterestRow
+from app.services.backfill import MAX_PAGES, BackfillService
+
+NOW = datetime(2026, 8, 6, tzinfo=UTC)
+
+
+DEFAULT_LISTED_AT = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def make_instrument(
+    symbol: str, exchange: str = "gateio", listed_at: datetime = DEFAULT_LISTED_AT
+) -> Instrument:
+    base = symbol.split("/")[0]
+    return Instrument(
+        id=0,
+        exchange=exchange,
+        symbol=symbol,
+        raw_symbol=f"{base}_USDT",
+        contract_type=ContractType.LINEAR_PERP,
+        base=base,
+        quote="USDT",
+        settle="USDT",
+        tick_size=Decimal("0.1"),
+        qty_step=Decimal("0.0001"),
+        min_qty=Decimal("0.0001"),
+        min_notional=Decimal(0),
+        contract_size=Decimal("0.0001"),
+        max_leverage=100,
+        margin_model=MarginModel.RISK_LIMIT,
+        margin_tiers=[],
+        funding_interval_hours=8,
+        status=InstrumentStatus.TRADING,
+        listed_at=listed_at,
+        delisted_at=None,
+    )
+
+
+def make_klines(start: datetime, count: int, step_hours: int = 1) -> list[Kline]:
+    return [
+        Kline(
+            open_time=start + timedelta(hours=i * step_hours),
+            open=Decimal(100 + i),
+            high=Decimal(101 + i),
+            low=Decimal(99 + i),
+            close=Decimal(100 + i),
+            volume=Decimal(10),
+        )
+        for i in range(count)
+    ]
+
+
+class FakeAdapter:
+    """假交易所适配器。
+
+    默认对任意 `since` 返回一批数据然后停止,便于隔离测试回填逻辑本身。
+    """
+
+    def __init__(
+        self,
+        symbols: Sequence[str] = ("BTC/USDT:USDT",),
+        exchange: str = "gateio",
+        klines_per_page: int = 5,
+        pages: int = 1,
+        retention_window: RetentionWindow = NO_LIMIT,
+        fail_on: set[DataKind] | None = None,
+        fail_symbols: set[str] | None = None,
+        never_advance: bool = False,
+        listed_at: datetime = DEFAULT_LISTED_AT,
+    ) -> None:
+        self.name = exchange
+        self._symbols = list(symbols)
+        self._klines_per_page = klines_per_page
+        self._pages = pages
+        self._retention = retention_window
+        self._fail_on = fail_on or set()
+        self._fail_symbols = fail_symbols or set()
+        self._never_advance = never_advance
+        self._listed_at = listed_at
+        self.page_calls: dict[str, int] = {}
+
+    async def fetch_instruments(self) -> list[Instrument]:
+        return [make_instrument(s, self.name, self._listed_at) for s in self._symbols]
+
+    async def fetch_margin_tiers(self, symbol: str) -> list[MarginTier]:
+        return []
+
+    def _page(self, key: str, since: datetime) -> list[Kline]:
+        seen = self.page_calls.get(key, 0)
+        self.page_calls[key] = seen + 1
+        # 复刻 Gate.io 的真实行为:请求起点早于合约上市时返回**空页而非报错**。
+        # 正是这个行为让"新上市合约静默回填 0 行"的 bug 得以藏身。
+        if since < self._listed_at:
+            return []
+        if self._never_advance:
+            # 交易所始终返回同一批 —— 游标不推进,回填必须察觉并停止。
+            return make_klines(since, self._klines_per_page)
+        if seen >= self._pages:
+            return []
+        return make_klines(since, self._klines_per_page)
+
+    async def fetch_klines(
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+    ) -> list[Kline]:
+        if DataKind.KLINE in self._fail_on or symbol in self._fail_symbols:
+            raise RuntimeError("模拟的交易所故障")
+        return self._page(f"kline:{symbol}:{interval}", since or NOW)
+
+    async def fetch_mark_price_klines(
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+    ) -> list[Kline]:
+        if DataKind.MARK_PRICE_KLINE in self._fail_on or symbol in self._fail_symbols:
+            raise RuntimeError("模拟的交易所故障")
+        return self._page(f"mark:{symbol}:{interval}", since or NOW)
+
+    async def fetch_funding_history(
+        self, symbol: str, since: datetime | None = None, limit: int | None = None
+    ) -> list[FundingRate]:
+        if DataKind.FUNDING_RATE in self._fail_on or symbol in self._fail_symbols:
+            raise RuntimeError("模拟的交易所故障")
+        start = since or NOW
+        key = f"funding:{symbol}"
+        seen = self.page_calls.get(key, 0)
+        self.page_calls[key] = seen + 1
+        if seen >= self._pages:
+            return []
+        return [
+            FundingRate(
+                funding_time=start + timedelta(hours=8 * i), rate=Decimal("0.0001")
+            )
+            for i in range(self._klines_per_page)
+        ]
+
+    async def fetch_open_interest_history(
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+    ) -> list[OpenInterestPoint]:
+        if DataKind.OPEN_INTEREST in self._fail_on or symbol in self._fail_symbols:
+            raise RuntimeError("模拟的交易所故障")
+        start = since or NOW
+        key = f"oi:{symbol}"
+        seen = self.page_calls.get(key, 0)
+        self.page_calls[key] = seen + 1
+        if seen >= self._pages:
+            return []
+        return [
+            OpenInterestPoint(ts=start + timedelta(hours=i), oi=Decimal(1000 + i))
+            for i in range(self._klines_per_page)
+        ]
+
+    def watch_trades(self, symbols: list[str]) -> AsyncIterator[tuple[str, Trade]]:
+        raise NotImplementedError
+
+    def watch_mark_price(
+        self, symbols: list[str]
+    ) -> AsyncIterator[tuple[str, MarkPrice]]:
+        raise NotImplementedError
+
+    def watch_klines(
+        self, symbols: list[str], interval: str
+    ) -> AsyncIterator[tuple[str, Kline]]:
+        raise NotImplementedError
+
+    def retention(self, kind: DataKind, interval: str | None = None) -> RetentionWindow:
+        return self._retention
+
+    def round_price(self, symbol: str, price: Decimal) -> Decimal:
+        return price
+
+    def round_qty(self, symbol: str, qty: Decimal) -> Decimal:
+        return qty
+
+    def to_contracts(self, symbol: str, qty: Decimal) -> Decimal:
+        return qty
+
+    def from_contracts(self, symbol: str, contracts: Decimal) -> Decimal:
+        return contracts
+
+    def maintenance_margin(self, symbol: str, notional: Decimal) -> Decimal:
+        return Decimal(0)
+
+    def fee_rates(self, symbol: str) -> tuple[Decimal, Decimal]:
+        return Decimal(0), Decimal(0)
+
+    async def close(self) -> None:
+        pass
+
+
+SINCE = datetime(2026, 8, 1, tzinfo=UTC)
+
+
+async def _count(session: AsyncSession, model: type) -> int:
+    result = await session.execute(select(func.count()).select_from(model))
+    return int(result.scalar_one())
+
+
+class TestIdempotency:
+    """幂等在真实数据库上验证——它靠主键 + ON CONFLICT,假仓储证明不了。"""
+
+    async def test_second_run_inserts_nothing_new(self, db_session: AsyncSession) -> None:
+        adapter = FakeAdapter()
+        service = BackfillService(adapter, db_session)
+
+        first = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+        before = await _count(db_session, KlineRow)
+
+        # 重置分页游标,让第二次跑拉取完全相同的数据。
+        adapter.page_calls.clear()
+        second = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+        after = await _count(db_session, KlineRow)
+
+        assert first.total_inserted > 0
+        assert second.total_inserted == 0, "重复回填不应新增任何行"
+        assert before == after
+
+    async def test_second_run_still_fetches_but_discards(
+        self, db_session: AsyncSession
+    ) -> None:
+        """幂等发生在写入层,不是靠跳过拉取——所以 fetched > 0 而 inserted == 0。
+
+        这个区分很重要:若某天 inserted 恒等于 fetched,说明 ON CONFLICT
+        没生效,重复数据正在悄悄堆积。
+        """
+        adapter = FakeAdapter()
+        service = BackfillService(adapter, db_session)
+        await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        adapter.page_calls.clear()
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        kline_datasets = [
+            d for s in report.symbols for d in s.datasets if d.kind is DataKind.KLINE
+        ]
+        assert all(d.fetched > 0 for d in kline_datasets)
+        assert all(d.inserted == 0 for d in kline_datasets)
+
+    async def test_all_four_data_kinds_are_idempotent(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter()
+        service = BackfillService(adapter, db_session)
+        await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+        counts_before = {
+            model: await _count(db_session, model)
+            for model in (KlineRow, FundingRateRow, OpenInterestRow)
+        }
+
+        adapter.page_calls.clear()
+        await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        for model, before in counts_before.items():
+            assert await _count(db_session, model) == before, f"{model.__name__} 出现重复行"
+
+
+class TestRetentionClamping:
+    """交易所保留期的钳制必须**可见**——用户要 2024 却只拿到 2026,不能悄悄发生。"""
+
+    async def test_clamps_since_to_retention_window(self, db_session: AsyncSession) -> None:
+        window = RetentionWindow(limit=timedelta(days=180), reason="测试用 180 天限制")
+        adapter = FakeAdapter(retention_window=window)
+        service = BackfillService(adapter, db_session)
+
+        requested = datetime(2024, 1, 1, tzinfo=UTC)
+        report = await service.run(
+            ["BTC/USDT:USDT"], requested, intervals=["1h"], now=NOW
+        )
+
+        dataset = report.symbols[0].datasets[0]
+        assert dataset.clamped is True
+        assert dataset.requested_since == requested
+        assert dataset.effective_since == NOW - timedelta(days=180)
+
+    async def test_clamp_reason_is_recorded(self, db_session: AsyncSession) -> None:
+        window = RetentionWindow(limit=timedelta(days=180), reason="Gate.io 限制 180 天")
+        service = BackfillService(FakeAdapter(retention_window=window), db_session)
+        report = await service.run(
+            ["BTC/USDT:USDT"], datetime(2024, 1, 1, tzinfo=UTC), intervals=["1h"], now=NOW
+        )
+        assert "180" in (report.symbols[0].datasets[0].clamp_reason or "")
+
+    async def test_no_clamp_when_within_window(self, db_session: AsyncSession) -> None:
+        window = RetentionWindow(limit=timedelta(days=180), reason="180 天")
+        service = BackfillService(FakeAdapter(retention_window=window), db_session)
+        report = await service.run(
+            ["BTC/USDT:USDT"], NOW - timedelta(days=10), intervals=["1h"], now=NOW
+        )
+        assert report.symbols[0].datasets[0].clamped is False
+
+    async def test_clamped_datasets_surface_in_report(
+        self, db_session: AsyncSession
+    ) -> None:
+        window = RetentionWindow(limit=timedelta(days=180), reason="180 天")
+        service = BackfillService(FakeAdapter(retention_window=window), db_session)
+        report = await service.run(
+            ["BTC/USDT:USDT"], datetime(2024, 1, 1, tzinfo=UTC), intervals=["1h"], now=NOW
+        )
+        assert report.clamped_datasets
+        assert "钳制" in report.render()
+
+
+class TestNewlyListedContracts:
+    """回归测试:新上市合约曾经静默回填出 0 行。
+
+    实测场景:CXMT 上市仅 21 天,但保留期钳制把起点算成 416 天前。
+    Gate.io 对上市前的区间返回**空页而非报错**,分页循环见空即退出,
+    永远到不了真正有数据的时段——报告显示"✓ 成功,0 行",最危险的那种失败。
+    """
+
+    async def test_clamps_to_listing_date(self, db_session: AsyncSession) -> None:
+        listed_at = NOW - timedelta(days=21)
+        adapter = FakeAdapter(listed_at=listed_at)
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(
+            ["BTC/USDT:USDT"], NOW - timedelta(days=400), intervals=["1h"], now=NOW
+        )
+
+        dataset = report.symbols[0].datasets[0]
+        assert dataset.effective_since == listed_at
+
+    async def test_newly_listed_contract_actually_gets_data(
+        self, db_session: AsyncSession
+    ) -> None:
+        """最关键的一条:结果不能是"成功但 0 行"。"""
+        adapter = FakeAdapter(listed_at=NOW - timedelta(days=21))
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(
+            ["BTC/USDT:USDT"], NOW - timedelta(days=400), intervals=["1h"], now=NOW
+        )
+
+        assert report.symbols[0].ok
+        assert report.total_inserted > 0, "新上市合约回填出 0 行 —— 起点未钳制到上市时间"
+
+    async def test_listing_clamp_does_not_override_later_request(
+        self, db_session: AsyncSession
+    ) -> None:
+        """请求起点晚于上市时,应当尊重请求,不要倒回上市日。"""
+        adapter = FakeAdapter(listed_at=NOW - timedelta(days=400))
+        service = BackfillService(adapter, db_session)
+        requested = NOW - timedelta(days=10)
+
+        report = await service.run(
+            ["BTC/USDT:USDT"], requested, intervals=["1h"], now=NOW
+        )
+        assert report.symbols[0].datasets[0].effective_since == requested
+
+
+class TestPerSymbolFailureIsolation:
+    """一个合约失败不能拖垮整批 —— 这是回填服务的核心契约。"""
+
+    async def test_one_failing_symbol_does_not_block_others(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(
+            symbols=["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"],
+            fail_symbols={"ETH/USDT:USDT"},
+        )
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(
+            ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+
+        by_symbol = {s.symbol: s for s in report.symbols}
+        assert by_symbol["BTC/USDT:USDT"].ok
+        assert by_symbol["SOL/USDT:USDT"].ok
+        assert not by_symbol["ETH/USDT:USDT"].ok
+        assert report.total_inserted > 0, "健康的合约仍应写入数据"
+
+    async def test_one_failing_data_kind_does_not_block_others(
+        self, db_session: AsyncSession
+    ) -> None:
+        """资金费率拉取失败,不应连累同一合约的 K 线。"""
+        adapter = FakeAdapter(fail_on={DataKind.FUNDING_RATE})
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        by_kind = {d.kind: d for d in report.symbols[0].datasets}
+        assert by_kind[DataKind.FUNDING_RATE].error is not None
+        assert by_kind[DataKind.KLINE].ok
+        assert by_kind[DataKind.KLINE].inserted > 0
+
+    async def test_unknown_symbol_reported_not_raised(
+        self, db_session: AsyncSession
+    ) -> None:
+        service = BackfillService(FakeAdapter(symbols=["BTC/USDT:USDT"]), db_session)
+        report = await service.run(
+            ["BTC/USDT:USDT", "NOPE/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        by_symbol = {s.symbol: s for s in report.symbols}
+        assert by_symbol["BTC/USDT:USDT"].ok
+        assert "不存在" in (by_symbol["NOPE/USDT:USDT"].error or "")
+
+    async def test_failure_rolls_back_without_poisoning_session(
+        self, db_session: AsyncSession
+    ) -> None:
+        """失败的那一类数据回滚后,后续写入仍要能提交——
+        否则一次失败会让整个 session 不可用,变相退化成"全批失败"。"""
+        adapter = FakeAdapter(fail_on={DataKind.MARK_PRICE_KLINE})
+        service = BackfillService(adapter, db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        by_kind = {d.kind: d for d in report.symbols[0].datasets}
+        assert by_kind[DataKind.MARK_PRICE_KLINE].error is not None
+        # 标记价在 K 线之后拉取,它失败后资金费率仍应成功写入。
+        assert by_kind[DataKind.FUNDING_RATE].inserted > 0
+
+
+class TestPagination:
+    async def test_follows_pages_until_exhausted(self, db_session: AsyncSession) -> None:
+        adapter = FakeAdapter(klines_per_page=5, pages=3)
+        service = BackfillService(adapter, db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        kline = next(d for d in report.symbols[0].datasets if d.kind is DataKind.KLINE)
+        assert kline.fetched == 15
+
+    async def test_stops_when_cursor_does_not_advance(
+        self, db_session: AsyncSession
+    ) -> None:
+        """交易所重复返回同一批时必须停止,否则会原地打转直到撞上分页上限。"""
+        adapter = FakeAdapter(never_advance=True, klines_per_page=1)
+        service = BackfillService(adapter, db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        kline = next(d for d in report.symbols[0].datasets if d.kind is DataKind.KLINE)
+        assert kline.truncated_by_page_limit is False
+        assert adapter.page_calls["kline:BTC/USDT:USDT:1h"] < MAX_PAGES
+
+    async def test_empty_first_page_is_not_an_error(self, db_session: AsyncSession) -> None:
+        adapter = FakeAdapter(pages=0)
+        service = BackfillService(adapter, db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+        assert report.symbols[0].ok
+        assert report.total_inserted == 0
+
+
+class TestIntervals:
+    async def test_backfills_each_requested_interval(
+        self, db_session: AsyncSession
+    ) -> None:
+        service = BackfillService(FakeAdapter(), db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h", "1d"])
+
+        kline_intervals = {
+            d.interval for d in report.symbols[0].datasets if d.kind is DataKind.KLINE
+        }
+        assert kline_intervals == {"1h", "1d"}
+
+    async def test_open_interest_can_be_skipped(self, db_session: AsyncSession) -> None:
+        service = BackfillService(FakeAdapter(), db_session)
+        report = await service.run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"], include_open_interest=False
+        )
+        kinds = {d.kind for d in report.symbols[0].datasets}
+        assert DataKind.OPEN_INTEREST not in kinds
+
+    async def test_all_four_kinds_covered_by_default(
+        self, db_session: AsyncSession
+    ) -> None:
+        service = BackfillService(FakeAdapter(), db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+        assert {d.kind for d in report.symbols[0].datasets} == set(DataKind)
+
+
+class TestReport:
+    async def test_records_elapsed_time(self, db_session: AsyncSession) -> None:
+        service = BackfillService(FakeAdapter(), db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+        assert report.elapsed_seconds >= 0
+
+    async def test_render_lists_failures_separately(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(
+            symbols=["BTC/USDT:USDT", "ETH/USDT:USDT"], fail_symbols={"ETH/USDT:USDT"}
+        )
+        service = BackfillService(adapter, db_session)
+        report = await service.run(
+            ["BTC/USDT:USDT", "ETH/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        rendered = report.render()
+        assert "ETH/USDT:USDT" in rendered
+        assert "个合约有失败项" in rendered
+
+    async def test_instruments_are_persisted(self, db_session: AsyncSession) -> None:
+        """行情表以 instrument_id 为外键,合约必须先落库。"""
+        from app.models.instrument import Instrument as InstrumentRow
+
+        service = BackfillService(FakeAdapter(), db_session)
+        await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        result = await db_session.execute(
+            select(InstrumentRow).where(InstrumentRow.symbol == "BTC/USDT:USDT")
+        )
+        instrument = result.scalar_one()
+        assert instrument.exchange == "gateio"
+        assert instrument.contract_size == Decimal("0.0001")
+
+
+def test_fake_adapter_satisfies_protocol() -> None:
+    """假适配器必须真的满足 ExchangeAdapter 协议。
+
+    这条断言由 mypy 静态校验(不是运行时的 isinstance)。它抓到过一次真实
+    错误:替身的 `watch_*` 返回 `object` 而非 `AsyncIterator`。若不校验,
+    测试验证的就是一个虚构的接口——协议怎么变,测试都照样"通过"。
+    """
+    adapter: ExchangeAdapter = FakeAdapter()
+    assert adapter.name == "gateio"
+
+
+class _ConcurrencyTrackingAdapter(FakeAdapter):
+    """代码审查发现:`run()` 曾经对多个合约完全顺序执行,大标的池回填
+    耗时线性叠加。这个替身在每次 `fetch_klines` 里睡一小会儿并记录同时
+    在跑的调用数——用真实的时间重叠 + 峰值并发数来证明"有界并发"这四个
+    字不是纸面上的参数,而是真的生效了(重叠证明真的并发,峰值不超过
+    `concurrency` 证明"有界")。
+    """
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self._lock = asyncio.Lock()
+
+    async def fetch_klines(
+        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+    ) -> list[Kline]:
+        async with self._lock:
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            await asyncio.sleep(0.05)
+            return await super().fetch_klines(symbol, interval, since, limit)
+        finally:
+            async with self._lock:
+                self.in_flight -= 1
+
+
+class TestConcurrentBackfill:
+    """`sessionmaker` 参数打开的有界并发路径——每个并发任务用独立 session,
+    不共享 `AsyncSession`(它不是并发安全的)。用真实的独立数据库连接验证,
+    不是靠假仓储断言"应该没问题"。
+
+    **不能用 `db_session` fixture 做这里的主 session。** 第一次实测直接
+    踩了这个坑:`db_session` 靠 `join_transaction_mode="create_savepoint"`
+    实现"测试结束自动回滚",合约行的 `commit()` 因此只落到 SAVEPOINT,
+    从未真正对其他连接可见——并发 worker 各自开的独立连接尝试写外键指向
+    这个"合约"的 K 线行时,Postgres 会阻塞等待那笔看不见的插入结束,而
+    `db_session` 又要等并发 worker 跑完才能继续,变成真实的死锁,测试直接
+    卡死(120s 超时)。生产环境不会有这个问题——`get_sessionmaker()` 产出
+    的 session 每次 `commit()` 都是真提交——这纯粹是测试夹具的产物,不是
+    被测代码的 bug。修复:主 session 也用同一个真实、独立提交的
+    `sessionmaker`,不借用 `db_session`。
+    """
+
+    SYMBOLS: ClassVar[list[str]] = [
+        "QTCONC1/USDT:USDT", "QTCONC2/USDT:USDT", "QTCONC3/USDT:USDT", "QTCONC4/USDT:USDT",
+    ]
+
+    def _real_sessionmaker(self) -> async_sessionmaker[AsyncSession]:
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).parent))
+        from conftest import _test_dsn
+
+        self._engine = create_async_engine(_test_dsn())
+        return async_sessionmaker(self._engine, expire_on_commit=False)
+
+    async def _cleanup(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+        """真实提交不受任何 fixture 回滚保护,手动清理——依赖 `instruments`
+        到四张行情表的 `ON DELETE CASCADE`,删合约连带清掉它的 K 线/
+        资金费/持仓量。"""
+        from app.models.instrument import Instrument as InstrumentRow
+
+        async with sessionmaker() as session:
+            await session.execute(
+                InstrumentRow.__table__.delete().where(InstrumentRow.symbol.in_(self.SYMBOLS))
+            )
+            await session.commit()
+        await self._engine.dispose()
+
+    async def test_bounded_concurrency_actually_overlaps_and_respects_the_cap(self) -> None:
+        sessionmaker = self._real_sessionmaker()
+        adapter = _ConcurrencyTrackingAdapter(symbols=self.SYMBOLS)
+
+        try:
+            async with sessionmaker() as primary_session:
+                service = BackfillService(adapter, primary_session)
+                report = await service.run(
+                    self.SYMBOLS, SINCE, intervals=["1h"],
+                    sessionmaker=sessionmaker, concurrency=2,
+                )
+        finally:
+            await self._cleanup(sessionmaker)
+
+        assert len(report.symbols) == 4
+        assert all(s.ok for s in report.symbols), [s.error for s in report.symbols]
+        assert report.total_inserted > 0
+        # 真的重叠过(不是伪装成并发的顺序执行)。
+        assert adapter.max_in_flight >= 2
+        # 但没有超过 concurrency=2 这个上限——"有界"不是嘴上说说。
+        assert adapter.max_in_flight <= 2
+
+    async def test_results_are_correct_and_independent_of_completion_order(self) -> None:
+        """并发路径的结果要和顺序路径完全一致,不能因为并发就漏合约、
+        错配 instrument_id,或者互相踩踏对方的数据。"""
+        sessionmaker = self._real_sessionmaker()
+        adapter = FakeAdapter(symbols=self.SYMBOLS, fail_symbols={"QTCONC3/USDT:USDT"})
+
+        try:
+            async with sessionmaker() as primary_session:
+                service = BackfillService(adapter, primary_session)
+                report = await service.run(
+                    self.SYMBOLS, SINCE, intervals=["1h"],
+                    sessionmaker=sessionmaker, concurrency=3,
+                )
+        finally:
+            await self._cleanup(sessionmaker)
+
+        by_symbol = {s.symbol: s for s in report.symbols}
+        assert by_symbol["QTCONC1/USDT:USDT"].ok
+        assert by_symbol["QTCONC2/USDT:USDT"].ok
+        assert by_symbol["QTCONC4/USDT:USDT"].ok
+        assert not by_symbol["QTCONC3/USDT:USDT"].ok
+        for symbol in ("QTCONC1/USDT:USDT", "QTCONC2/USDT:USDT", "QTCONC4/USDT:USDT"):
+            kline = next(d for d in by_symbol[symbol].datasets if d.kind is DataKind.KLINE)
+            assert kline.inserted > 0

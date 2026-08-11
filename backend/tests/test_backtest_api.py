@@ -1,0 +1,545 @@
+"""回测任务 API(Task 21)。
+
+**HTTP 层**(`TestListStrategies`/`TestCreateBacktest*`/`TestGetAndListBacktests`)
+只验证提交/查询/校验——不在这层跑真实回测,那是 arq worker 的职责,进程外
+异步执行,单元测试里没有一个真的在跑的 worker。
+
+**worker 层**(`TestWorkerExecute*`/`TestDeterminism`)直接调用
+`app.worker._execute(session, run)`,用 `db_session` 这个事务性测试库
+fixture,不经过 `run_backtest()` 那层——`run_backtest` 自己会用
+`get_sessionmaker()` 开全新连接,那绑定的是**真实开发库**而不是测试库
+(`conftest.py` 的隔离机制只作用于同一个 fixture 提供的连接),在 pytest
+进程里直接跑 `run_backtest()` 会写脏开发库。`_execute` 接受注入的
+`session`,天然可测;`run_backtest` 那层薄薄的状态机包装留给真实环境的
+手工验证(与 arq worker + Redis 一起跑)。
+"""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.backtests import _session
+from app.domain.enums import ContractType, InstrumentStatus, MarginModel
+from app.domain.instruments import Instrument, MarginTier
+from app.domain.market_data import Kline
+from app.main import app
+from app.models.strategy import BacktestStatus
+from app.repositories.backtest import BacktestRunRepository
+from app.repositories.instrument import InstrumentRepository
+from app.repositories.market_data import MarketDataRepository
+from app.repositories.strategy import StrategyRepository, seed_builtin_strategies
+from app.repositories.universe import UniverseRepository
+from app.scripts.seed import seed_default_user
+from app.worker import BacktestDataError, _execute
+
+#: 用于"这个资源不属于我"类测试的哨兵 id。真正的默认用户 id 由
+#: `seed_default_user` 现查(见 `_make_run` 的说明),不能假设是任何固定值;
+#: 这个哨兵只需要保证在单次测试运行中不会撞上真实 id 即可。
+STRANGER_USER_ID = 999_999_999
+
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
+HOUR = timedelta(hours=1)
+BTC = "BTC/USDT:USDT"
+
+
+def make_instrument(symbol: str = BTC, exchange: str = "gateio") -> Instrument:
+    base = symbol.split("/")[0]
+    return Instrument(
+        id=0,
+        exchange=exchange,
+        symbol=symbol,
+        raw_symbol=f"{base}_USDT",
+        contract_type=ContractType.LINEAR_PERP,
+        base=base,
+        quote="USDT",
+        settle="USDT",
+        tick_size=Decimal("0.1"),
+        qty_step=Decimal("0.0001"),
+        min_qty=Decimal("0.0001"),
+        min_notional=Decimal(0),
+        contract_size=Decimal("0.0001"),
+        max_leverage=100,
+        margin_model=MarginModel.RISK_LIMIT,
+        margin_tiers=[],
+        funding_interval_hours=8,
+        status=InstrumentStatus.TRADING,
+        listed_at=T0 - 365 * HOUR * 24,
+        delisted_at=None,
+    )
+
+
+def make_tiers() -> list[MarginTier]:
+    return [
+        MarginTier(
+            notional_floor=Decimal(0),
+            notional_cap=Decimal(50_000_000),
+            maintenance_margin_rate=Decimal("0.005"),
+            maintenance_amount=Decimal(0),
+            max_leverage=100,
+        )
+    ]
+
+
+def make_bars(n: int, start_price: float = 100.0, drift: float = 0.001) -> list[Kline]:
+    price = start_price
+    bars = []
+    for i in range(n):
+        price *= 1 + drift
+        p = Decimal(str(round(price, 4)))
+        bars.append(
+            Kline(
+                open_time=T0 + i * HOUR, open=p, high=p * Decimal("1.01"),
+                low=p * Decimal("0.99"), close=p, volume=Decimal(1),
+                quote_volume=p, trades=1,
+            )
+        )
+    return bars
+
+
+async def _seed_symbol(session: AsyncSession, symbol: str = BTC, n_bars: int = 100) -> int:
+    """插入一个可回测的合约:合约元数据 + 档位 + K 线。返回 instrument_id。"""
+    ids = await InstrumentRepository(session).upsert_many([make_instrument(symbol)])
+    instrument_id = ids[symbol]
+    await InstrumentRepository(session).upsert_margin_tiers(instrument_id, make_tiers())
+    await MarketDataRepository(session).upsert_klines(instrument_id, "1h", make_bars(n_bars))
+    return instrument_id
+
+
+async def _make_run(
+    session: AsyncSession,
+    *,
+    instrument_ids: list[int],
+    strategy_key: str = "momentum_rotation",
+    strategy_params: dict | None = None,
+    start: datetime = T0,
+    end: datetime | None = None,
+    fee_config: dict | None = None,
+    leverage: int = 1,
+):
+    """**不要硬编码 `user_id = 1`。** Postgres 序列不随事务回滚——
+    `db_session` fixture 让每个测试的写入在结束时回滚,但序列已经被消耗掉的
+    值不会退回去。跑完整个测试套件后,"默认用户的 id 恒为 1"这个假设在
+    单个测试里成立,合到一起跑就不成立了。真实的 id 只能现查。
+    """
+    user = await seed_default_user(session)
+    strategy_ids = await seed_builtin_strategies(session, user.id)
+    universe = await UniverseRepository(session, user.id).get_or_create_adhoc(
+        instrument_ids, start
+    )
+    run = await BacktestRunRepository(session, user.id).create_run(
+        strategy_id=strategy_ids[strategy_key],
+        universe_id=universe.id,
+        params={
+            "interval": "1h",
+            "leverage": leverage,
+            "strategy_params": strategy_params or {},
+        },
+        start=start,
+        end=end or (start + 90 * HOUR),
+        initial_capital=Decimal(100_000),
+        # 注意:不能写成 `fee_config or {...}` —— 调用方显式传 `{}`(用来测试
+        # "空 fee_config 必须被拒绝")时,空字典是 falsy,`or` 会悄悄换成默认值,
+        # 这条用例就测不到任何东西。只有真正没传(`None`)才补默认值。
+        fee_config=(
+            {"maker_fee": "-0.0001", "taker_fee": "0.00075"}
+            if fee_config is None
+            else fee_config
+        ),
+        slippage_config={"bps": "0"},
+    )
+    return run
+
+
+@pytest.fixture(autouse=True)
+async def _reset_arq_pool():
+    """`get_arq_pool()` 的连接池单例绑定在**第一次调用它的那个事件循环**上。
+    `pytest-asyncio` 给每个测试函数一个新循环,不清空的话,后一个测试会
+    复用前一个测试那个循环上的连接,读响应时循环已经关闭
+    ——与 `test_market_ws.py` 的 `get_redis.cache_clear()` 是同一个坑。
+    """
+    import app.queue as queue_module
+
+    queue_module._pool = None
+    yield
+    if queue_module._pool is not None:
+        await queue_module._pool.aclose()
+        queue_module._pool = None
+
+
+@pytest.fixture
+async def client(db_session: AsyncSession):
+    async def override() -> AsyncSession:
+        return db_session
+
+    app.dependency_overrides[_session] = override
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
+    finally:
+        app.dependency_overrides.pop(_session, None)
+
+
+def _valid_body(**overrides: object) -> dict:
+    body = {
+        "strategy_key": "momentum_rotation",
+        "strategy_params": {},
+        "exchange": "gateio",
+        "symbols": [BTC],
+        "interval": "1h",
+        "start": T0.isoformat(),
+        "end": (T0 + 90 * HOUR).isoformat(),
+        "initial_capital": "100000",
+        "leverage": 1,
+        "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+    }
+    body.update(overrides)
+    return body
+
+
+class TestListStrategies:
+    async def test_lists_the_three_built_ins(self, client: AsyncClient) -> None:
+        response = await client.get("/api/strategies")
+        assert response.status_code == 200
+        keys = {s["key"] for s in response.json()}
+        assert keys == {"momentum_rotation", "volatility_adjusted_momentum", "funding_carry"}
+
+    async def test_each_entry_has_a_params_schema(self, client: AsyncClient) -> None:
+        response = await client.get("/api/strategies")
+        for entry in response.json():
+            assert entry["params_schema"], entry["key"]
+            assert "top_n" in entry["params_schema"]
+
+
+class TestCreateBacktestValidation:
+    """校验失败必须在提交阶段(422)拦下,不能排进队列才发现。"""
+
+    async def test_unknown_strategy_key_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtests", json=_valid_body(strategy_key="does_not_exist")
+        )
+        assert response.status_code == 422
+
+    async def test_invalid_strategy_params_are_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtests", json=_valid_body(strategy_params={"top_n": -1})
+        )
+        assert response.status_code == 422
+
+    async def test_unknown_symbol_is_rejected(self, client: AsyncClient) -> None:
+        response = await client.post(
+            "/api/backtests", json=_valid_body(symbols=["DOES_NOT/EXIST:USDT"])
+        )
+        assert response.status_code == 422
+        assert "DOES_NOT" in response.json()["detail"]
+
+    async def test_end_before_start_is_rejected(self, client: AsyncClient) -> None:
+        response = await client.post(
+            "/api/backtests",
+            json=_valid_body(start=T0.isoformat(), end=(T0 - HOUR).isoformat()),
+        )
+        assert response.status_code == 422
+
+    async def test_missing_fee_config_is_rejected(self, client: AsyncClient) -> None:
+        body = _valid_body()
+        del body["fee_config"]
+        response = await client.post("/api/backtests", json=body)
+        assert response.status_code == 422
+
+    async def test_non_positive_initial_capital_is_rejected(self, client: AsyncClient) -> None:
+        response = await client.post("/api/backtests", json=_valid_body(initial_capital="0"))
+        assert response.status_code == 422
+
+    async def test_oversized_symbols_list_is_rejected(self, client: AsyncClient) -> None:
+        """代码审查发现:`symbols` 之前没有上限,超长列表会让回测按每个
+        symbol 都真的去拉一遍历史数据——`max_length=2000` 在提交阶段(422)
+        就拦下,不会排进队列才发现。"""
+        response = await client.post(
+            "/api/backtests",
+            json=_valid_body(symbols=[f"SYM{i}/USDT:USDT" for i in range(2001)]),
+        )
+        assert response.status_code == 422
+
+
+class TestCreateBacktestHappyPath:
+    async def test_submission_returns_immediately_as_pending(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post("/api/backtests", json=_valid_body())
+        assert response.status_code == 201
+        body = response.json()
+        assert body["status"] == "pending"
+        assert body["progress_pct"] == 0
+        assert isinstance(body["id"], int)
+
+
+class TestGetAndListBacktests:
+    async def test_get_unknown_id_is_404(self, client: AsyncClient) -> None:
+        response = await client.get("/api/backtests/999999")
+        assert response.status_code == 404
+
+    async def test_get_returns_what_was_submitted(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (await client.post("/api/backtests", json=_valid_body())).json()
+        response = await client.get(f"/api/backtests/{created['id']}")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["id"] == created["id"]
+        assert body["result"] is None, "还没有 worker 跑过,结果应当是 None"
+        assert body["params"]["strategy_params"] == {}
+
+    async def test_list_includes_submitted_runs(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (await client.post("/api/backtests", json=_valid_body())).json()
+        response = await client.get("/api/backtests")
+        assert response.status_code == 200
+        assert created["id"] in [r["id"] for r in response.json()]
+
+
+class TestWorkerExecute:
+    async def test_produces_a_complete_result_payload(self, db_session: AsyncSession) -> None:
+        instrument_id = await _seed_symbol(db_session, n_bars=100)
+        run = await _make_run(db_session, instrument_ids=[instrument_id])
+
+        payload = await _execute(db_session, run)
+
+        assert set(payload) == {
+            "metrics_json", "equity_curve", "fills_json", "rebalances_json",
+            "degradation_notes",
+        }
+        assert payload["equity_curve"]["points"], "应当产生权益曲线"
+        assert "attribution" in payload["metrics_json"]
+        assert payload["metrics_json"]["attribution"]["residual"] is not None
+
+    async def test_leverage_config_is_honored_not_the_exchange_maximum(
+        self, db_session: AsyncSession
+    ) -> None:
+        """Task 20 finding #3 的闭环:请求里的 leverage 必须真正传导到持仓上,
+        而不是像最初那样默认吃满 `spec.max_leverage`(这里是 100)。
+        """
+        instrument_id = await _seed_symbol(db_session, n_bars=100)
+        run = await _make_run(db_session, instrument_ids=[instrument_id], leverage=7)
+
+        payload = await _execute(db_session, run)
+
+        leverages = {
+            entry["symbol"]: entry["leverage"]
+            for entry in payload["metrics_json"]["leverage_series"]
+        }
+        assert leverages, "这个场景下动量策略应当至少开过一次仓"
+        assert set(leverages.values()) == {7}
+
+    async def test_rebalance_details_carry_a_timestamp(self, db_session: AsyncSession) -> None:
+        instrument_id = await _seed_symbol(db_session, n_bars=100)
+        run = await _make_run(db_session, instrument_ids=[instrument_id])
+
+        payload = await _execute(db_session, run)
+
+        assert payload["rebalances_json"], "应当至少调仓一次"
+        first = payload["rebalances_json"][0]
+        assert "ts" in first and "target_weights" in first and "deviation" in first
+
+
+class TestWorkerExecuteFailureModes:
+    async def test_empty_universe_raises_a_readable_error(self, db_session: AsyncSession) -> None:
+        run = await _make_run(db_session, instrument_ids=[])
+        with pytest.raises(BacktestDataError, match="标的池"):
+            await _execute(db_session, run)
+
+    async def test_missing_fee_config_keys_raise_even_when_called_directly(
+        self, db_session: AsyncSession
+    ) -> None:
+        """API 层已经校验过 `fee_config` 必填,但 `_execute` 自己也不能失守——
+        它是可以被绕开 API 直接调用的(比如未来的批量回测任务),必须独立
+        地拒绝不完整的配置,而不是依赖上游一定做过校验。
+        """
+        instrument_id = await _seed_symbol(db_session)
+        run = await _make_run(db_session, instrument_ids=[instrument_id], fee_config={})
+        with pytest.raises(BacktestDataError, match="fee_config"):
+            await _execute(db_session, run)
+
+    async def test_no_klines_in_the_requested_window_raises(
+        self, db_session: AsyncSession
+    ) -> None:
+        instrument_id = await _seed_symbol(db_session, n_bars=10)
+        # 起止区间完全落在有数据的窗口之外
+        run = await _make_run(
+            db_session,
+            instrument_ids=[instrument_id],
+            start=T0 + 1000 * HOUR,
+            end=T0 + 1010 * HOUR,
+        )
+        with pytest.raises(BacktestDataError, match="K 线"):
+            await _execute(db_session, run)
+
+    async def test_one_failing_run_does_not_corrupt_a_sibling_run_on_the_same_session(
+        self, db_session: AsyncSession
+    ) -> None:
+        """"失败任务不影响其它任务"这条验收要求,在 `_execute` 这一层的
+        体现:同一个 session 上,先跑一个必然失败的 run,再跑一个正常的,
+        后者必须不受前者影响,干净地成功。
+        """
+        instrument_id = await _seed_symbol(db_session, n_bars=100)
+        broken = await _make_run(db_session, instrument_ids=[])
+        healthy = await _make_run(db_session, instrument_ids=[instrument_id])
+
+        with pytest.raises(BacktestDataError):
+            await _execute(db_session, broken)
+
+        payload = await _execute(db_session, healthy)
+        assert payload["equity_curve"]["points"]
+
+
+class TestDeterminism:
+    """**验收要求:相同参数重复运行结果完全一致。**"""
+
+    async def test_identical_config_produces_identical_serialized_results(
+        self, db_session: AsyncSession
+    ) -> None:
+        import json
+
+        instrument_id = await _seed_symbol(db_session, n_bars=150)
+        run_a = await _make_run(db_session, instrument_ids=[instrument_id])
+        run_b = await _make_run(db_session, instrument_ids=[instrument_id])
+
+        payload_a = await _execute(db_session, run_a)
+        payload_b = await _execute(db_session, run_b)
+
+        assert json.dumps(payload_a, sort_keys=True) == json.dumps(payload_b, sort_keys=True)
+
+
+class TestBacktestRunRepository:
+    async def test_status_transitions_and_error_text_round_trip(
+        self, db_session: AsyncSession
+    ) -> None:
+        instrument_id = await _seed_symbol(db_session)
+        run = await _make_run(db_session, instrument_ids=[instrument_id])
+        repo = BacktestRunRepository(db_session, run.user_id)
+
+        assert (await repo.get_by_id(run.id)).status == BacktestStatus.PENDING
+
+        await repo.mark_running(run.id)
+        assert (await repo.get_by_id(run.id)).status == BacktestStatus.RUNNING
+
+        long_error = "Traceback:\n" + "  x" * 500
+        finished = datetime(2026, 1, 5, tzinfo=UTC)
+        await repo.mark_failed(run.id, error=long_error, finished_at=finished)
+        reloaded = await repo.get_by_id(run.id)
+        assert reloaded.status == BacktestStatus.FAILED
+        assert reloaded.error == long_error, "完整错误信息必须原样保留,不能被截断"
+        assert reloaded.finished_at == finished
+
+    async def test_progress_is_clamped_to_0_100(self, db_session: AsyncSession) -> None:
+        instrument_id = await _seed_symbol(db_session)
+        run = await _make_run(db_session, instrument_ids=[instrument_id])
+        repo = BacktestRunRepository(db_session, run.user_id)
+
+        await repo.set_progress(run.id, 150)
+        assert (await repo.get_by_id(run.id)).progress_pct == 100
+
+        await repo.set_progress(run.id, -5)
+        assert (await repo.get_by_id(run.id)).progress_pct == 0
+
+    async def test_save_result_is_upsert_not_insert_only(self, db_session: AsyncSession) -> None:
+        instrument_id = await _seed_symbol(db_session)
+        run = await _make_run(db_session, instrument_ids=[instrument_id])
+        repo = BacktestRunRepository(db_session, run.user_id)
+
+        await repo.save_result(
+            run.id, metrics_json={"v": 1}, equity_curve={}, fills_json=[],
+            rebalances_json=[], degradation_notes={},
+        )
+        await repo.save_result(
+            run.id, metrics_json={"v": 2}, equity_curve={}, fills_json=[],
+            rebalances_json=[], degradation_notes={},
+        )
+        result = await repo.get_result(run.id)
+        assert result.metrics_json == {"v": 2}, "第二次调用应当覆盖,而不是报主键冲突"
+
+    async def test_get_result_is_scoped_to_the_owning_user(self, db_session: AsyncSession) -> None:
+        """不能靠裸 `run_id` 直查结果表——必须先确认这个 run 属于当前用户。"""
+        instrument_id = await _seed_symbol(db_session)
+        run = await _make_run(db_session, instrument_ids=[instrument_id])
+
+        other_user_repo = BacktestRunRepository(db_session, user_id=STRANGER_USER_ID)
+        assert await other_user_repo.get_result(run.id) is None
+
+
+class TestStrategyRepository:
+    async def test_get_or_create_builtin_is_idempotent(self, db_session: AsyncSession) -> None:
+        user = await seed_default_user(db_session)
+        repo = StrategyRepository(db_session, user.id)
+        first = await repo.get_or_create_builtin(
+            code_ref="momentum_rotation", display_name="动量轮动", params_schema={}
+        )
+        second = await repo.get_or_create_builtin(
+            code_ref="momentum_rotation", display_name="动量轮动(改名不影响幂等)",
+            params_schema={},
+        )
+        assert first.id == second.id
+
+
+class TestUniverseRepository:
+    async def test_get_or_create_adhoc_is_idempotent_for_the_same_symbol_set(
+        self, db_session: AsyncSession
+    ) -> None:
+        user = await seed_default_user(db_session)
+        repo = UniverseRepository(db_session, user.id)
+        a = await repo.get_or_create_adhoc([3, 1, 2], T0)
+        b = await repo.get_or_create_adhoc([1, 2, 3], T0)  # 顺序不同,集合相同
+        assert a.id == b.id
+
+    async def test_get_symbols_at_resolves_the_latest_snapshot_not_after_ts(
+        self, db_session: AsyncSession
+    ) -> None:
+        """AD-8:取 `ts` 时刻**已知**的最新快照,不能看见 `ts` 之后才生效的那份。"""
+        from app.models.universe import UniverseSnapshot
+
+        user = await seed_default_user(db_session)
+        repo = UniverseRepository(db_session, user.id)
+        universe = await repo.get_or_create_adhoc([1, 2], T0)
+        # 手动插入第二份、更晚生效的快照,模拟标的池成分后来发生了变化。
+        db_session.add(
+            UniverseSnapshot(
+                universe_id=universe.id, effective_from=T0 + 10 * HOUR,
+                instrument_ids=[1, 2, 3],
+            )
+        )
+        await db_session.flush()
+
+        assert await repo.get_symbols_at(universe.id, T0 + 5 * HOUR) == [1, 2]
+        assert await repo.get_symbols_at(universe.id, T0 + 20 * HOUR) == [1, 2, 3]
+
+    async def test_get_symbols_at_returns_empty_for_a_foreign_universe(
+        self, db_session: AsyncSession
+    ) -> None:
+        owner = await seed_default_user(db_session)
+        owner_repo = UniverseRepository(db_session, owner.id)
+        universe = await owner_repo.get_or_create_adhoc([1, 2], T0)
+
+        stranger_repo = UniverseRepository(db_session, STRANGER_USER_ID)
+        assert await stranger_repo.get_symbols_at(universe.id, T0) == []

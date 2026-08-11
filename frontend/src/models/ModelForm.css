@@ -1,0 +1,120 @@
+.model-form {
+  width: 100%;
+  max-width: 640px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.model-form h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.model-form-status {
+  color: #888;
+  padding: 2rem;
+  text-align: center;
+}
+
+.model-form-status--error {
+  color: #f87171;
+}
+
+.model-form-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.model-form-row label {
+  min-width: 11rem;
+  color: #bbb;
+  font-size: 0.9rem;
+}
+
+.model-form-row input,
+.model-form-row select {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e6e6e6;
+  padding: 0.35rem 0.55rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+  flex: 1;
+}
+
+.model-form-error {
+  color: #f87171;
+  font-size: 0.8rem;
+}
+
+.model-form-error-detail {
+  color: #f87171;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow-y: auto;
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.5rem;
+}
+
+.model-form-factors,
+.model-form-windows {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.model-form-factors legend,
+.model-form-windows legend {
+  color: #bbb;
+  font-size: 0.85rem;
+  padding: 0 0.3rem;
+}
+
+.model-form-factors {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.model-form-factor-item {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+.model-form button[type="submit"] {
+  background: #22c55e;
+  color: #0a0a0a;
+  border: none;
+  border-radius: 6px;
+  padding: 0.6rem 1rem;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.model-form button[type="submit"]:disabled {
+  background: #333;
+  color: #888;
+  cursor: not-allowed;
+}
+
+.model-form-progress {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+}

@@ -1,0 +1,20 @@
+.universe-panel {
+  display: flex;
+  gap: 2rem;
+  align-items: flex-start;
+}
+
+.universe-panel-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.universe-panel-main {
+  flex: 1;
+}
+
+.universe-panel-status {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #888;
+}

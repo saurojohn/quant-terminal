@@ -1,0 +1,454 @@
+"""回测引擎主循环:走事件时间轴,驱动撮合内核(Task 16)。
+
+**本模块只做编排,所有算术都在 `app/engine` 的纯函数里。** 回测与模拟盘
+共用那套内核(AD-1),这里的循环换成实时事件源就是模拟盘——两条路径不会
+各自漂移出一套执行逻辑,而"回测好看、实盘对不上"的头号根因正是那种漂移。
+
+**AD-4 的落地点在 `_fill_pending`。** 策略在 `on_bar` 里下的单不会立刻成交,
+而是进入待成交队列,等到**下一个 `BarOpenEvent`** 才按开盘价成交。这不是
+一个可以绕过的约定:队列里的订单**根本拿不到**当根 bar 的任何价格,
+未来函数在结构上不可能发生。
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+from typing import Protocol, runtime_checkable
+
+from app.backtest.context import (
+    BarView,
+    Context,
+    HistoryView,
+    LeverageAttempt,
+    PortfolioView,
+    SymbolPanel,
+)
+from app.backtest.events import (
+    BarCloseEvent,
+    BarOpenEvent,
+    DelistingEvent,
+    Event,
+    FundingEvent,
+    MarkPriceEvent,
+)
+from app.backtest.strategy import Strategy
+from app.domain.enums import OrderSide, OrderType
+from app.domain.market_data import Kline
+from app.engine.account import Account, apply_fill_to_account, equity, used_margin
+from app.engine.funding import FundingPayment, settle_funding
+from app.engine.liquidation import LiquidationEvent, liquidate
+from app.engine.matching import SlippageModel, match_order
+from app.engine.orders import Order
+from app.engine.position import flat_position, notional
+from app.engine.spec import InstrumentSpec
+
+
+@runtime_checkable
+class FundingRateAware(Protocol):
+    """策略可选实现的协议:想在每次资金费结算时收到**全标的池**的费率。
+
+    不放进 `app.backtest.strategy.Strategy` 的正式协议里,是因为只有资金费
+    套利这一类策略需要它——`isinstance` 结构化检查比给所有策略都加一个
+    大多数用不到的方法更贴近实际需要。
+    """
+
+    def update_rates(self, rates: Mapping[str, float]) -> None: ...
+
+
+@dataclass(frozen=True)
+class Fill:
+    """一笔成交的完整记录。回测报告的盈亏归因由这些记录累加而来。"""
+
+    ts: datetime
+    symbol: str
+    qty: Decimal
+    price: Decimal
+    fee: Decimal
+    realized_pnl: Decimal
+    is_maker: bool
+
+
+@dataclass(frozen=True)
+class CanceledOrder:
+    """被撤掉的订单及原因。
+
+    **撤单必须留痕。** 策略以为自己建了仓、实际没建成,是回测与实盘分叉的
+    典型来源;静默丢弃订单会让这种分叉完全不可见。
+    """
+
+    ts: datetime
+    order: Order
+    reason: str
+    deferrals: int
+
+
+@dataclass
+class PendingOrder:
+    """待成交订单。在下一个开盘事件成交,成不了就顺延。"""
+
+    order: Order
+    submitted_at: datetime
+    deferrals: int = 0
+
+
+@dataclass
+class BacktestConfig:
+    max_deferrals: int = 3
+    """订单最多顺延几个开盘事件。超过即撤单并记录。
+
+    默认 3:数据缺口通常是零星的,连续缺 3 根以上说明这个标的在这段时间
+    根本不可交易,继续挂着只会在缺口结束后以一个**与决策时点严重脱节**的
+    价格成交——那比撤单更糟,因为它看起来像正常成交。
+    """
+
+    slippage: SlippageModel = field(default_factory=SlippageModel)
+    missing_data_threshold: Decimal = Decimal("0.05")
+
+    default_leverage: int = 1
+    """新开仓位在没被 `ctx.set_leverage` 调整过时使用的保证金杠杆。
+
+    **这个字段存在是因为一个真实 bug(Task 20 实测发现)**:第一版在开仓处
+    直接用 `spec.max_leverage` 兜底,真实 Gate.io BTC 是 200x——于是"最大
+    保证金占用率"这个风险指标在任何正常策略上都趋近于 0,看着极安全,
+    实际是杠杆被悄悄拉到了交易所上限。`ctx.set_leverage` 又只能调整**已有**
+    仓位(`app/engine/account.py:set_leverage` 对空仓返回拒绝),开仓那一刻
+    没有别的输入来源,所以必须有一个显式默认值,而不是隐式吃满上限。
+    """
+
+
+@dataclass(frozen=True)
+class EquitySnapshot:
+    """某一刻的账户快照。绩效指标(夏普/回撤/…)全部由这条曲线算出。
+
+    在 `MarkPriceEvent` 上采样,因为那是标记价最新的时刻——用陈旧的标记价
+    算权益,回撤曲线会滞后于真实风险。
+    """
+
+    ts: datetime
+    equity: Decimal
+    wallet_balance: Decimal
+    used_margin: Decimal
+    gross_exposure: Decimal
+    leverage: dict[str, int]
+    """各仓位**当刻**的杠杆(AD-5:杠杆可变)。
+
+    必须逐时刻记录而不是只记一个初始值——否则报告里看不出"收益是靠 alpha
+    还是靠中途加杠杆",而那恰恰是 AD-5 要求能回答的问题。
+    """
+
+    @property
+    def margin_usage(self) -> Decimal:
+        """已用保证金 / 权益。权益非正时返回 0(此时比率无意义)。"""
+        if self.equity <= 0:
+            return Decimal(0)
+        return self.used_margin / self.equity
+
+
+@dataclass
+class BacktestResult:
+    account: Account
+    fills: list[Fill] = field(default_factory=list)
+    funding_payments: list[FundingPayment] = field(default_factory=list)
+    liquidations: list[LiquidationEvent] = field(default_factory=list)
+    canceled: list[CanceledOrder] = field(default_factory=list)
+    delisted_closures: list[Fill] = field(default_factory=list)
+    equity_curve: list[EquitySnapshot] = field(default_factory=list)
+    initial_equity: Decimal = Decimal(0)
+    degradations: list[str] = field(default_factory=list)
+    """数据降级与执行妥协的记录(标记价回退收盘价、订单顺延成交等)。
+
+    **必须在报告中显式标注**(DESIGN.md §4.3)。一份没有这些注脚的回测报告
+    看起来比它实际的可信度更高,而读者无从分辨。
+    """
+
+
+class BacktestEngine:
+    def __init__(
+        self,
+        specs: Mapping[str, InstrumentSpec],
+        account: Account,
+        strategy: Strategy,
+        config: BacktestConfig | None = None,
+        panels: Mapping[str, SymbolPanel] | None = None,
+    ) -> None:
+        self.specs = specs
+        self.account = account
+        self.strategy = strategy
+        self.config = config or BacktestConfig()
+        self.result = BacktestResult(account=account)
+        self._pending: list[PendingOrder] = []
+        self._marks: dict[str, Decimal] = {}
+        self._panels: dict[str, SymbolPanel] = dict(panels or {})
+        # 每个标的"到当前时刻为止可见的 bar 根数"。**只在 BarClose 事件里
+        # 推进**——推进时机就是防未来函数的全部要害:早推一格,策略在
+        # `on_bar` 里就能读到还没发生的那根。
+        self._cursors: dict[str, int] = dict.fromkeys(self._panels, 0)
+        self._leverage_attempts: list[LeverageAttempt] = []
+        self._started = False
+
+    # ------------------------------------------------------------------
+
+    def run(self, timeline: list[Event]) -> BacktestResult:
+        self.result.initial_equity = self.account.wallet_balance
+        for event in timeline:
+            match event:
+                case BarOpenEvent():
+                    self._fill_pending(event)
+                case FundingEvent():
+                    self._settle_funding(event)
+                case MarkPriceEvent():
+                    self._update_marks(event)
+                case DelistingEvent():
+                    self._force_close(event)
+                case BarCloseEvent():
+                    self._run_strategy(event)
+        self.result.account = self.account
+        return self.result
+
+    # ------------------------------------------------------------------
+    # AD-4:T+1 开盘成交
+    # ------------------------------------------------------------------
+
+    def _fill_pending(self, event: BarOpenEvent) -> None:
+        """待成交队列在开盘事件成交。**这是 AD-4 唯一的成交入口。**
+
+        某个标的这根没有开盘价(数据缺失/停牌)时,它的订单**顺延**而不是
+        丢弃,也不是拿别的价格凑合——顺延次数超过配置上限才撤单并记录。
+        """
+        still_pending: list[PendingOrder] = []
+
+        for item in self._pending:
+            symbol = item.order.symbol
+            open_price = event.opens.get(symbol)
+
+            if open_price is None:
+                item.deferrals += 1
+                if item.deferrals > self.config.max_deferrals:
+                    self.result.canceled.append(
+                        CanceledOrder(
+                            ts=event.ts,
+                            order=item.order,
+                            reason=f"顺延 {item.deferrals} 次仍无可成交的开盘价,撤单",
+                            deferrals=item.deferrals,
+                        )
+                    )
+                else:
+                    still_pending.append(item)
+                    if item.deferrals == 1:
+                        self.result.degradations.append(
+                            f"{event.ts:%Y-%m-%d %H:%M} {symbol} 无开盘价,订单顺延"
+                        )
+                continue
+
+            spec = self.specs.get(symbol)
+            if spec is None:
+                self.result.canceled.append(
+                    CanceledOrder(
+                        ts=event.ts, order=item.order,
+                        reason=f"{symbol} 缺少合约规格", deferrals=item.deferrals,
+                    )
+                )
+                continue
+
+            self._execute(item.order, spec, open_price, event.ts)
+
+        self._pending = still_pending
+
+    def _execute(
+        self, order: Order, spec: InstrumentSpec, open_price: Decimal, ts: datetime
+    ) -> None:
+        """按开盘价成交一张订单。
+
+        用一根**四价相等于开盘价**的合成 bar 喂给 `match_order`:待成交队列
+        里的订单只被允许看见开盘价这一个数字,连当根的最高最低都拿不到。
+        这样即使日后有人往撮合里加了"用 high/low 判断触发"的逻辑,也无法
+        经由这条路径读到未来信息。
+        """
+        synthetic = Kline(
+            open_time=ts, open=open_price, high=open_price,
+            low=open_price, close=open_price,
+        )
+        result = match_order(order, spec, synthetic, slippage=self.config.slippage)
+        if not result.filled or result.fill_price is None:
+            self.result.canceled.append(
+                CanceledOrder(
+                    ts=ts, order=order,
+                    reason=result.reason or f"未成交({result.status.value})",
+                    deferrals=0,
+                )
+            )
+            return
+
+        position = self.account.position(order.symbol) or flat_position(
+            order.symbol, min(self.config.default_leverage, spec.max_leverage)
+        )
+        self.account, effect = apply_fill_to_account(
+            self.account, position, spec, result.filled_qty, result.fill_price, result.fee
+        )
+
+        self.result.fills.append(
+            Fill(
+                ts=ts, symbol=order.symbol, qty=result.filled_qty,
+                price=result.fill_price, fee=result.fee,
+                realized_pnl=effect.realized_pnl, is_maker=result.is_maker,
+            )
+        )
+
+    # ------------------------------------------------------------------
+
+    def _settle_funding(self, event: FundingEvent) -> None:
+        """资金费结算。
+
+        **一个时刻的所有标的一次性结完再判强平**(Task 14 的顺序陷阱):
+        先扣 A 就爆仓、但算上 B 的资金费收入其实不会爆,是全仓下真实存在的
+        情形。这里结算完不立刻判强平,交给随后的 `MarkPriceEvent`——而事件
+        优先级保证了 `FUNDING` 一定排在 `MARK_PRICE` 之前。
+        """
+        for symbol in sorted(event.rates):
+            mark = self._marks.get(symbol)
+            if mark is None or symbol not in self.account.positions:
+                continue
+            self.account, payment = settle_funding(
+                self.account, symbol, event.rates[symbol], mark, event.ts
+            )
+            if payment is not None:
+                self.result.funding_payments.append(payment)
+
+        if isinstance(self.strategy, FundingRateAware):
+            # **全字段率,不是只有持仓中的那几个。** 上面的结算循环只处理
+            # `self.account.positions` 里已有的标的——但资金费率套利类策略
+            # (如 `FundingCarry`)恰恰要在**建仓之前**比较整个标的池的费率
+            # 才能选出该做多哪个,只把已持仓标的的费率喂给它会让它永远
+            # 看不到还没开仓的候选。`app/strategies/examples.py` 的
+            # `FundingCarry` 文档字符串把这条接线明确留给了 Task 21。
+            self.strategy.update_rates({s: float(r) for s, r in event.rates.items()})
+
+    def _snapshot(self, ts: datetime) -> None:
+        priced = {s: p for s, p in self._marks.items() if s in self.specs}
+        self.result.equity_curve.append(
+            EquitySnapshot(
+                ts=ts,
+                equity=equity(self.account, self.specs, priced),
+                wallet_balance=self.account.wallet_balance,
+                used_margin=used_margin(self.account, self.specs, priced),
+                gross_exposure=sum(
+                    (
+                        notional(p, priced[s])
+                        for s, p in self.account.positions.items()
+                        if s in priced
+                    ),
+                    Decimal(0),
+                ),
+                leverage={
+                    s: p.leverage for s, p in self.account.positions.items() if not p.is_flat
+                },
+            )
+        )
+
+    def _update_marks(self, event: MarkPriceEvent) -> None:
+        self._marks.update(event.marks)
+        priced = {s: p for s, p in self._marks.items() if s in self.specs}
+        outcome = liquidate(self.account, self.specs, priced)
+        if outcome.triggered:
+            self.account = outcome.account
+            self.result.liquidations.extend(outcome.events)
+        # **在强平之后采样** —— 快照要反映强平后的真实状态,否则回撤曲线会
+        # 漏掉爆仓那一刻,看起来比实际平滑。
+        self._snapshot(event.ts)
+
+    def _force_close(self, event: DelistingEvent) -> None:
+        """下架强制平仓。
+
+        用最后已知的标记价成交——下架时刻已经没有新的行情了。这是一个不得已
+        的近似,所以平仓单独记在 `delisted_closures` 里,不与策略主动的成交
+        混在一起,报告里能分得清哪些盈亏不是策略的决策结果。
+        """
+        for symbol in sorted(event.symbols):
+            position = self.account.position(symbol)
+            if position is None or position.is_flat:
+                continue
+            spec = self.specs.get(symbol)
+            mark = self._marks.get(symbol)
+            if spec is None or mark is None:
+                continue
+
+            fee = abs(position.qty) * mark * spec.taker_fee
+            self.account, effect = apply_fill_to_account(
+                self.account, position, spec, -position.qty, mark, fee
+            )
+            self.result.delisted_closures.append(
+                Fill(
+                    ts=event.ts, symbol=symbol, qty=-position.qty, price=mark,
+                    fee=fee, realized_pnl=effect.realized_pnl, is_maker=False,
+                )
+            )
+        # 已下架的标的连同其挂单一起清掉——挂单再顺延也不会有开盘价了。
+        self._pending = [p for p in self._pending if p.order.symbol not in event.symbols]
+
+    # ------------------------------------------------------------------
+
+    def _run_strategy(self, event: BarCloseEvent) -> None:
+        """推进游标 → 构造 Context → 触发策略 → 收订单进待成交队列。
+
+        **这里绝不成交。** 策略此刻拿到的是刚收盘的 bar,而成交要等到下一个
+        开盘事件——两者之间隔着完整的事件优先级链条,这就是 T+1 的全部含义。
+
+        **游标在调用策略之前推进,推进到"含这一根"为止。** 于是
+        `ctx.history(s, "close")[-1]` 恰好是这一根的收盘价,而下一根**还没有
+        被计入游标**,策略再怎么切也切不到。推进时机就是这道防线本身:
+        推早一格是未来函数,推晚一格是策略看不到刚收盘的数据。
+        """
+        for symbol, bar in event.bars.items():
+            if bar is not None and symbol in self._panels:
+                self._cursors[symbol] = self._cursors.get(symbol, 0) + 1
+
+        ctx = self._build_context(event)
+        self.strategy.on_bar(ctx)
+        self.account = ctx.account  # set_leverage 可能改过它
+        self._leverage_attempts.extend(ctx.leverage_attempts)
+
+        for order in ctx.drain_orders():
+            if order.symbol not in event.tradable:
+                self.result.canceled.append(
+                    CanceledOrder(
+                        ts=event.ts, order=order,
+                        reason=f"{order.symbol} 本根不可交易(数据缺失或不在标的池)",
+                        deferrals=0,
+                    )
+                )
+                continue
+            self._pending.append(PendingOrder(order=order, submitted_at=event.ts))
+
+    def _build_context(self, event: BarCloseEvent) -> Context:
+        marks = {s: m for s, m in self._marks.items() if s in self.specs}
+        # 本根刚收盘的价格此刻已可知,补进标记价快照供 portfolio 估值使用。
+        for symbol, bar in event.bars.items():
+            if bar is not None:
+                marks[symbol] = bar.close
+
+        return Context(
+            now=event.ts,
+            universe=sorted(event.bars),
+            tradable=event.tradable,
+            bars=BarView(event.bars),
+            history=HistoryView(self._panels, dict(self._cursors), event.ts),
+            portfolio=PortfolioView(self.account, self.specs, marks),
+            account=self.account,
+            specs=self.specs,
+            marks=marks,
+        )
+
+
+def market_order(symbol: str, qty: Decimal) -> Order:
+    """按带符号数量构造市价单。正=买入,负=卖出。
+
+    策略层用带符号数量思考(与 `Position.qty` 同口径),订单层用
+    `side + 无符号 qty`,转换集中在这里,免得每个策略各写一遍。
+    """
+    return Order(
+        symbol=symbol,
+        side=OrderSide.BUY if qty > 0 else OrderSide.SELL,
+        order_type=OrderType.MARKET,
+        qty=abs(qty),
+    )

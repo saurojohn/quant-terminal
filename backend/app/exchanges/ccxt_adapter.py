@@ -1,0 +1,553 @@
+"""基于 CCXT 的通用交易所适配器。
+
+覆盖广度用的兜底实现:任何 CCXT 支持的交易所都能接入。精度敏感的部分
+(Gate.io 的合约乘数换算、各家的保证金字段差异)由原生适配器覆盖——
+见 AD-2 与 Task 5。
+
+**张 / 币 换算是本模块最容易出错的地方。** CCXT 在多个位置返回的数量都是
+**张数**而非标的数量,已实测确认的有:
+
+  - `market["precision"]["amount"]`  Gate.io 全部 889 个线性永续均为 1.0(整数张)
+  - `market["limits"]["amount"]`     同上,以张计
+  - OHLCV 的 volume 字段              以张计
+  - `openInterestAmount`              以张计
+
+本适配器对外一律输出**标的数量**,换算全部收口在这里。协议之外不应再出现
+「张」这个概念。
+"""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+import ccxt.async_support as ccxt_async
+import ccxt.pro as ccxt_pro
+
+from app.domain.enums import ContractType, InstrumentStatus, MarginModel
+from app.domain.instruments import Instrument, MarginTier
+from app.domain.market_data import FundingRate, Kline, MarkPrice, OpenInterestPoint, Trade
+from app.domain.rounding import round_down_to_step
+from app.exchanges.margin import derive_maintenance_amounts, maintenance_margin
+from app.exchanges.retention import NO_LIMIT, DataKind, RetentionWindow
+from app.exchanges.retry import RetryPolicy, with_retry
+from app.exchanges.symbols import SymbolNotFoundError, SymbolPair, SymbolRegistry
+
+
+class InstrumentsNotLoadedError(RuntimeError):
+    """在 fetch_instruments() 之前调用了依赖合约规格的方法。"""
+
+
+def to_decimal(value: object) -> Decimal:
+    """float/int/str → Decimal。
+
+    经 str() 中转而非直接 Decimal(float):后者会把 float 的二进制表示完整
+    展开(Decimal(0.1) 得到 0.1000000000000000055511151231257827…),
+    而 Decimal(str(0.1)) 得到干净的 0.1。CCXT 返回的都是 float,所以这一步
+    是必经之路。
+    """
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
+def ms_to_datetime(milliseconds: Any) -> datetime:
+    """毫秒时间戳 → timezone-aware UTC datetime。参数类型为 Any:
+    CCXT 返回的是未标注类型的原始数据,假装它有静态类型只会掩盖问题。"""
+    return datetime.fromtimestamp(int(milliseconds) / 1000, tz=UTC)
+
+
+def _datetime_to_ms(moment: datetime | None) -> int | None:
+    return None if moment is None else int(moment.timestamp() * 1000)
+
+
+logger = logging.getLogger(__name__)
+
+
+class CcxtAdapter:
+    """实现 ExchangeAdapter 协议的 CCXT 通用后端。"""
+
+    def __init__(
+        self,
+        exchange_id: str,
+        *,
+        retry_policy: RetryPolicy | None = None,
+        exchange: Any = None,
+        pro_exchange: Any = None,
+    ) -> None:
+        """
+        Args:
+            exchange_id: CCXT 交易所 id。注意 Gate.io 的 id 是 `gate` 而非 `gateio`。
+            exchange: 注入点,测试中传入 fake 以避免真实网络请求。
+            pro_exchange: WebSocket 侧的注入点。省略时复用 `exchange`。
+        """
+        self.name = exchange_id
+        self._retry_policy = retry_policy
+        if exchange is not None:
+            self._exchange = exchange
+            self._pro_exchange = pro_exchange if pro_exchange is not None else exchange
+        else:
+            exchange_class = getattr(ccxt_async, exchange_id)
+            # 主动限速交给 CCXT——它内置了每家交易所的限额参数(见 retry.py)。
+            self._exchange = exchange_class({"enableRateLimit": True})
+            # WebSocket 用独立实例:REST 与 WS 的连接生命周期不同,
+            # 共用一个实例会让关闭 REST 连接顺带断掉行情流。
+            self._pro_exchange = getattr(ccxt_pro, exchange_id)()
+        self._instruments: dict[str, Instrument] = {}
+        self._registry: SymbolRegistry | None = None
+        self._margin_tiers: dict[str, list[MarginTier]] = {}
+
+    # ------------------------------------------------------------------
+    # 元数据
+    # ------------------------------------------------------------------
+
+    async def fetch_instruments(self) -> list[Instrument]:
+        """拉取全部**线性永续**合约。结果缓存,供取整与换算方法使用。
+
+        **单个市场解析失败不能拖垮整批。** `load_markets()` 一次性返回交易所
+        全部市场(Gate.io 实测 889 个线性永续),`_market_to_instrument` 假设
+        了一套"正常"字段形状——交易所偶尔会有个别市场的元数据不完整或格式
+        异常(下架过渡期、新上线还没补全字段等),之前没有 try/except 包住
+        单个市场的转换,一个市场解析炸了,`backfill.py` 一次性拉取的全部
+        合约就全军覆没,不是只丢一个合约。这里改成单个市场解析失败只记
+        warning 并跳过,不影响其余市场——与 `_check_funding_settlements`/
+        `_sweep_funding` 里"单个标的失败不中断整批扫描"是同一个思路。
+
+        **只吞"这个市场的数值/字段格式有问题"这一类错误,不吞
+        `KeyError`。** `BinanceAdapter._market_to_instrument`(见
+        `app/exchanges/binance.py`)故意对缺失的 `PRICE_FILTER` 之类抛
+        `KeyError`——那不是"这一个市场碰巧数据格式怪",而是"我们对交易所
+        schema 的假设整体不成立",继续跑下去只会让精度校验静默失效,该
+        场景明确要求整批硬失败(`test_missing_filter_raises_rather_than_
+        silently_defaulting`)。两种失败的处置刻意不同:数值转换失败→跳过
+        这一个,结构性假设不成立→整批炸出来让人立刻知道。
+        """
+        markets = await with_retry(self._exchange.load_markets, self._retry_policy)
+
+        instruments: list[Instrument] = []
+        pairs: list[SymbolPair] = []
+        for symbol, market in markets.items():
+            if not self._is_linear_perpetual(market):
+                continue
+            try:
+                instrument = self._market_to_instrument(symbol, market)
+            except (ValueError, TypeError, ArithmeticError, OverflowError, OSError):
+                logger.exception("解析市场 %s/%s 失败,跳过这一个,不影响其余市场", self.name, symbol)
+                continue
+            instruments.append(instrument)
+            pairs.append(SymbolPair(symbol=instrument.symbol, raw_symbol=instrument.raw_symbol))
+
+        self._instruments = {i.symbol: i for i in instruments}
+        self._registry = SymbolRegistry(pairs)
+        return instruments
+
+    @staticmethod
+    def _is_linear_perpetual(market: dict[str, Any]) -> bool:
+        return bool(market.get("swap")) and bool(market.get("linear"))
+
+    def _market_to_instrument(self, symbol: str, market: dict[str, Any]) -> Instrument:
+        contract_size = to_decimal(market.get("contractSize") or 1)
+        precision = market.get("precision") or {}
+        limits = market.get("limits") or {}
+        amount_limits = limits.get("amount") or {}
+        leverage_limits = limits.get("leverage") or {}
+        cost_limits = limits.get("cost") or {}
+
+        # precision.amount 与 limits.amount 以**张**计,乘上合约乘数换成标的数量。
+        amount_precision = to_decimal(precision.get("amount") or 1)
+        min_amount_contracts = to_decimal(amount_limits.get("min") or 1)
+
+        return Instrument(
+            id=0,  # 由持久化层分配
+            exchange=self.name,
+            symbol=symbol,
+            raw_symbol=str(market.get("id") or symbol),
+            contract_type=ContractType.LINEAR_PERP,
+            base=str(market.get("base") or ""),
+            quote=str(market.get("quote") or ""),
+            settle=str(market.get("settle") or ""),
+            tick_size=to_decimal(precision.get("price") or 0),
+            qty_step=amount_precision * contract_size,
+            min_qty=min_amount_contracts * contract_size,
+            # Gate.io 全部线性永续的 limits.cost.min 均为 None——该交易所没有独立的
+            # 最小名义价值约束,真正起作用的是 min_qty。此时置 0 表示「无此约束」。
+            min_notional=to_decimal(cost_limits.get("min") or 0),
+            contract_size=contract_size,
+            max_leverage=int(to_decimal(leverage_limits.get("max") or 1)),
+            margin_model=MarginModel.TIERED_DEDUCTION,
+            margin_tiers=[],  # 按需经 fetch_margin_tiers 填充
+            funding_interval_hours=self._funding_interval_hours(market),
+            status=(
+                InstrumentStatus.TRADING if market.get("active") else InstrumentStatus.DELISTED
+            ),
+            listed_at=ms_to_datetime(market.get("created") or 0),
+            delisted_at=None,
+        )
+
+    @staticmethod
+    def _funding_interval_hours(market: dict[str, Any]) -> int:
+        """资金费结算周期(小时)。
+
+        CCXT 的统一层不提供这个字段,只能从 `info` 里取。Gate.io 用
+        `funding_interval`(秒);其他交易所字段名不同,取不到时退回 8 小时
+        并**依赖原生适配器覆盖**——绝不能把 8 当作可靠默认值:实测 Gate.io
+        889 个线性永续中有 342 个(38%)不是 8 小时。
+        """
+        info = market.get("info") or {}
+        raw_seconds = info.get("funding_interval")
+        if raw_seconds is None:
+            return 8
+        seconds = int(to_decimal(raw_seconds))
+        return max(seconds // 3600, 1)
+
+    async def fetch_margin_tiers(self, symbol: str) -> list[MarginTier]:
+        """拉取保证金档位,并推导每档速算额。
+
+        CCXT 的统一档位结构不含速算额(deduction),但它可以由「分段函数必须
+        连续」这一性质精确推导——见 app/exchanges/margin.py。
+        """
+        raw_tiers = await with_retry(
+            lambda: self._exchange.fetch_market_leverage_tiers(symbol), self._retry_policy
+        )
+        tiers = [
+            MarginTier(
+                notional_floor=to_decimal(tier.get("minNotional") or 0),
+                notional_cap=to_decimal(tier.get("maxNotional") or 0),
+                maintenance_margin_rate=to_decimal(tier.get("maintenanceMarginRate") or 0),
+                maintenance_amount=Decimal(0),
+                max_leverage=int(to_decimal(tier.get("maxLeverage") or 1)),
+            )
+            for tier in raw_tiers
+        ]
+        derived = derive_maintenance_amounts(tiers)
+        self._margin_tiers[symbol] = derived
+        return derived
+
+    # ------------------------------------------------------------------
+    # 历史数据
+    # ------------------------------------------------------------------
+
+    async def fetch_klines(
+        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+    ) -> list[Kline]:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_ohlcv(
+                symbol, interval, _datetime_to_ms(since), limit
+            ),
+            self._retry_policy,
+        )
+        contract_size = self._contract_size(symbol)
+        return [self._row_to_kline(row, contract_size) for row in rows]
+
+    async def fetch_mark_price_klines(
+        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+    ) -> list[Kline]:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_mark_ohlcv(
+                symbol, interval, _datetime_to_ms(since), limit
+            ),
+            self._retry_policy,
+        )
+        # 标记价 K 线的 volume 恒为 0(无意义),不做换算也不输出。
+        return [
+            Kline(
+                open_time=ms_to_datetime(row[0]),
+                open=to_decimal(row[1]),
+                high=to_decimal(row[2]),
+                low=to_decimal(row[3]),
+                close=to_decimal(row[4]),
+            )
+            for row in rows
+        ]
+
+    @staticmethod
+    def _row_to_kline(row: list[Any], contract_size: Decimal) -> Kline:
+        # OHLCV 的 volume 以**张**计,换算成标的数量。
+        volume = None if row[5] is None else to_decimal(row[5]) * contract_size
+        close = to_decimal(row[4])
+        # **CCXT 统一 OHLCV 数组只有 6 个元素,没有成交额这一项**——无论 Gate.io
+        # 还是 Binance,`parse_ohlcv` 对 swap/future 都只从交易所响应里取
+        # t/o/h/l/c/v 六个字段拼出标准数组(Gate 原始 K 线响应里干脆没有成交额,
+        # 只有现货 K 线才带;Binance futures K 线原始响应其实带了成交额字段,
+        # 但 CCXT 的统一数组格式照样把它丢在外面,不透传)。之前留空造成
+        # `quote_volume` 在数据库里全为 0(实测:两家交易所、1h 与 1d 全部
+        # 100% 是 0,不是某一家的问题)。
+        #
+        # 用 `volume × close` 近似成交额,而不是留空:精确成交额需要按每笔
+        # 成交价格加权求和,K 线粒度下拿不到那份原始数据;用收盘价近似是
+        # 行情看盘场景下的标准做法(涨跌不大的一根 bar 内,close 与真实成交
+        # 均价的偏差通常在个位数基点),且明显优于恒为 0——0 在任何用到
+        # 成交额排序/筛选的地方都是最坏的错误答案,近似值不是。
+        quote_volume = None if volume is None else volume * close
+        return Kline(
+            open_time=ms_to_datetime(row[0]),
+            open=to_decimal(row[1]),
+            high=to_decimal(row[2]),
+            low=to_decimal(row[3]),
+            close=close,
+            volume=volume,
+            quote_volume=quote_volume,
+        )
+
+    async def fetch_funding_history(
+        self, symbol: str, since: datetime | None = None, limit: int | None = None
+    ) -> list[FundingRate]:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_funding_rate_history(
+                symbol, _datetime_to_ms(since), limit
+            ),
+            self._retry_policy,
+        )
+        return [
+            FundingRate(
+                funding_time=ms_to_datetime(row["timestamp"]),
+                rate=to_decimal(row["fundingRate"]),
+            )
+            for row in rows
+        ]
+
+    async def fetch_open_interest_history(
+        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+    ) -> list[OpenInterestPoint]:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_open_interest_history(
+                symbol, interval, _datetime_to_ms(since), limit
+            ),
+            self._retry_policy,
+        )
+        contract_size = self._contract_size(symbol)
+        return [
+            OpenInterestPoint(
+                ts=ms_to_datetime(row["timestamp"]),
+                # openInterestAmount 以**张**计。
+                oi=to_decimal(row["openInterestAmount"]) * contract_size,
+                oi_value=(
+                    None
+                    if row.get("openInterestValue") is None
+                    else to_decimal(row["openInterestValue"])
+                ),
+            )
+            for row in rows
+        ]
+
+    def retention(self, kind: DataKind, interval: str | None = None) -> RetentionWindow:
+        """通用适配器不知道具体交易所的保留期,一律声明无限制。
+
+        **这是乐观假设,原生适配器必须覆盖。** 若某交易所实际有限制而这里
+        声明无限制,回填会撞上 API 报错——报错优于静默截断,但仍不如提前知道。
+        """
+        return NO_LIMIT
+
+    # ------------------------------------------------------------------
+    # 实时流
+    # ------------------------------------------------------------------
+
+    def _supports(self, capability: str) -> bool:
+        """交易所是否支持某个 WS 能力。
+
+        **方法存在 ≠ 支持**:ccxt.pro 在基类上定义了全部 `watch_*`,不支持的
+        交易所调用时抛 `NotSupported`。真正的判据是 `has` 字典。实测差异:
+        Gate.io 缺 `watchOHLCVForSymbols` 与 `watchMarkPrice`,Binance 都有。
+        """
+        return bool(getattr(self._pro, "has", {}).get(capability))
+
+    async def _fan_in[T](
+        self, factories: list[Callable[[], Awaitable[list[T]]]]
+    ) -> AsyncIterator[T]:
+        """把 N 条单合约订阅并成一条流。
+
+        用于交易所不支持多合约变体时的降级路径——各合约各开一条订阅,
+        结果汇入同一个队列。对调用方而言与多合约订阅无差别。
+        """
+        queue: asyncio.Queue[T] = asyncio.Queue()
+
+        async def pump(factory: Callable[[], Awaitable[list[T]]]) -> None:
+            while True:
+                for item in await factory():
+                    await queue.put(item)
+
+        tasks = [asyncio.create_task(pump(f)) for f in factories]
+        try:
+            while True:
+                # 任一订阅任务异常退出时必须向上抛,交由上层重连——
+                # 否则会静默地少订阅一个合约,而队列还在正常出数据。
+                done = [t for t in tasks if t.done()]
+                if done:
+                    await done[0]
+                yield await queue.get()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def watch_trades(self, symbols: list[str]) -> AsyncIterator[tuple[str, Trade]]:
+        """订阅成交流。
+
+        `watch_*` 系列的 CCXT 语义是"每次调用返回自上次调用以来的增量",
+        因此必须在循环里反复调用——这是 ccxt.pro 的推送模型,不是轮询。
+        数量已换算成标的数量(张 → 币)。
+        """
+        if not self._supports("watchTradesForSymbols"):
+            async for item in self._fan_in(
+                [
+                    lambda s=symbol: self._pro.watch_trades(s)  # type: ignore[misc]
+                    for symbol in symbols
+                ]
+            ):
+                yield self._to_trade(item)
+            return
+
+        while True:
+            batch = await self._pro.watch_trades_for_symbols(symbols)
+            for row in batch:
+                symbol = str(row["symbol"])
+                contract_size = self._contract_size(symbol)
+                yield symbol, Trade(
+                    ts=ms_to_datetime(row["timestamp"]),
+                    price=to_decimal(row["price"]),
+                    # 成交数量与 K 线 volume 同理,以张计。
+                    qty=to_decimal(row["amount"]) * contract_size,
+                    is_buyer_maker=(row.get("side") == "sell"),
+                )
+
+    async def watch_mark_price(
+        self, symbols: list[str]
+    ) -> AsyncIterator[tuple[str, MarkPrice]]:
+        """订阅标记价流。
+
+        标记价是强平判定与未实现盈亏的依据(DESIGN.md §4.2),
+        不能用最新成交价替代。
+        """
+        while True:
+            prices = await self._pro.watch_mark_prices(symbols)
+            for symbol, row in prices.items():
+                mark = row.get("markPrice") or row.get("last")
+                if mark is None:
+                    continue
+                yield str(symbol), MarkPrice(
+                    ts=ms_to_datetime(row["timestamp"]),
+                    mark_price=to_decimal(mark),
+                    index_price=(
+                        to_decimal(row["indexPrice"])
+                        if row.get("indexPrice") is not None
+                        else None
+                    ),
+                )
+
+    def _to_trade(self, row: dict[str, Any]) -> tuple[str, Trade]:
+        symbol = str(row["symbol"])
+        return symbol, Trade(
+            ts=ms_to_datetime(row["timestamp"]),
+            price=to_decimal(row["price"]),
+            # 成交数量与 K 线 volume 同理,以张计。
+            qty=to_decimal(row["amount"]) * self._contract_size(symbol),
+            is_buyer_maker=(row.get("side") == "sell"),
+        )
+
+    async def watch_klines(
+        self, symbols: list[str], interval: str
+    ) -> AsyncIterator[tuple[str, Kline]]:
+        """订阅 K 线流,返回 (symbol, kline)。
+
+        与历史接口不同,这里必须带上 symbol:多合约共用一条订阅时,
+        调用方需要知道每根 K 线属于谁。
+
+        **Gate.io 不支持多合约 K 线订阅**(`watchOHLCVForSymbols` 抛
+        `NotSupported`,实测),此时降级为每合约一条订阅再并流。
+        """
+        if not self._supports("watchOHLCVForSymbols"):
+            async for symbol, rows in self._fan_in(
+                [
+                    lambda s=symbol: self._watch_one_symbol_ohlcv(s, interval)  # type: ignore[misc]
+                    for symbol in symbols
+                ]
+            ):
+                contract_size = self._contract_size(symbol)
+                for row in rows:
+                    yield symbol, self._row_to_kline(row, contract_size)
+            return
+
+        subscriptions = [[symbol, interval] for symbol in symbols]
+        while True:
+            batch = await self._pro.watch_ohlcv_for_symbols(subscriptions)
+            for symbol, by_interval in batch.items():
+                contract_size = self._contract_size(str(symbol))
+                for rows in by_interval.values():
+                    for row in rows:
+                        yield str(symbol), self._row_to_kline(row, contract_size)
+
+    async def _watch_one_symbol_ohlcv(
+        self, symbol: str, interval: str
+    ) -> list[tuple[str, list[list[Any]]]]:
+        """单合约 K 线订阅,包装成 `_fan_in` 需要的批量形状。"""
+        rows = await self._pro.watch_ohlcv(symbol, interval)
+        return [(symbol, rows)]
+
+    # ------------------------------------------------------------------
+    # 规则
+    # ------------------------------------------------------------------
+
+    def instrument(self, symbol: str) -> Instrument:
+        if not self._instruments:
+            raise InstrumentsNotLoadedError("请先调用 fetch_instruments()")
+        try:
+            return self._instruments[symbol]
+        except KeyError as exc:
+            raise SymbolNotFoundError(f"{self.name} 上未找到合约: {symbol}") from exc
+
+    def _contract_size(self, symbol: str) -> Decimal:
+        return self.instrument(symbol).contract_size
+
+    def to_raw_symbol(self, symbol: str) -> str:
+        if self._registry is None:
+            raise InstrumentsNotLoadedError("请先调用 fetch_instruments()")
+        return self._registry.to_raw(symbol)
+
+    def to_symbol(self, raw_symbol: str) -> str:
+        if self._registry is None:
+            raise InstrumentsNotLoadedError("请先调用 fetch_instruments()")
+        return self._registry.to_symbol(raw_symbol)
+
+    def round_price(self, symbol: str, price: Decimal) -> Decimal:
+        return round_down_to_step(price, self.instrument(symbol).tick_size)
+
+    def round_qty(self, symbol: str, qty: Decimal) -> Decimal:
+        return round_down_to_step(qty, self.instrument(symbol).qty_step)
+
+    def to_contracts(self, symbol: str, qty: Decimal) -> Decimal:
+        """标的数量 → 张数。"""
+        return qty / self._contract_size(symbol)
+
+    def from_contracts(self, symbol: str, contracts: Decimal) -> Decimal:
+        """张数 → 标的数量。"""
+        return contracts * self._contract_size(symbol)
+
+    def maintenance_margin(self, symbol: str, notional: Decimal) -> Decimal:
+        tiers = self._margin_tiers.get(symbol)
+        if not tiers:
+            raise InstrumentsNotLoadedError(
+                f"{symbol} 的保证金档位尚未加载,请先调用 fetch_margin_tiers()"
+            )
+        return maintenance_margin(tiers, notional)
+
+    def fee_rates(self, symbol: str) -> tuple[Decimal, Decimal]:
+        """返回 (maker, taker)。
+
+        取 CCXT 统一层的 `maker`/`taker`——它们反映账户实际适用的费率档位。
+        注意 Gate.io 的 `info.maker_fee_rate`/`taker_fee_rate` 是合约的基准费率,
+        与统一层的值**并不相同**(实测 BTC/USDT:USDT 分别为 -0.0001/0.00075
+        与 0.0002/0.0005),不要混用。
+        """
+        market = self._exchange.market(symbol)
+        return to_decimal(market.get("maker") or 0), to_decimal(market.get("taker") or 0)
+
+    @property
+    def _pro(self) -> Any:
+        return self._pro_exchange
+
+    async def close(self) -> None:
+        await self._exchange.close()
+        if self._pro_exchange is not self._exchange:
+            await self._pro_exchange.close()

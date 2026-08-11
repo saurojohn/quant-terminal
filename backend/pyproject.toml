@@ -1,0 +1,77 @@
+[project]
+name = "quant-terminal-backend"
+version = "0.1.0"
+description = "加密货币期货量化终端 — 后端"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.30",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+    "redis>=5.2",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "arq>=0.26",
+    "typer>=0.15",
+    "ccxt>=4.5.71",
+    "numpy>=2.5.1",
+    "pandas>=3.0.5",
+    "scipy>=1.18.0",
+    "pyjwt>=2.13.0",
+    "bcrypt>=5.0.0",
+    "email-validator>=2.3.0",
+    "scikit-learn>=1.5",
+    "joblib>=1.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "mypy>=1.13",
+    "ruff>=0.8",
+    "pandas-stubs>=3.0.5.260730",
+    "scipy-stubs>=1.18.0.1",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+# ccxt 不发布类型标注(无 py.typed)。适配器层是我们与它之间的唯一边界,
+# 边界之内接受未标注数据,边界之外全部是标注完整的领域对象。
+[[tool.mypy.overrides]]
+module = ["ccxt.*"]
+ignore_missing_imports = true
+
+# scikit-learn/joblib 同样没有完整的类型标注覆盖。model-loading/推理这一层
+# (`app/services/ml_registry.py`/`app/worker.py` 的训练逻辑)是与它们之间
+# 的唯一边界,与 ccxt 同一个处理方式。
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "joblib.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint.per-file-ignores]
+# B008: FastAPI 的依赖注入就是要在参数默认值里调用 Depends()/Query() ——
+# 这是框架的标准写法,不是被 bugbear 拦下的那种可变默认值陷阱。
+"app/api/*.py" = ["B008"]
+"app/auth/*.py" = ["B008"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]

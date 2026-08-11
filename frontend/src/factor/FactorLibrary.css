@@ -1,0 +1,32 @@
+.factor-library-status {
+  color: #888;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.factor-library {
+  border-collapse: collapse;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.82rem;
+  color: #e6e6e6;
+  width: 100%;
+}
+
+.factor-library th,
+.factor-library td {
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid #262626;
+  text-align: left;
+}
+
+.factor-library th:last-child,
+.factor-library td:last-child {
+  text-align: right;
+}
+
+.factor-library td:first-child {
+  color: #4ade80;
+}
+
+.factor-library td:nth-child(2) {
+  color: #999;
+}

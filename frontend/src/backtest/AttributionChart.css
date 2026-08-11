@@ -1,0 +1,62 @@
+.attribution-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+}
+
+.attribution-chart-plot {
+  display: flex;
+  align-items: stretch;
+  gap: 2rem;
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+}
+
+.attribution-chart-zero-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #444;
+}
+
+.attribution-chart-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.attribution-chart-bar-track {
+  position: relative;
+  width: 100%;
+}
+
+.attribution-chart-bar {
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  border-radius: 3px;
+  min-height: 1px;
+}
+
+.attribution-chart-value {
+  font-size: 0.8rem;
+  color: #ccc;
+}
+
+.attribution-chart-label {
+  font-size: 0.78rem;
+  color: #888;
+}
+
+.attribution-chart-total {
+  font-size: 0.9rem;
+  color: #bbb;
+  margin: 0;
+}

@@ -1,0 +1,50 @@
+.paper-funding-table {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.paper-funding-table h3 {
+  margin: 0;
+}
+
+.paper-funding-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+}
+
+.paper-funding-table th {
+  text-align: right;
+  color: #888;
+  font-weight: 400;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #333;
+}
+
+.paper-funding-table th:first-child,
+.paper-funding-table td:first-child {
+  text-align: left;
+}
+
+.paper-funding-table td {
+  text-align: right;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.paper-funding-amount--positive {
+  color: #4ade80;
+}
+
+.paper-funding-amount--negative {
+  color: #f87171;
+}
+
+.paper-funding-status {
+  margin: 0;
+  color: #888;
+  font-size: 0.85rem;
+}

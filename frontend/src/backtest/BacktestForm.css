@@ -1,0 +1,156 @@
+.backtest-form {
+  width: 100%;
+  max-width: 640px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.backtest-form h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.backtest-form-status {
+  color: #888;
+  padding: 2rem;
+  text-align: center;
+}
+
+.backtest-form-status--error {
+  color: #f87171;
+}
+
+.backtest-form-description {
+  color: #888;
+  font-size: 0.85rem;
+  margin: -0.4rem 0 0;
+}
+
+.backtest-form-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.backtest-form-row label {
+  min-width: 9rem;
+  color: #bbb;
+  font-size: 0.9rem;
+}
+
+.backtest-form-row input,
+.backtest-form-row select,
+.params-form-field input,
+.params-form-field select {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e6e6e6;
+  padding: 0.35rem 0.55rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+  flex: 1;
+}
+
+.backtest-form-error {
+  color: #f87171;
+  font-size: 0.8rem;
+}
+
+.backtest-form-error-detail {
+  color: #f87171;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow-y: auto;
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.5rem;
+}
+
+.backtest-form-symbols,
+.backtest-form-fees,
+.params-form {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.backtest-form-symbols legend,
+.backtest-form-fees legend,
+.params-form legend {
+  color: #bbb;
+  font-size: 0.85rem;
+  padding: 0 0.3rem;
+}
+
+.backtest-form-symbols {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.backtest-form-symbol-item {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+.params-form-field {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.params-form-field label {
+  min-width: 9rem;
+  color: #bbb;
+  font-size: 0.9rem;
+}
+
+.params-form-description {
+  color: #666;
+  font-size: 0.78rem;
+  margin: 0;
+  width: 100%;
+}
+
+.params-form-error {
+  color: #f87171;
+  font-size: 0.8rem;
+  margin: 0;
+}
+
+.backtest-form button[type="submit"] {
+  background: #22c55e;
+  color: #0a0a0a;
+  border: none;
+  border-radius: 6px;
+  padding: 0.6rem 1rem;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backtest-form button[type="submit"]:disabled {
+  background: #333;
+  color: #888;
+  cursor: not-allowed;
+}
+
+.backtest-form-progress {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+}

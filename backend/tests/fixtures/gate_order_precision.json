@@ -1,0 +1,8003 @@
+{
+ "0G_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "1INCH_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "2Z_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "4_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "AAL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "AAOI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AAPLX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AAPU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AAVE_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ABBV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ABNB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ACE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ACH_USDT": {
+  "contract_size": "11",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "11",
+  "qty_step": "11",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ACN_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ACT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ACU_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ADA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ADBE_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ADI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "ADSK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AEON_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AERO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "AEVO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AGG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AGLD_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "AGT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "AIA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AIGENSYN_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AIN_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AIOT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AIO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AIXBT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AKESO_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "AKE_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "AKT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ALAB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "ALB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ALCH_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ALGO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ALICE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ALLO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ALL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ALPINE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ALT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "AMAT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "AMD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AMEC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AMGN_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "AMKR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AMZNX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AMZU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ANDURIL_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ANET_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ANIME_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ANKR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ANTA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ANTHROPIC_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "APD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "APE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "APH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "API3_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "APP_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "APR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "APT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ARB_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ARC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ARIA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10.0",
+  "qty_step": "10.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ARKM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ARK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ARM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ARPA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ARX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "AR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ASML_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ASR_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ASTEROID_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "ASTER_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ASTR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ASTS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ASX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ATH_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ATOM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "AT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AUCTION_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "AUS200_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AVAAI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "AVAX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "AVA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "AVGO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AVNT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "AWE_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "AXS_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "AXTI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "AZTEC_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "A_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "B2_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "B3_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "BABA_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BABY_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BAC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BANANAS31_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BANANA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "BAND_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BANK_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BAN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BARD_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BASED_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BAS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BAT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BA_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BB_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BCH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BEAMX_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BEAT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BEL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BERA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BE_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "BGSC_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "BICO_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BIGTIME_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BILL_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BIO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BIRB_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BITO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "BKNG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BLEND_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BLESS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BLUAI_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BLUEFOCUS_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "BLUR_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BMNR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BMT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BNB_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.05"
+ },
+ "BNT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BOB_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BOE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BOME_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "BONK_USDT": {
+  "contract_size": "1000000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000000",
+  "qty_step": "1000000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-9"
+ },
+ "BOTZ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BOT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BRETT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BREV_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "BRKB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "BROCCOLIF3B_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BROCCOLI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BSB_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BSP_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BSV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BSX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BTC_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "BTGOON_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BTR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "BTW_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BUD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BULLA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "BVOL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BWXT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "BX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "BYD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "BZ_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "B_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "C98_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CAKE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "CAMBRICON_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CAP_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CARR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CARV_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CATI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CATL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CAT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "CBRS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "CCJ_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CCL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "CC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CEG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "CELO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CELR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "CETUS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CFG_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CFX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CGNX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CGPT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CHEEMS_USDT": {
+  "contract_size": "10000000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000000",
+  "qty_step": "10000000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-10"
+ },
+ "CHILLGUY_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "CHIP_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CHR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CHZ_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CIEN_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "CITIC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "CKB_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "CLANKER_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CLO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CLS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "CL_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CMCSA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "CMI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "CMOC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "COAI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "COF_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "COHR_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "COINX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "COLLECT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "COMP_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "COOKIE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "COP_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CORE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "COST_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "COTI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "COW_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "CPNG_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "CRCLX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CRDO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CRM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CROSS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CRO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CRV_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "CRWV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CSCO_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CTC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CTK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "CTR_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CTSI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CVC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "CVS_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "CVX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "CXMT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "CYBER_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "CYS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "C_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DAM_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DASH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DATA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "DDOG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DEEPTECH_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "DEEP_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DELL_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DEXE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "DFDVX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DIA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "DIS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DKNG_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "DOGE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DOGS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-8"
+ },
+ "DOLO_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DOOD_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "DOT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "DRAM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DRIFT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DSBJ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "DUSK_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DYDX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "DYM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "EBAY_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EDEN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "EDGEX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "EDGE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "EDU_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "EEM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EGLD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "EIGEN_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ELSA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ENA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ENJ_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ENSO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ENS_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "EOPTOLINK_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EPIC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ERA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ESPORTS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10.0",
+  "qty_step": "10.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ESP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ETC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ETHFI_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ETHW_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ETH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EUL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "EURUSD_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "EVAA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "EVOL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EWJ_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EWT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EWY_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "EWZ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "FARTCOIN_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FCX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "FENGHUA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "FET_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "FF_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FHE_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FIDA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FIGHT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "FII_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "FIL_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "FIX_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "FLEX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "FLNC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "FLOCK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FLOKI_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-8"
+ },
+ "FLOW_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FLR_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "FLUID_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "FLUX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FN_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "FOGO_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "FOLKS_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "FORM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "FOXA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "FRAX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "FSLR_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "FUTUON_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "F_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "GAIB_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "GALA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "GAS_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "GBPUSD_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "GDX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GEELY_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "GENIUS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "GER40_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GEV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "GE_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GGLL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GIGADEV_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GIGGLE_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GILD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GLD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "GLM_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "GLW_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GME_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "GMT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "GMX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "GOAT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "GOOGLX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GPS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "GRAM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "GRASS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "GRIFFAIN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "GRT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "GRVT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "GS_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "GT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "GUA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "GUN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "GVZ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "GWEI_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "G_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "HAEDAL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HANA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HBAR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "HEI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HEMI_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "HFT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HHGRACE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "HIMS_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "HIVE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HK50_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "HMSTR_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "HNT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "HOLO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HOME_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HOODX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "HPE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "HPSP_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "HSBC_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "HSCHKD_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "HTGD_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "HUMA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "HYPER_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "HYPE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "HYUNDAI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "H_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IAU_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "IBB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "IBIT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "IBM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ICNT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ICP_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ICX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IDOL_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ID_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IEFA_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "IEIT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ILV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "IMX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "INFQ_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "INIT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "INJ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "INTC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "INTU_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "INTW_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "INX_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IN_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IONQ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "IOST_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "IOTA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IOTX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "IO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "IREN_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "IRYS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ISRG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "IVV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "IWM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "JASMY_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "JCI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "JCT_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "JDON_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "JELLYJELLY_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "JMKE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "JNJ_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "JOE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "JPM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "JPN225_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "JST_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "JTO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "JUP_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "JUSUNG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "KAIA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KAITO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "KALSHI_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KAS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KAT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KAVA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KBHLD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KBLAM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KERNEL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KGEN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KIMI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KIOXIA_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "KITE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KLAC_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "KMNO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "KNC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "KOMA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "KORU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KO_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "KR200_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "KSM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KSTR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "KUAISHOU_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "KWEB_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LAB_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10.0",
+  "qty_step": "10.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "LAYER_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "LA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "LDO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "LENOVO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "LIGHT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "LINEA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "LINK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "LIN_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "LISTA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "LITE_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LIT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "LLY_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LMT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LONGSYS_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LPT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "LQD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LQTY_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "LRCX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "LRC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "LSK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "LTC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LUMIA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "LUNA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "LUNC_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-8"
+ },
+ "LUNR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "LYN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MAGIC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MAGMA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MANA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MANTA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MANTRA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "MAR_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "MASK_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MAVIA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MAV_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MBABYDOGE_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "MCD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MCHP_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MDB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "MEGA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MEITUAN_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "MELANIA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MELI_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "MEME_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "MERL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "METAX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "METIS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "METU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MET_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MEW_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "ME_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MINA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MINIMAXHKD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MINIMAX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MIRA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MITO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MMT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MNT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MOCA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MOG_USDT": {
+  "contract_size": "100000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100000",
+  "qty_step": "100000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-10"
+ },
+ "MONTAGE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MON_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MOODENG_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MORPHO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MOVE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MOVR_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "MPWR_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "MRK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MRVL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MSFT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MSFU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MSTRX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MTL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "MUBARAK_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "MUFG_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "MUU_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MU_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MVLL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "MYX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "M_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1.0",
+  "qty_step": "1.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "NAORIS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "NAS100_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NAURA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NBIS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NEAR_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "NEE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NEO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "NES_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "NEURALINK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NEWT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "NFLX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NG_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "NIGHT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "NIL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "NKE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NMR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "NOC_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NOK_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "NOM_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "NOT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "NOW_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NVDAX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NVDL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NVO_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "NXPC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "NXT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "OGN_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "OG_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "OKB_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ONDO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ONDS_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ONE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ONG_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ONT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ON_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "OPENAI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "OPEN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "OPG_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "OPN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "OP_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ORCA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "ORCLX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ORDER_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ORDI_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "O_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PANW_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PARTI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "PAXG_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "PAYP_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PDD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PENDLE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "PENGU_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "PENG_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PEOPLE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "PEPE_USDT": {
+  "contract_size": "10000000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000000.0",
+  "qty_step": "1000000.0",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-9"
+ },
+ "PEP_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PFE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "PG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PHA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "PIEVERSE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PIPPIN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PIXEL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "PI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PLAY_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "PLTRX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PLUME_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "PNUT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "POLYMARKET_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "POLYX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "POL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "POPCAT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "POPMART_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "POWER_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "POWR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "PRL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "PROMPT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "PROM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "PROS_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PROVE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PSG_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PTB_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "PUMP_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "PUNDIX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "PYPL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "PYTH_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "QCOM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "QNTX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "QNT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "QQQX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "QTUM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "Q_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "RARE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "RATS_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-8"
+ },
+ "RAVE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1.0",
+  "qty_step": "1.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "RAY_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "RDDTON_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "RDW_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "RECALL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "RED_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "RENDER_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "RESOLV_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "REZ_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "RE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "RIF_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "RIVER_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "RIVN_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "RKLB_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "RLC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "RLS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ROBO_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ROKU_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ROK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "RON_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ROSE_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "RPL_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "RSR_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "RTX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "RUNE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "RVN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SAFE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SAGA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SAHARA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SAMSUNGEM_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SAMSUNG_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SAND_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SAPIEN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SATS_USDT": {
+  "contract_size": "10000000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000000",
+  "qty_step": "10000000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-11"
+ },
+ "SBP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SCHW_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SCRT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SCR_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SEI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SENT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SFP_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SHAZ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SHELL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SHIB_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-9"
+ },
+ "SHLD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SHOP_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SHTECH_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SIGN_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SIREN_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10.0",
+  "qty_step": "10.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SKDD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SKHYNIX_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SKHY_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SKL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SKR_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SKSQUARE_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SKUU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SKYAI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SKY_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SLP_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SLVON_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SLX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SMCI_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SMH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SMIC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SNDK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SNOW_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SNXX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SNX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SOFI_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SOLV_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SOL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SOMI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SONIC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SONY_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SOON_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SOPH_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SOXL_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SOXS_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SOXX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SO_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SPACE_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SPCX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SPELL_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "SPK_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SPOT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SPX500_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SPX_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SPYM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SPYX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SQD_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SQQQ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "SSV_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "STABLE_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STAR_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STBL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STEEM_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STG_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "STM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "STORJ_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STRC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "STRK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "STX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SUI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SUNAC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "SUNGROW_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "SUN_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SUPER_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SUSHI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "SWARMS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "SYK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "SYRUP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "S_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TAC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "TAG_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "TAIKO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "TAKE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TAO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "TA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TBT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TENCENTHKD_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TENCENT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TER_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "TFC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "THETA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "THE_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "TIA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "TJX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TLM_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "TLT_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TMF_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TMO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "TMUS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TNSR_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TOSHI_USDT": {
+  "contract_size": "10000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10000",
+  "qty_step": "10000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "TOWNS_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "TQQQX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TRADOOR_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "TRAHK_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "TRB_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TREE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TRIA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TRUMP_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "TRUST_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TRUTH_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "TRX_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10.0",
+  "qty_step": "10.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TSEM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TSLAX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TSLL_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "TSM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TSTBSC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "TTWO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "TURBO_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "TURTLE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "TUT_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "TW88_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TWLO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "TWT_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "TXN_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "TZA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "T_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "UAI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "UBER_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "UB_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100.0",
+  "qty_step": "100.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "UK100_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "UMA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "UNH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "UNIS_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "UNITREE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "UNI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "UP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "URNM_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "US2000_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "US30_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "USAR_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "USD1_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "USDC_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "USELESS_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "USTC_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "USUAL_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "US_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "UVXY_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "VANA_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "VANRY_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "VCX_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "VELODROME_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "VELO_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "VELVET_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "VET_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "VINE_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "VIRTUAL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "VOLX_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "VOO_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "VRT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "VTHO_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "VVV_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "VZ_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "V_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "WAL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "WAXP_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "WCT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "WDC_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "WEN_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "WET_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "WFC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "WIF_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "WLD_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "WLFI_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "WMT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "WOO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "WUXIAPPTEC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "W_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "XAG_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XAI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "XAL_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XAN_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "XAUT_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "XAU_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XBI_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XCN_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "XCU_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "XDC_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "XIAOMIHKD_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XIAOMI_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "XLE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XLF_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XLK_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XLM_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "XLU_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XLV_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XMR_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XNI_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XNO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "XNY_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "XOM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XPB_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XPD_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XPIN_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "XPL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "XPT_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XRP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1.0",
+  "qty_step": "1.0",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "XTZ_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "XUNCE_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "XVS_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "YB_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.0001"
+ },
+ "YFI_USDT": {
+  "contract_size": "0.0001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.0001",
+  "qty_step": "0.0001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "YGG_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "YJTECH_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "YOFC_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ZAMA_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZBCN_USDT": {
+  "contract_size": "1000",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1000",
+  "qty_step": "1000",
+  "taker_fee": "0.00075",
+  "tick_size": "1E-7"
+ },
+ "ZBT_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZEC_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ZEREBRO_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ZEST_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZETA_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZHIPUHKD_USDT": {
+  "contract_size": "0.001",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.001",
+  "qty_step": "0.001",
+  "taker_fee": "0.00075",
+  "tick_size": "0.1"
+ },
+ "ZHIPU_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ZIJINMINING_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ZIL_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ },
+ "ZJINNOLIGHT_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ZKC_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZKP_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZK_USDT": {
+  "contract_size": "0.1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.1",
+  "qty_step": "0.1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZM_USDT": {
+  "contract_size": "0.01",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "0.01",
+  "qty_step": "0.01",
+  "taker_fee": "0.00075",
+  "tick_size": "0.01"
+ },
+ "ZORA_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "ZRO_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.001"
+ },
+ "ZRX_USDT": {
+  "contract_size": "1",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "1",
+  "qty_step": "1",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "\u5e01\u5b89\u4eba\u751f_USDT": {
+  "contract_size": "10",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "10",
+  "qty_step": "10",
+  "taker_fee": "0.00075",
+  "tick_size": "0.00001"
+ },
+ "\u9f99\u867e_USDT": {
+  "contract_size": "100",
+  "maker_fee": "-0.0001",
+  "min_notional": "0",
+  "min_qty": "100",
+  "qty_step": "100",
+  "taker_fee": "0.00075",
+  "tick_size": "0.000001"
+ }
+}

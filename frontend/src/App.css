@@ -1,0 +1,42 @@
+.shell {
+  display: flex;
+  flex: 1;
+  min-height: 100svh;
+  color: var(--text);
+}
+
+.shell-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-content {
+  flex: 1;
+  min-width: 0;
+  padding: 1.5rem;
+  overflow: auto;
+}
+
+.shell-view {
+  display: none;
+}
+
+.shell-view--active {
+  display: block;
+}
+
+.status-ok {
+  color: var(--accent-green);
+}
+
+.status-bad {
+  color: var(--accent-red);
+}
+
+@media (max-width: 860px) {
+  .shell {
+    flex-direction: column;
+  }
+}

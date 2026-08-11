@@ -1,0 +1,2572 @@
+{
+  "BTC/USDT:USDT": {
+    "id": "BTC_USDT",
+    "lowercaseId": null,
+    "symbol": "BTC/USDT:USDT",
+    "base": "BTC",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "BTC",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 0.0001,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 0.1
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 200.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 12000000.0
+      },
+      "price": {
+        "min": 62852.5662,
+        "max": 66740.3538
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1574035200000,
+    "info": {
+      "funding_rate_indicative": "-0.000012",
+      "mark_price_round": "0.01",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "500000",
+      "interest_rate": "0.0003",
+      "index_price": "64830.81",
+      "order_price_round": "0.1",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "BTC_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.03",
+      "maintenance_rate": "0.003",
+      "mark_type": "index",
+      "funding_interval": 28800,
+      "type": "direct",
+      "risk_limit_step": "1499500000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "-0.000012",
+      "last_price": "64793.8",
+      "mark_price": "64796.46",
+      "order_size_max": 12000000,
+      "funding_next_apply": 1786003200,
+      "short_users": 20895,
+      "config_change_time": 1782119584,
+      "create_time": 1574035200,
+      "trade_size": 638214457806,
+      "position_size": 350532364,
+      "long_users": 18412,
+      "quanto_multiplier": "0.0001",
+      "funding_impact_value": "30000",
+      "leverage_max": "200",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "1500000000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 805130183,
+      "orderbook_id": 121200157520,
+      "funding_cap_ratio": "0.75",
+      "voucher_leverage": "2",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1574035200,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.003",
+      "market_order_slip_ratio": "0.01",
+      "market_order_size_max": "10000000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "ETH/USDT:USDT": {
+    "id": "ETH_USDT",
+    "lowercaseId": null,
+    "symbol": "ETH/USDT:USDT",
+    "base": "ETH",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "ETH",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 0.01,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 0.01
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 200.0
+      },
+      "amount": {
+        "min": 0.0,
+        "max": 10000000.0
+      },
+      "price": {
+        "min": 1854.7273,
+        "max": 1969.4527
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1574208000000,
+    "info": {
+      "funding_rate_indicative": "-0.000022",
+      "mark_price_round": "0.01",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "300000",
+      "interest_rate": "0.0003",
+      "index_price": "1913.18",
+      "order_price_round": "0.01",
+      "order_size_min": 0,
+      "enable_decimal": true,
+      "ref_rebate_rate": "0.2",
+      "name": "ETH_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.03",
+      "maintenance_rate": "0.003",
+      "mark_type": "index",
+      "funding_interval": 28800,
+      "type": "direct",
+      "risk_limit_step": "1499700000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "-0.000022",
+      "last_price": "1912.09",
+      "mark_price": "1912.09",
+      "order_size_max": 10000000,
+      "funding_next_apply": 1786003200,
+      "short_users": 19751,
+      "config_change_time": 1782119599,
+      "create_time": 1574208000,
+      "trade_size": 171666047668,
+      "position_size": 69583328,
+      "long_users": 16597,
+      "quanto_multiplier": "0.01",
+      "funding_impact_value": "20000",
+      "leverage_max": "200",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "1500000000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 872900191,
+      "orderbook_id": 104858413534,
+      "funding_cap_ratio": "0.75",
+      "voucher_leverage": "2",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1574208000,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.003",
+      "market_order_slip_ratio": "0.01",
+      "market_order_size_max": "8000000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "CXMT/USDT:USDT": {
+    "id": "CXMT_USDT",
+    "lowercaseId": null,
+    "symbol": "CXMT/USDT:USDT",
+    "base": "CXMT",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "CXMT",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 1.0,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 0.001
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 50.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 1000000.0
+      },
+      "price": {
+        "min": 5.9352,
+        "max": 8.9028
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1784113607000,
+    "info": {
+      "funding_rate_indicative": "-0.000426",
+      "mark_price_round": "0.001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0",
+      "index_price": "7.4499",
+      "order_price_round": "0.001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "CXMT_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.2",
+      "maintenance_rate": "0.01",
+      "mark_type": "index",
+      "funding_interval": 3600,
+      "type": "direct",
+      "risk_limit_step": "9995000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "-0.000426",
+      "last_price": "7.419",
+      "mark_price": "7.419",
+      "order_size_max": 1000000,
+      "funding_next_apply": 1785999600,
+      "short_users": 834,
+      "config_change_time": 1785830449,
+      "create_time": 1784113607,
+      "trade_size": 36323922,
+      "position_size": 865428,
+      "long_users": 551,
+      "quanto_multiplier": "1",
+      "funding_impact_value": "5000",
+      "leverage_max": "50",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "10000000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 1670378,
+      "orderbook_id": 71983622,
+      "funding_cap_ratio": "0.75",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1784113607,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.01",
+      "market_order_slip_ratio": "0.05",
+      "market_order_size_max": "0",
+      "contract_type": "stocks"
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "DEXE/USDT:USDT": {
+    "id": "DEXE_USDT",
+    "lowercaseId": null,
+    "symbol": "DEXE/USDT:USDT",
+    "base": "DEXE",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "DEXE",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 0.1,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 0.001
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 20.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 68000.0
+      },
+      "price": {
+        "min": 1.86405,
+        "max": 2.52195
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1735032243000,
+    "info": {
+      "funding_rate_indicative": "-0.0007",
+      "mark_price_round": "0.001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0.0003",
+      "index_price": "2.2075",
+      "order_price_round": "0.001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "DEXE_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.15",
+      "maintenance_rate": "0.04",
+      "mark_type": "index",
+      "funding_interval": 3600,
+      "type": "direct",
+      "risk_limit_step": "2495000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "-0.0007",
+      "last_price": "2.193",
+      "mark_price": "2.193",
+      "order_size_max": 68000,
+      "funding_next_apply": 1785999600,
+      "short_users": 288,
+      "config_change_time": 1784620870,
+      "create_time": 1735032243,
+      "trade_size": 2052974053,
+      "position_size": 2211812,
+      "long_users": 771,
+      "quanto_multiplier": "0.1",
+      "funding_impact_value": "7000",
+      "leverage_max": "20",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "2500000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 10504798,
+      "orderbook_id": 1639227458,
+      "funding_cap_ratio": "2",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1735032243,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.02",
+      "market_order_slip_ratio": "0.04",
+      "market_order_size_max": "45000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "2Z/USDT:USDT": {
+    "id": "2Z_USDT",
+    "lowercaseId": null,
+    "symbol": "2Z/USDT:USDT",
+    "base": "2Z",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "2Z",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 100.0,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 1e-05
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 50.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 30000.0
+      },
+      "price": {
+        "min": 0.0471835,
+        "max": 0.0638365
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1759397620000,
+    "info": {
+      "funding_rate_indicative": "0.00005",
+      "mark_price_round": "0.00001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0.0003",
+      "index_price": "0.055613",
+      "order_price_round": "0.00001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "2Z_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.15",
+      "maintenance_rate": "0.01",
+      "mark_type": "index",
+      "funding_interval": 14400,
+      "type": "direct",
+      "risk_limit_step": "2495000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "0.00005",
+      "last_price": "0.05551",
+      "mark_price": "0.05551",
+      "order_size_max": 30000,
+      "funding_next_apply": 1786003200,
+      "short_users": 130,
+      "config_change_time": 1785141579,
+      "create_time": 1759397620,
+      "trade_size": 12653318,
+      "position_size": 7484,
+      "long_users": 110,
+      "quanto_multiplier": "100",
+      "funding_impact_value": "5000",
+      "leverage_max": "50",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "2500000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 1947408,
+      "orderbook_id": 475947915,
+      "funding_cap_ratio": "2",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1759407000,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.02",
+      "market_order_slip_ratio": "0.04",
+      "market_order_size_max": "20000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "4/USDT:USDT": {
+    "id": "4_USDT",
+    "lowercaseId": null,
+    "symbol": "4/USDT:USDT",
+    "base": "4",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "4",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 10.0,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 1e-06
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 20.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 530000.0
+      },
+      "price": {
+        "min": 0.0083656,
+        "max": 0.0125484
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1759473294000,
+    "info": {
+      "funding_rate_indicative": "0.000088",
+      "mark_price_round": "0.000001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0.0003",
+      "index_price": "0.010436",
+      "order_price_round": "0.000001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "4_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.2",
+      "maintenance_rate": "0.025",
+      "mark_type": "index",
+      "funding_interval": 14400,
+      "type": "direct",
+      "risk_limit_step": "4995000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "0.000088",
+      "last_price": "0.010457",
+      "mark_price": "0.010457",
+      "order_size_max": 530000,
+      "funding_next_apply": 1786003200,
+      "short_users": 185,
+      "config_change_time": 1785744235,
+      "create_time": 1759473294,
+      "trade_size": 1915331806,
+      "position_size": 1665758,
+      "long_users": 237,
+      "quanto_multiplier": "10",
+      "funding_impact_value": "7000",
+      "leverage_max": "20",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "5000000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 6649850,
+      "orderbook_id": 1087570691,
+      "funding_cap_ratio": "0.75",
+      "voucher_leverage": "2",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1759473294,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.02",
+      "market_order_slip_ratio": "0.05",
+      "market_order_size_max": "350000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "0G/USDT:USDT": {
+    "id": "0G_USDT",
+    "lowercaseId": null,
+    "symbol": "0G/USDT:USDT",
+    "base": "0G",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "0G",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 1.0,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 0.0001
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 50.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 450000.0
+      },
+      "price": {
+        "min": 0.121125,
+        "max": 0.163875
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1758124392000,
+    "info": {
+      "funding_rate_indicative": "0.0001",
+      "mark_price_round": "0.0001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0.0003",
+      "index_price": "0.1429",
+      "order_price_round": "0.0001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "0G_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.15",
+      "maintenance_rate": "0.01",
+      "mark_type": "index",
+      "funding_interval": 28800,
+      "type": "direct",
+      "risk_limit_step": "2495000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "0.0001",
+      "last_price": "0.1425",
+      "mark_price": "0.1425",
+      "order_size_max": 450000,
+      "funding_next_apply": 1786003200,
+      "short_users": 145,
+      "config_change_time": 1782119113,
+      "create_time": 1758124392,
+      "trade_size": 786786529,
+      "position_size": 1449171,
+      "long_users": 173,
+      "quanto_multiplier": "1",
+      "funding_impact_value": "7000",
+      "leverage_max": "50",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "2500000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 10443169,
+      "orderbook_id": 1214919510,
+      "funding_cap_ratio": "1",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1758124392,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.02",
+      "market_order_slip_ratio": "0.04",
+      "market_order_size_max": "300000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "1INCH/USDT:USDT": {
+    "id": "1INCH_USDT",
+    "lowercaseId": null,
+    "symbol": "1INCH/USDT:USDT",
+    "base": "1INCH",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "1INCH",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 1.0,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 1e-05
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 50.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 1400000.0
+      },
+      "price": {
+        "min": 0.07089,
+        "max": 0.09591
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1608854400000,
+    "info": {
+      "funding_rate_indicative": "0.0001",
+      "mark_price_round": "0.00001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0.0003",
+      "index_price": "0.08344",
+      "order_price_round": "0.00001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "1INCH_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.15",
+      "maintenance_rate": "0.01",
+      "mark_type": "index",
+      "funding_interval": 28800,
+      "type": "direct",
+      "risk_limit_step": "2495000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "0.0001",
+      "last_price": "0.08318",
+      "mark_price": "0.0834",
+      "order_size_max": 1400000,
+      "funding_next_apply": 1786003200,
+      "short_users": 136,
+      "config_change_time": 1782119214,
+      "create_time": 1608854400,
+      "trade_size": 1749928452,
+      "position_size": 1031458,
+      "long_users": 122,
+      "quanto_multiplier": "1",
+      "funding_impact_value": "7000",
+      "leverage_max": "50",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "2500000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 6983393,
+      "orderbook_id": 4229986502,
+      "funding_cap_ratio": "2",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1608854400,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.02",
+      "market_order_slip_ratio": "0.04",
+      "market_order_size_max": "900000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "AKE/USDT:USDT": {
+    "id": "AKE_USDT",
+    "lowercaseId": null,
+    "symbol": "AKE/USDT:USDT",
+    "base": "AKE",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "AKE",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 1000.0,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 1e-07
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 25.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 120000.0
+      },
+      "price": {
+        "min": 0.00317968,
+        "max": 0.00476952
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1758881410000,
+    "info": {
+      "funding_rate_indicative": "0.00005",
+      "mark_price_round": "0.0000001",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0.0003",
+      "index_price": "0.0039746",
+      "order_price_round": "0.0000001",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "AKE_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.2",
+      "maintenance_rate": "0.025",
+      "mark_type": "index",
+      "funding_interval": 14400,
+      "type": "direct",
+      "risk_limit_step": "2495000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "0.00005",
+      "last_price": "0.0039737",
+      "mark_price": "0.0039746",
+      "order_size_max": 120000,
+      "funding_next_apply": 1786003200,
+      "short_users": 1134,
+      "config_change_time": 1785744238,
+      "create_time": 1758881410,
+      "trade_size": 1161903726,
+      "position_size": 1045097,
+      "long_users": 696,
+      "quanto_multiplier": "1000",
+      "funding_impact_value": "5000",
+      "leverage_max": "25",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "2500000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 17308993,
+      "orderbook_id": 2812617624,
+      "funding_cap_ratio": "2",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1758881410,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.02",
+      "market_order_slip_ratio": "0.05",
+      "market_order_size_max": "80000",
+      "contract_type": ""
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  },
+  "ASML/USDT:USDT": {
+    "id": "ASML_USDT",
+    "lowercaseId": null,
+    "symbol": "ASML/USDT:USDT",
+    "base": "ASML",
+    "quote": "USDT",
+    "settle": "USDT",
+    "baseId": "ASML",
+    "quoteId": "USDT",
+    "settleId": "usdt",
+    "type": "swap",
+    "spot": false,
+    "margin": false,
+    "swap": true,
+    "future": false,
+    "option": false,
+    "index": null,
+    "active": true,
+    "contract": true,
+    "linear": true,
+    "inverse": false,
+    "subType": "linear",
+    "taker": 0.0005,
+    "maker": 0.0002,
+    "contractSize": 0.001,
+    "expiry": null,
+    "expiryDatetime": null,
+    "strike": null,
+    "optionType": null,
+    "precision": {
+      "amount": 1.0,
+      "price": 0.01
+    },
+    "limits": {
+      "leverage": {
+        "min": 1.0,
+        "max": 50.0
+      },
+      "amount": {
+        "min": 1.0,
+        "max": 1000000.0
+      },
+      "price": {
+        "min": 1594.423,
+        "max": 1762.257
+      },
+      "cost": {
+        "min": null,
+        "max": null
+      }
+    },
+    "marginModes": {
+      "cross": null,
+      "isolated": null
+    },
+    "created": 1769673191000,
+    "info": {
+      "funding_rate_indicative": "0.0001",
+      "mark_price_round": "0.01",
+      "funding_offset": 0,
+      "in_delisting": false,
+      "risk_limit_base": "5000",
+      "interest_rate": "0",
+      "index_price": "1678.595",
+      "order_price_round": "0.01",
+      "order_size_min": 1,
+      "enable_decimal": false,
+      "ref_rebate_rate": "0.2",
+      "name": "ASML_USDT",
+      "ref_discount_rate": "0",
+      "order_price_deviate": "0.05",
+      "maintenance_rate": "0.01",
+      "mark_type": "index",
+      "funding_interval": 28800,
+      "type": "direct",
+      "risk_limit_step": "9995000",
+      "enable_bonus": true,
+      "enable_credit": true,
+      "leverage_min": "1",
+      "funding_rate": "0.0001",
+      "last_price": "1677.97",
+      "mark_price": "1678.34",
+      "order_size_max": 1000000,
+      "funding_next_apply": 1786003200,
+      "short_users": 95,
+      "config_change_time": 1782118675,
+      "create_time": 1769673191,
+      "trade_size": 30278901,
+      "position_size": 354494,
+      "long_users": 91,
+      "quanto_multiplier": "0.001",
+      "funding_impact_value": "5000",
+      "leverage_max": "50",
+      "cross_leverage_default": "10",
+      "risk_limit_max": "10000000",
+      "maker_fee_rate": "-0.0001",
+      "taker_fee_rate": "0.00075",
+      "orders_limit": 100,
+      "trade_id": 1068446,
+      "orderbook_id": 745624174,
+      "funding_cap_ratio": "0.75",
+      "voucher_leverage": "0",
+      "is_pre_market": false,
+      "status": "trading",
+      "launch_time": 1769684400,
+      "enable_circuit_breaker": false,
+      "funding_rate_limit": "0.01",
+      "market_order_slip_ratio": "0.015",
+      "market_order_size_max": "800000",
+      "contract_type": "stocks"
+    },
+    "tierBased": true,
+    "percentage": true,
+    "feeSide": "get",
+    "tiers": {
+      "maker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00185
+        ],
+        [
+          3.0,
+          0.00175
+        ],
+        [
+          6.0,
+          0.00165
+        ],
+        [
+          12.5,
+          0.00155
+        ],
+        [
+          25.0,
+          0.00145
+        ],
+        [
+          75.0,
+          0.00135
+        ],
+        [
+          200.0,
+          0.00125
+        ],
+        [
+          500.0,
+          0.00115
+        ],
+        [
+          1250.0,
+          0.00105
+        ],
+        [
+          2500.0,
+          0.00095
+        ],
+        [
+          3000.0,
+          0.00085
+        ],
+        [
+          6000.0,
+          0.00075
+        ],
+        [
+          11000.0,
+          0.00065
+        ],
+        [
+          20000.0,
+          0.00055
+        ],
+        [
+          40000.0,
+          0.00055
+        ],
+        [
+          75000.0,
+          0.00055
+        ]
+      ],
+      "taker": [
+        [
+          0.0,
+          0.002
+        ],
+        [
+          1.5,
+          0.00195
+        ],
+        [
+          3.0,
+          0.00185
+        ],
+        [
+          6.0,
+          0.00175
+        ],
+        [
+          12.5,
+          0.00165
+        ],
+        [
+          25.0,
+          0.00155
+        ],
+        [
+          75.0,
+          0.00145
+        ],
+        [
+          200.0,
+          0.00135
+        ],
+        [
+          500.0,
+          0.00125
+        ],
+        [
+          1250.0,
+          0.00115
+        ],
+        [
+          2500.0,
+          0.00105
+        ],
+        [
+          3000.0,
+          0.00095
+        ],
+        [
+          6000.0,
+          0.00085
+        ],
+        [
+          11000.0,
+          0.00075
+        ],
+        [
+          20000.0,
+          0.00065
+        ],
+        [
+          40000.0,
+          0.00065
+        ],
+        [
+          75000.0,
+          0.00065
+        ]
+      ]
+    }
+  }
+}

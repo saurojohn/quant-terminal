@@ -1,0 +1,333 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  deleteAutoTradeConfig,
+  fetchAutoTradeConfig,
+  fetchAutoTradeRuns,
+  fetchMLModels,
+  fetchUniverses,
+  resetAutoTradeKillSwitch,
+  upsertAutoTradeConfig,
+} from "../api/client";
+import {
+  buildAutoTradeConfigIn,
+  emptyAutoTradeFormState,
+  stateFromConfig,
+  validateAutoTradeForm,
+  type AutoTradeFormState,
+} from "./autoTradeFormState";
+import "./AutoTradeConfigForm.css";
+
+const INTERVALS = ["15m", "30m", "1h", "4h", "8h", "1d"] as const;
+
+function fmtPct(value: string): string {
+  const n = Number(value);
+  return Number.isFinite(n) ? `${(n * 100).toFixed(2)}%` : value;
+}
+
+export function AutoTradeConfigForm({ accountId }: { accountId: number }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<AutoTradeFormState>(emptyAutoTradeFormState());
+  const [touched, setTouched] = useState(false);
+
+  const configQuery = useQuery({
+    queryKey: ["auto-trade-config", accountId],
+    queryFn: () => fetchAutoTradeConfig(accountId),
+    retry: false,
+  });
+  const runsQuery = useQuery({
+    queryKey: ["auto-trade-runs", accountId],
+    queryFn: () => fetchAutoTradeRuns(accountId),
+    enabled: configQuery.isSuccess,
+  });
+  const modelsQuery = useQuery({ queryKey: ["ml-models"], queryFn: fetchMLModels });
+  const universesQuery = useQuery({ queryKey: ["universes"], queryFn: fetchUniverses });
+
+  // 配置一到达就把表单初始化成它的值——用户还没自己改过之前,表单该
+  // 反映"当前生效的配置",不是一份空白草稿。之后不再跟着 `configQuery`
+  // 的重新请求覆盖(`touched`),否则用户改到一半会被轮询/refetch 冲掉。
+  useEffect(() => {
+    if (configQuery.data && !touched) {
+      setForm(stateFromConfig(configQuery.data));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在配置首次到达时同步一次
+  }, [configQuery.data]);
+
+  const upsertMutation = useMutation({
+    mutationFn: () => upsertAutoTradeConfig(accountId, buildAutoTradeConfigIn(form)),
+    onSuccess: () => {
+      setTouched(false);
+      void queryClient.invalidateQueries({ queryKey: ["auto-trade-config", accountId] });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteAutoTradeConfig(accountId),
+    onSuccess: () => {
+      setForm(emptyAutoTradeFormState());
+      setTouched(false);
+      void queryClient.invalidateQueries({ queryKey: ["auto-trade-config", accountId] });
+    },
+  });
+
+  const resetKillSwitchMutation = useMutation({
+    mutationFn: () => resetAutoTradeKillSwitch(accountId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["auto-trade-config", accountId] }),
+  });
+
+  if (modelsQuery.isLoading || universesQuery.isLoading || configQuery.isLoading) {
+    return <p className="auto-trade-form-status">正在加载自动调仓配置…</p>;
+  }
+  if (modelsQuery.isError || universesQuery.isError) {
+    return <p className="auto-trade-form-status auto-trade-form-status--error">无法加载模型或标的池列表</p>;
+  }
+
+  const completedModels = (modelsQuery.data ?? []).filter((m) => m.status === "completed");
+  const universes = universesQuery.data ?? [];
+  const config = configQuery.data;
+
+  const errors = validateAutoTradeForm(form);
+  const isValid = Object.keys(errors).length === 0;
+
+  function update(patch: Partial<AutoTradeFormState>): void {
+    setTouched(true);
+    setForm((f) => ({ ...f, ...patch }));
+  }
+
+  return (
+    <section className="auto-trade-form">
+      <h3>自动调仓</h3>
+      <p className="auto-trade-form-warning">
+        ⚠️ 开启后,系统会按 cron 周期(最快每 5 分钟检测一次)自主用所选模型的实时打分给这个账户下单——
+        即便是模拟盘,也是系统自己决定下单,不是你手动点的。请先确认策略与安全阀参数。
+      </p>
+
+      {config?.kill_switch_tripped && (
+        <div className="auto-trade-form-kill-switch" data-testid="kill-switch-banner">
+          <p>
+            🛑 已触发熔断,自动调仓已停止执行。原因:
+            <span className="auto-trade-form-kill-switch-reason">{config.kill_switch_reason}</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => resetKillSwitchMutation.mutate()}
+            disabled={resetKillSwitchMutation.isPending}
+          >
+            {resetKillSwitchMutation.isPending ? "复位中…" : "确认已处理,复位熔断"}
+          </button>
+        </div>
+      )}
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (isValid) upsertMutation.mutate();
+        }}
+      >
+        <div className="auto-trade-form-row">
+          <label htmlFor="atf-enabled">
+            <input
+              id="atf-enabled"
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => update({ enabled: e.target.checked })}
+            />
+            启用自动调仓
+          </label>
+        </div>
+
+        <div className="auto-trade-form-row">
+          <label htmlFor="atf-model">驱动模型</label>
+          <select
+            id="atf-model"
+            value={form.modelId ?? ""}
+            onChange={(e) => update({ modelId: e.target.value === "" ? null : Number(e.target.value) })}
+          >
+            <option value="">选择模型…</option>
+            {completedModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                #{m.id} · {m.name}
+              </option>
+            ))}
+          </select>
+          {errors.modelId && <span className="auto-trade-form-error">{errors.modelId}</span>}
+          {completedModels.length === 0 && (
+            <span className="auto-trade-form-hint">还没有训练完成的模型——先去"模型"页训练一个</span>
+          )}
+        </div>
+
+        <div className="auto-trade-form-row">
+          <label htmlFor="atf-universe">标的池</label>
+          <select
+            id="atf-universe"
+            value={form.universeId ?? ""}
+            onChange={(e) => update({ universeId: e.target.value === "" ? null : Number(e.target.value) })}
+          >
+            <option value="">选择标的池…</option>
+            {universes.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+          {errors.universeId && <span className="auto-trade-form-error">{errors.universeId}</span>}
+        </div>
+
+        <div className="auto-trade-form-row">
+          <label htmlFor="atf-interval">K 线周期</label>
+          <select id="atf-interval" value={form.interval} onChange={(e) => update({ interval: e.target.value })}>
+            {INTERVALS.map((iv) => (
+              <option key={iv} value={iv}>
+                {iv}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="auto-trade-form-row">
+          <label htmlFor="atf-top-n">Top N(做多标的数)</label>
+          <input
+            id="atf-top-n"
+            type="number"
+            min="1"
+            value={form.topN}
+            onChange={(e) => update({ topN: Number(e.target.value) })}
+          />
+          {errors.topN && <span className="auto-trade-form-error">{errors.topN}</span>}
+        </div>
+
+        <div className="auto-trade-form-row">
+          <label htmlFor="atf-allow-short">
+            <input
+              id="atf-allow-short"
+              type="checkbox"
+              checked={form.allowShort}
+              onChange={(e) => update({ allowShort: e.target.checked })}
+            />
+            允许做空(打分最低的 top N 个)
+          </label>
+        </div>
+
+        <fieldset className="auto-trade-form-safety">
+          <legend>安全阀</legend>
+
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-leverage-cap">组合杠杆上限</label>
+            <input
+              id="atf-leverage-cap"
+              type="text"
+              inputMode="decimal"
+              value={form.leverageCap}
+              onChange={(e) => update({ leverageCap: e.target.value })}
+            />
+            {errors.leverageCap && <span className="auto-trade-form-error">{errors.leverageCap}</span>}
+          </div>
+
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-min-interval">最小调仓间隔(分钟)</label>
+            <input
+              id="atf-min-interval"
+              type="number"
+              min="1"
+              value={form.minRebalanceIntervalMinutes}
+              onChange={(e) => update({ minRebalanceIntervalMinutes: Number(e.target.value) })}
+            />
+            {errors.minRebalanceIntervalMinutes && (
+              <span className="auto-trade-form-error">{errors.minRebalanceIntervalMinutes}</span>
+            )}
+          </div>
+
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-margin-buffer">保证金缓冲</label>
+            <input
+              id="atf-margin-buffer"
+              type="text"
+              inputMode="decimal"
+              value={form.marginBuffer}
+              onChange={(e) => update({ marginBuffer: e.target.value })}
+            />
+            {errors.marginBuffer && <span className="auto-trade-form-error">{errors.marginBuffer}</span>}
+          </div>
+
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-min-weight-change">最小权重变动阈值</label>
+            <input
+              id="atf-min-weight-change"
+              type="text"
+              inputMode="decimal"
+              value={form.minWeightChange}
+              onChange={(e) => update({ minWeightChange: e.target.value })}
+            />
+            {errors.minWeightChange && <span className="auto-trade-form-error">{errors.minWeightChange}</span>}
+          </div>
+        </fieldset>
+
+        <div className="auto-trade-form-actions">
+          <button type="submit" disabled={!isValid || upsertMutation.isPending}>
+            {upsertMutation.isPending ? "保存中…" : config ? "更新配置" : "创建配置"}
+          </button>
+          {config && (
+            <button
+              type="button"
+              className="auto-trade-form-delete"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? "删除中…" : "删除配置"}
+            </button>
+          )}
+        </div>
+
+        {upsertMutation.isError && (
+          <p className="auto-trade-form-status auto-trade-form-status--error">
+            保存失败:{(upsertMutation.error as Error).message}
+          </p>
+        )}
+      </form>
+
+      {config && (
+        <div className="auto-trade-form-meta">
+          <span>上次调仓:{config.last_run_at ? new Date(config.last_run_at).toLocaleString() : "从未运行"}</span>
+        </div>
+      )}
+
+      {runsQuery.data && runsQuery.data.length > 0 && (
+        <div className="auto-trade-form-runs">
+          <h4>最近调仓记录</h4>
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>目标权重</th>
+                <th>实际权重</th>
+                <th>缩减比例</th>
+                <th>订单数</th>
+                <th>备注</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runsQuery.data.map((run) => (
+                <tr key={run.id} className={run.error ? "auto-trade-form-run-row--error" : undefined}>
+                  <td>{new Date(run.ts).toLocaleString()}</td>
+                  <td>
+                    {Object.entries(run.target_weights)
+                      .map(([symbol, weight]) => `${symbol}: ${fmtPct(weight)}`)
+                      .join(", ") || "—"}
+                  </td>
+                  <td>
+                    {Object.entries(run.achieved_weights)
+                      .map(([symbol, weight]) => `${symbol}: ${fmtPct(weight)}`)
+                      .join(", ") || "—"}
+                  </td>
+                  <td>{run.scaled_down ? fmtPct(run.scaled_down) : "—"}</td>
+                  <td>{run.order_count}</td>
+                  <td>{run.error ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,448 @@
+{
+  "BTC_USDT": [
+    {
+      "maintenance_rate": "0.003",
+      "tier": 1,
+      "initial_rate": "0.005",
+      "leverage_max": "200",
+      "risk_limit": "500000",
+      "deduction": "0"
+    },
+    {
+      "maintenance_rate": "0.0035",
+      "tier": 2,
+      "initial_rate": "0.006666",
+      "leverage_max": "150.01",
+      "risk_limit": "1000000",
+      "deduction": "250"
+    },
+    {
+      "maintenance_rate": "0.004",
+      "tier": 3,
+      "initial_rate": "0.008",
+      "leverage_max": "125",
+      "risk_limit": "1500000",
+      "deduction": "750"
+    },
+    {
+      "maintenance_rate": "0.0045",
+      "tier": 4,
+      "initial_rate": "0.00909",
+      "leverage_max": "110.01",
+      "risk_limit": "2000000",
+      "deduction": "1500"
+    },
+    {
+      "maintenance_rate": "0.005",
+      "tier": 5,
+      "initial_rate": "0.01",
+      "leverage_max": "100",
+      "risk_limit": "3000000",
+      "deduction": "2500"
+    },
+    {
+      "maintenance_rate": "0.007",
+      "tier": 6,
+      "initial_rate": "0.0125",
+      "leverage_max": "80",
+      "risk_limit": "5000000",
+      "deduction": "8500"
+    },
+    {
+      "maintenance_rate": "0.0085",
+      "tier": 7,
+      "initial_rate": "0.016666",
+      "leverage_max": "60",
+      "risk_limit": "10000000",
+      "deduction": "16000"
+    },
+    {
+      "maintenance_rate": "0.01",
+      "tier": 8,
+      "initial_rate": "0.02",
+      "leverage_max": "50",
+      "risk_limit": "15000000",
+      "deduction": "31000"
+    },
+    {
+      "maintenance_rate": "0.012",
+      "tier": 9,
+      "initial_rate": "0.025",
+      "leverage_max": "40",
+      "risk_limit": "20000000",
+      "deduction": "61000"
+    },
+    {
+      "maintenance_rate": "0.016",
+      "tier": 10,
+      "initial_rate": "0.033333",
+      "leverage_max": "30",
+      "risk_limit": "30000000",
+      "deduction": "141000"
+    },
+    {
+      "maintenance_rate": "0.02",
+      "tier": 11,
+      "initial_rate": "0.04",
+      "leverage_max": "25",
+      "risk_limit": "50000000",
+      "deduction": "261000"
+    },
+    {
+      "maintenance_rate": "0.025",
+      "tier": 12,
+      "initial_rate": "0.05",
+      "leverage_max": "20",
+      "risk_limit": "70000000",
+      "deduction": "511000"
+    },
+    {
+      "maintenance_rate": "0.03",
+      "tier": 13,
+      "initial_rate": "0.066666",
+      "leverage_max": "15",
+      "risk_limit": "100000000",
+      "deduction": "861000"
+    },
+    {
+      "maintenance_rate": "0.05",
+      "tier": 14,
+      "initial_rate": "0.1",
+      "leverage_max": "10",
+      "risk_limit": "200000000",
+      "deduction": "2861000"
+    },
+    {
+      "maintenance_rate": "0.07",
+      "tier": 15,
+      "initial_rate": "0.133333",
+      "leverage_max": "7.5",
+      "risk_limit": "300000000",
+      "deduction": "6861000"
+    },
+    {
+      "maintenance_rate": "0.1",
+      "tier": 16,
+      "initial_rate": "0.2",
+      "leverage_max": "5",
+      "risk_limit": "500000000",
+      "deduction": "15861000"
+    },
+    {
+      "maintenance_rate": "0.12",
+      "tier": 17,
+      "initial_rate": "0.25",
+      "leverage_max": "4",
+      "risk_limit": "700000000",
+      "deduction": "25861000"
+    },
+    {
+      "maintenance_rate": "0.25",
+      "tier": 18,
+      "initial_rate": "0.5",
+      "leverage_max": "2",
+      "risk_limit": "1000000000",
+      "deduction": "116861000"
+    },
+    {
+      "maintenance_rate": "0.5",
+      "tier": 19,
+      "initial_rate": "0.95",
+      "leverage_max": "1.05",
+      "risk_limit": "1500000000",
+      "deduction": "366861000"
+    }
+  ],
+  "ETH_USDT": [
+    {
+      "maintenance_rate": "0.003",
+      "tier": 1,
+      "initial_rate": "0.005",
+      "leverage_max": "200",
+      "risk_limit": "300000",
+      "deduction": "0"
+    },
+    {
+      "maintenance_rate": "0.0035",
+      "tier": 2,
+      "initial_rate": "0.006666",
+      "leverage_max": "150.01",
+      "risk_limit": "500000",
+      "deduction": "150"
+    },
+    {
+      "maintenance_rate": "0.004",
+      "tier": 3,
+      "initial_rate": "0.008",
+      "leverage_max": "125",
+      "risk_limit": "1000000",
+      "deduction": "400"
+    },
+    {
+      "maintenance_rate": "0.0045",
+      "tier": 4,
+      "initial_rate": "0.00909",
+      "leverage_max": "110.01",
+      "risk_limit": "2000000",
+      "deduction": "900"
+    },
+    {
+      "maintenance_rate": "0.005",
+      "tier": 5,
+      "initial_rate": "0.01",
+      "leverage_max": "100",
+      "risk_limit": "3000000",
+      "deduction": "1900"
+    },
+    {
+      "maintenance_rate": "0.007",
+      "tier": 6,
+      "initial_rate": "0.0125",
+      "leverage_max": "80",
+      "risk_limit": "5000000",
+      "deduction": "7900"
+    },
+    {
+      "maintenance_rate": "0.0085",
+      "tier": 7,
+      "initial_rate": "0.016666",
+      "leverage_max": "60",
+      "risk_limit": "10000000",
+      "deduction": "15400"
+    },
+    {
+      "maintenance_rate": "0.01",
+      "tier": 8,
+      "initial_rate": "0.02",
+      "leverage_max": "50",
+      "risk_limit": "15000000",
+      "deduction": "30400"
+    },
+    {
+      "maintenance_rate": "0.012",
+      "tier": 9,
+      "initial_rate": "0.025",
+      "leverage_max": "40",
+      "risk_limit": "20000000",
+      "deduction": "60400"
+    },
+    {
+      "maintenance_rate": "0.016",
+      "tier": 10,
+      "initial_rate": "0.033333",
+      "leverage_max": "30",
+      "risk_limit": "30000000",
+      "deduction": "140400"
+    },
+    {
+      "maintenance_rate": "0.02",
+      "tier": 11,
+      "initial_rate": "0.04",
+      "leverage_max": "25",
+      "risk_limit": "50000000",
+      "deduction": "260400"
+    },
+    {
+      "maintenance_rate": "0.025",
+      "tier": 12,
+      "initial_rate": "0.05",
+      "leverage_max": "20",
+      "risk_limit": "70000000",
+      "deduction": "510400"
+    },
+    {
+      "maintenance_rate": "0.03",
+      "tier": 13,
+      "initial_rate": "0.066666",
+      "leverage_max": "15",
+      "risk_limit": "100000000",
+      "deduction": "860400"
+    },
+    {
+      "maintenance_rate": "0.05",
+      "tier": 14,
+      "initial_rate": "0.1",
+      "leverage_max": "10",
+      "risk_limit": "200000000",
+      "deduction": "2860400"
+    },
+    {
+      "maintenance_rate": "0.07",
+      "tier": 15,
+      "initial_rate": "0.133333",
+      "leverage_max": "7.5",
+      "risk_limit": "300000000",
+      "deduction": "6860400"
+    },
+    {
+      "maintenance_rate": "0.1",
+      "tier": 16,
+      "initial_rate": "0.2",
+      "leverage_max": "5",
+      "risk_limit": "500000000",
+      "deduction": "15860400"
+    },
+    {
+      "maintenance_rate": "0.12",
+      "tier": 17,
+      "initial_rate": "0.25",
+      "leverage_max": "4",
+      "risk_limit": "700000000",
+      "deduction": "25860400"
+    },
+    {
+      "maintenance_rate": "0.25",
+      "tier": 18,
+      "initial_rate": "0.5",
+      "leverage_max": "2",
+      "risk_limit": "1000000000",
+      "deduction": "116860400"
+    },
+    {
+      "maintenance_rate": "0.5",
+      "tier": 19,
+      "initial_rate": "0.95",
+      "leverage_max": "1.05",
+      "risk_limit": "1500000000",
+      "deduction": "366860400"
+    }
+  ],
+  "2Z_USDT": [
+    {
+      "maintenance_rate": "0.01",
+      "tier": 1,
+      "initial_rate": "0.02",
+      "leverage_max": "50",
+      "risk_limit": "5000",
+      "deduction": "0"
+    },
+    {
+      "maintenance_rate": "0.015",
+      "tier": 2,
+      "initial_rate": "0.025",
+      "leverage_max": "40",
+      "risk_limit": "7000",
+      "deduction": "25"
+    },
+    {
+      "maintenance_rate": "0.025",
+      "tier": 3,
+      "initial_rate": "0.04",
+      "leverage_max": "25",
+      "risk_limit": "10000",
+      "deduction": "95"
+    },
+    {
+      "maintenance_rate": "0.035",
+      "tier": 4,
+      "initial_rate": "0.05",
+      "leverage_max": "20",
+      "risk_limit": "20000",
+      "deduction": "195"
+    },
+    {
+      "maintenance_rate": "0.045",
+      "tier": 5,
+      "initial_rate": "0.0625",
+      "leverage_max": "16",
+      "risk_limit": "30000",
+      "deduction": "395"
+    },
+    {
+      "maintenance_rate": "0.065",
+      "tier": 6,
+      "initial_rate": "0.0833",
+      "leverage_max": "12",
+      "risk_limit": "50000",
+      "deduction": "995"
+    },
+    {
+      "maintenance_rate": "0.08",
+      "tier": 7,
+      "initial_rate": "0.1",
+      "leverage_max": "10",
+      "risk_limit": "70000",
+      "deduction": "1745"
+    },
+    {
+      "maintenance_rate": "0.1",
+      "tier": 8,
+      "initial_rate": "0.125",
+      "leverage_max": "8",
+      "risk_limit": "100000",
+      "deduction": "3145"
+    },
+    {
+      "maintenance_rate": "0.12",
+      "tier": 9,
+      "initial_rate": "0.1515",
+      "leverage_max": "6.6",
+      "risk_limit": "150000",
+      "deduction": "5145"
+    },
+    {
+      "maintenance_rate": "0.15",
+      "tier": 10,
+      "initial_rate": "0.2",
+      "leverage_max": "5",
+      "risk_limit": "200000",
+      "deduction": "9645"
+    },
+    {
+      "maintenance_rate": "0.2",
+      "tier": 11,
+      "initial_rate": "0.25",
+      "leverage_max": "4",
+      "risk_limit": "300000",
+      "deduction": "19645"
+    },
+    {
+      "maintenance_rate": "0.28",
+      "tier": 12,
+      "initial_rate": "0.333",
+      "leverage_max": "3",
+      "risk_limit": "500000",
+      "deduction": "43645"
+    },
+    {
+      "maintenance_rate": "0.35",
+      "tier": 13,
+      "initial_rate": "0.4",
+      "leverage_max": "2.5",
+      "risk_limit": "700000",
+      "deduction": "78645"
+    },
+    {
+      "maintenance_rate": "0.45",
+      "tier": 14,
+      "initial_rate": "0.5",
+      "leverage_max": "2",
+      "risk_limit": "1000000",
+      "deduction": "148645"
+    },
+    {
+      "maintenance_rate": "0.6",
+      "tier": 15,
+      "initial_rate": "0.666",
+      "leverage_max": "1.5",
+      "risk_limit": "1500000",
+      "deduction": "298645"
+    },
+    {
+      "maintenance_rate": "0.78",
+      "tier": 16,
+      "initial_rate": "0.83",
+      "leverage_max": "1.2",
+      "risk_limit": "2000000",
+      "deduction": "568645"
+    },
+    {
+      "maintenance_rate": "0.9",
+      "tier": 17,
+      "initial_rate": "0.95",
+      "leverage_max": "1.05",
+      "risk_limit": "2500000",
+      "deduction": "808645"
+    }
+  ]
+}

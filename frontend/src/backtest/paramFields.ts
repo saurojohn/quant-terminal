@@ -1,0 +1,52 @@
+import type { ParamFieldSchema } from "./types";
+
+export type ParamValues = Record<string, string | number | boolean>;
+
+export const WEIGHTING_LABELS: Record<string, string> = {
+  equal: "等权",
+  score_proportional: "打分比例",
+  inverse_vol: "逆波动率",
+  risk_parity: "风险平价",
+};
+
+/** 调仓周期格式:<数字><m/h/d>(如 4h、1d),或 "1w"。与后端
+ * `app/strategies/schedule.py` 的 `period_to_timedelta` 同一条正则,
+ * 客户端先挡一道明显错误的输入,减少一次无谓的 422 往返。 */
+const PERIOD_PATTERN = /^\d+[mhd]$/;
+
+export function isValidPeriod(value: string): boolean {
+  return value === "1w" || PERIOD_PATTERN.test(value);
+}
+
+/** 由某个策略的 `default` 值构造一份初始参数——切换策略时用它重置表单,
+ * 而不是把上一个策略残留的字段值原样带过去(字段集合可能完全不同)。 */
+export function defaultParamValues(schema: Record<string, ParamFieldSchema>): ParamValues {
+  const values: ParamValues = {};
+  for (const [name, field] of Object.entries(schema)) {
+    values[name] = field.default;
+  }
+  return values;
+}
+
+/** 每个字段是否通过了客户端校验;不通过的字段名 → 原因。 */
+export function validateParamValues(
+  schema: Record<string, ParamFieldSchema>,
+  values: ParamValues,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const [name, field] of Object.entries(schema)) {
+    const value = values[name];
+    if (field.type === "int") {
+      const n = Number(value);
+      if (!Number.isInteger(n) || n <= 0) errors[name] = "必须为正整数";
+    } else if (field.type === "decimal") {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) errors[name] = "必须为正数";
+    } else if (field.type === "period") {
+      if (typeof value !== "string" || !isValidPeriod(value)) {
+        errors[name] = "格式应为 <数字><m/h/d>,如 4h、1d,或 1w";
+      }
+    }
+  }
+  return errors;
+}

@@ -1,0 +1,142 @@
+.market-list {
+  width: 100%;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+}
+
+.market-list-status {
+  color: #888;
+  padding: 2rem;
+  text-align: center;
+}
+
+.market-list-status--error {
+  color: #f87171;
+}
+
+.market-list-toolbar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.market-list-search,
+.market-list-exchange-filter {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e6e6e6;
+  padding: 0.4rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.market-list-watchlist-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #bbb;
+  font-size: 0.9rem;
+}
+
+.market-list-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.market-list-table th,
+.market-list-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #262626;
+  white-space: nowrap;
+}
+
+.market-list-sort-button {
+  background: none;
+  border: none;
+  color: #999;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.market-list-sort-button:hover {
+  color: #e6e6e6;
+}
+
+.market-list-row--clickable {
+  cursor: pointer;
+}
+
+.market-list-row--clickable:hover {
+  background: #161616;
+}
+
+.market-list-row--selected {
+  background: rgba(192, 132, 252, 0.08);
+  box-shadow: inset 2px 0 0 #c084fc;
+}
+
+.market-list-star {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  color: #555;
+  padding: 0;
+}
+
+.market-list-star--active {
+  color: #facc15;
+}
+
+.market-list-price {
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s;
+}
+
+.market-list-price--up {
+  color: #4ade80;
+  animation: market-flash-up 0.6s ease-out;
+}
+
+.market-list-price--down {
+  color: #f87171;
+  animation: market-flash-down 0.6s ease-out;
+}
+
+@keyframes market-flash-up {
+  0% {
+    background-color: rgba(74, 222, 128, 0.25);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes market-flash-down {
+  0% {
+    background-color: rgba(248, 113, 113, 0.25);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.market-list-pct-up {
+  color: #4ade80;
+}
+
+.market-list-pct-down {
+  color: #f87171;
+}
+
+.market-list-empty {
+  text-align: center;
+  color: #888;
+  padding: 1.5rem;
+}

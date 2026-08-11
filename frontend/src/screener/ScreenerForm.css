@@ -1,0 +1,95 @@
+.screener-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  max-width: 640px;
+}
+
+.screener-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #999;
+}
+
+.screener-form select,
+.screener-form input[type="datetime-local"] {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e6e6e6;
+  padding: 0.4rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.screener-form-conditions {
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.screener-form-conditions-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #999;
+  font-size: 0.85rem;
+}
+
+.screener-form-logic {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.screener-form-sort {
+  display: flex;
+  gap: 1.2rem;
+  align-items: flex-end;
+}
+
+.screener-form-sort > label:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #999;
+}
+
+.screener-form-sort-direction {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #ccc;
+  font-size: 0.85rem;
+}
+
+.screener-form-error {
+  color: #f87171;
+  margin: 0;
+}
+
+.screener-form > button {
+  align-self: flex-start;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  border: none;
+  background: #3b82f6;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.screener-form > button:disabled {
+  background: #333;
+  color: #777;
+  cursor: not-allowed;
+}

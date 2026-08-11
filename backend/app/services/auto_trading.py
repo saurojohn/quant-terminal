@@ -1,0 +1,277 @@
+"""模拟盘实时自动调仓的核心 tick 逻辑(Phase D)。
+
+**这一层新增的自动化执行,是全项目里第一次由系统自己决定下单,不是用户
+手动点的**——即便只是模拟盘,风险性质也和其余部分不同,所以设计上比
+别处更保守(见下方每个安全阀的注释),也因此这里的每次 tick 都要留痕
+(`app.repositories.auto_trade.AutoTradeRepository.record_run`):策略以为
+调到了目标权重、实际没调成,或者这一轮压根没跑起来,不留痕这类偏差就
+完全不可见。
+
+**不复用 `app.strategies.rotation.RotationStrategy`**——那是回测专用的,
+`_weights_for` 依赖 `Context.history()`(历史 bar 面板 + T+1 语义),没有
+任何路径把它接到实时/当前数据上。这里直接写"打分排序 → top_n → 等权
+分配"这几行选股逻辑(复用 `app.strategies.weighting` 里纯函数
+`equal_weights`/`normalise`,那部分是内核、不挑历史/实时数据),不强行
+套一个不匹配的基类。`plan_rebalance`(`app.backtest.rebalancer`)同样是
+纯函数、不挑数据来源,原样复用。
+"""
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.backtest.rebalancer import RebalancePlan, plan_rebalance
+from app.engine.spec import InstrumentSpec
+from app.exchanges.retention import INTERVAL_SECONDS
+from app.factors.panel import build_panel
+from app.models.auto_trade import AutoTradeConfig
+from app.repositories.instrument import InstrumentRepository
+from app.repositories.market_data import MarketDataRepository
+from app.repositories.trading import TradingRepository
+from app.services.ml_registry import MLModelNotAvailableError, load_ml_factor
+from app.services.paper_engine import PaperTradingEngine, UnknownSymbolError
+from app.services.universe_resolution import resolve_universe_members
+from app.strategies.weighting import equal_weights, normalise
+
+
+class AutoTradingSkipped(Exception):
+    """这一轮 tick 是预期内的空转(标的池为空、模型不可用、打不出分、
+    排名结果为空)——调用方据此只记一条审计行,不触发熔断。
+    与真正未预期的异常(触发熔断的那种)是两个不同的处理分支。
+    """
+
+
+@dataclass(frozen=True)
+class AutoTradeConfigSnapshot:
+    """`AutoTradeConfig` 的只读快照——`app.worker._run_auto_trading` 一次
+    扫描要在同一个 `session` 上依次处理多个账户,某个账户的 tick 失败会
+    触发 `session.rollback()`;SQLAlchemy 的 rollback 会让**这个 session
+    里全部** ORM 对象过期,不只是失败的那一个——而它的 asyncio 扩展不支持
+    通过普通属性访问触发懒加载(需要显式 `await session.xxx()`),后面还
+    没处理到的账户如果继续读原始 ORM 对象的属性,会直接炸
+    `MissingGreenlet`(真实复现过,不是预防性设计)。在进入循环前把每个
+    配置整个拷贝成这个不可变快照,循环体从此只读普通 Python 值,不再
+    触碰任何可能过期的 ORM 属性。
+    """
+
+    account_id: int
+    model_id: int
+    universe_id: int
+    top_n: int
+    allow_short: bool
+    leverage_cap: Decimal
+    interval: str
+    min_rebalance_interval_minutes: int
+    margin_buffer: Decimal
+    min_weight_change: Decimal
+    last_run_at: datetime | None
+
+
+def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
+    return AutoTradeConfigSnapshot(
+        account_id=config.account_id,
+        model_id=config.model_id,
+        universe_id=config.universe_id,
+        top_n=config.top_n,
+        allow_short=config.allow_short,
+        leverage_cap=config.leverage_cap,
+        interval=config.interval,
+        min_rebalance_interval_minutes=config.min_rebalance_interval_minutes,
+        margin_buffer=config.margin_buffer,
+        min_weight_change=config.min_weight_change,
+        last_run_at=config.last_run_at,
+    )
+
+
+@dataclass(frozen=True)
+class AutoTradingTickResult:
+    target_weights: dict[str, Decimal]
+    achieved_weights: dict[str, Decimal]
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+    scaled_down: Decimal | None = None
+    order_count: int = 0
+
+
+def _rank_targets(
+    scores: dict[str, float], *, top_n: int, allow_short: bool
+) -> dict[str, Decimal]:
+    """打分 → 目标权重。与 `RotationStrategy._targets` 同一套算法(多空
+    两条腿各占一半总敞口),但直接写成一个独立的纯函数——原方法是实例
+    方法且依赖 `Context`,这里没有 `Context` 可用,复制这几行逻辑比硬凑
+    一个假 `Context` 更清楚也更安全。
+    """
+    ranked = sorted(scores, key=lambda s: (-scores[s], s))
+    longs = ranked[:top_n]
+    shorts = ranked[-top_n:] if allow_short else []
+    shorts = [s for s in shorts if s not in longs]
+
+    if not longs:
+        return {}
+
+    long_weights = equal_weights(longs)
+    if not shorts:
+        return normalise(long_weights, Decimal(1))
+
+    short_weights = equal_weights(shorts)
+    return {
+        **normalise(long_weights, Decimal("0.5")),
+        **{s: -w for s, w in normalise(short_weights, Decimal("0.5")).items()},
+    }
+
+
+def _skipped_to_json(plan: RebalancePlan) -> list[dict[str, Any]]:
+    return [
+        {
+            "symbol": s.symbol,
+            "reason": s.reason,
+            "target_weight": str(s.target_weight),
+            "achieved_weight": str(s.achieved_weight),
+        }
+        for s in plan.skipped
+    ]
+
+
+async def run_auto_trading_tick(
+    session: AsyncSession,
+    config: AutoTradeConfigSnapshot,
+    *,
+    account_id: int,
+    user_id: int,
+    ts: datetime,
+    redis: Any,
+) -> AutoTradingTickResult:
+    """跑一个账户的一次调仓 tick。
+
+    `AutoTradingSkipped` 表示"这一轮没什么可做的",调用方不应把它当
+    失败处理;任何其它异常都意味着真正未预期的情况,调用方
+    (`app.worker.run_auto_trading`)会据此置位熔断——这个函数本身不知道
+    熔断这件事,只管把一次 tick 的核心逻辑跑完或者抛出去。
+    """
+    try:
+        ml_factor = await load_ml_factor(session, user_id, config.model_id)
+    except MLModelNotAvailableError as exc:
+        raise AutoTradingSkipped(f"模型不可用:{exc}") from exc
+
+    universe = await resolve_universe_members(config.universe_id, None, ts, session, user_id)
+    if not universe:
+        raise AutoTradingSkipped("标的池为空")
+
+    interval_seconds = INTERVAL_SECONDS.get(config.interval)
+    if interval_seconds is None:
+        raise AutoTradingSkipped(f"不支持的周期:{config.interval!r}")
+
+    market_repo = MarketDataRepository(session)
+    lookback = ml_factor.lookback
+    klines_by_symbol = {}
+    funding_by_symbol = {}
+    oi_by_symbol = {}
+    for instrument_id, ref in universe.items():
+        klines = await market_repo.load_klines(instrument_id, config.interval, end=ts, limit=lookback + 1)
+        if not klines:
+            continue
+        klines_by_symbol[ref.symbol] = klines
+        funding_by_symbol[ref.symbol] = await market_repo.load_funding_rates(
+            instrument_id, end=ts, limit=lookback + 1
+        )
+        oi_by_symbol[ref.symbol] = await market_repo.load_open_interest(
+            instrument_id, end=ts, limit=lookback + 1
+        )
+
+    if not klines_by_symbol:
+        raise AutoTradingSkipped("没有足够的行情数据打分")
+
+    panel = build_panel(klines_by_symbol, funding_by_symbol, oi_by_symbol)
+    raw_scores = ml_factor.compute(panel)
+    scores = {str(s): float(v) for s, v in raw_scores.items() if not math.isnan(v)}
+    if not scores:
+        raise AutoTradingSkipped("模型对当前标的池全部打不出分")
+
+    targets = _rank_targets(scores, top_n=config.top_n, allow_short=config.allow_short)
+    if not targets:
+        raise AutoTradingSkipped("排名结果为空")
+
+    trading_repo = TradingRepository(session)
+    try:
+        engine = await PaperTradingEngine.create(
+            account_id, InstrumentRepository(session), trading_repo, redis=redis
+        )
+    except ValueError as exc:
+        # 账户在这一轮扫描期间被删了(`auto_trade_configs` 通过 `account_id`
+        # 外键级联删除,理论上不该再出现在 `list_enabled()` 的结果里,但
+        # 扫描到处理之间存在时间窗)——与 `_sweep_funding`/`_sweep_liquidations`
+        # 同一个理由,这是预期内会发生的竞态,不是需要熔断的 bug。
+        raise AutoTradingSkipped(f"账户不存在:{exc}") from exc
+
+    exchange_by_symbol = {ref.symbol: ref.exchange for ref in universe.values()}
+    held_symbols = {s for s, p in engine.account.positions.items() if not p.is_flat}
+    candidate_symbols = set(targets) | held_symbols
+
+    specs: dict[str, InstrumentSpec] = {}
+    marks: dict[str, Decimal] = {}
+    for symbol in candidate_symbols:
+        exchange = exchange_by_symbol.get(symbol)
+        if exchange is None:
+            instrument = engine.instrument_for(symbol)
+            exchange = instrument.exchange if instrument is not None else None
+        if exchange is None:
+            continue  # 既不在这次解析出的标的池里,也不是已知的持仓合约——跳过
+        try:
+            specs[symbol] = await engine.resolve_spec(exchange, symbol)
+        except UnknownSymbolError:
+            continue
+        mark = await engine.current_mark_price(symbol)
+        if mark is not None:
+            marks[symbol] = mark
+
+    plan = plan_rebalance(
+        targets,
+        engine.account,
+        specs,
+        marks,
+        leverage=config.leverage_cap,
+        min_weight_change=config.min_weight_change,
+        margin_buffer=config.margin_buffer,
+    )
+
+    order_count = 0
+    for order in plan.orders:
+        exchange = exchange_by_symbol.get(order.symbol)
+        if exchange is None:
+            instrument = engine.instrument_for(order.symbol)
+            exchange = instrument.exchange if instrument is not None else None
+        if exchange is None:
+            continue
+        result = await engine.place_order(
+            exchange=exchange,
+            symbol=order.symbol,
+            side=order.side,
+            order_type=order.order_type,
+            qty=order.qty,
+            ts=ts,
+        )
+        if result.accepted:
+            order_count += 1
+
+    return AutoTradingTickResult(
+        target_weights=plan.target_weights,
+        achieved_weights=plan.achieved_weights,
+        skipped=_skipped_to_json(plan),
+        scaled_down=plan.scaled_down,
+        order_count=order_count,
+    )
+
+
+def is_due(config: AutoTradeConfigSnapshot, ts: datetime) -> bool:
+    """还没到这个账户配置的最小调仓间隔——直接跳过,连审计行都不占
+    (这种"还没到点"的跳过极其频繁,cron 每几分钟跑一次、间隔通常是几十
+    分钟起,不值得为每一次都写一行审计流水)。真正值得记录的"跳过"是
+    标的池为空/模型不可用这类罕见、值得被看见的情况,由 `AutoTradingSkipped`
+    单独处理。
+    """
+    if config.last_run_at is None:
+        return True
+    return ts - config.last_run_at >= timedelta(minutes=config.min_rebalance_interval_minutes)

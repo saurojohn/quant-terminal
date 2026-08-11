@@ -1,0 +1,58 @@
+{
+  "BTCUSDT": {
+    "symbol": "BTCUSDT",
+    "adjustedFundingRateCap": "0.00300",
+    "adjustedFundingRateFloor": "-0.00300",
+    "fundingIntervalHours": 8,
+    "disclaimer": true,
+    "updateTime": null
+  },
+  "ETHUSDT": {
+    "symbol": "ETHUSDT",
+    "adjustedFundingRateCap": "0.00300",
+    "adjustedFundingRateFloor": "-0.00300",
+    "fundingIntervalHours": 8,
+    "disclaimer": true,
+    "updateTime": null
+  },
+  "COTIUSDT": {
+    "symbol": "COTIUSDT",
+    "adjustedFundingRateCap": "0.02000000",
+    "adjustedFundingRateFloor": "-0.02000000",
+    "fundingIntervalHours": 1,
+    "disclaimer": false,
+    "updateTime": 1785196860908
+  },
+  "DEXEUSDT": {
+    "symbol": "DEXEUSDT",
+    "adjustedFundingRateCap": "0.02000000",
+    "adjustedFundingRateFloor": "-0.02000000",
+    "fundingIntervalHours": 1,
+    "disclaimer": false,
+    "updateTime": 1784620860632
+  },
+  "XTZUSDT": {
+    "symbol": "XTZUSDT",
+    "adjustedFundingRateCap": "0.02000000",
+    "adjustedFundingRateFloor": "-0.02000000",
+    "fundingIntervalHours": 4,
+    "disclaimer": false,
+    "updateTime": 1760547341697
+  },
+  "ONTUSDT": {
+    "symbol": "ONTUSDT",
+    "adjustedFundingRateCap": "0.02000000",
+    "adjustedFundingRateFloor": "-0.02000000",
+    "fundingIntervalHours": 4,
+    "disclaimer": false,
+    "updateTime": 1776088860499
+  },
+  "GRVTUSDT": {
+    "symbol": "GRVTUSDT",
+    "adjustedFundingRateCap": "0.02000000",
+    "adjustedFundingRateFloor": "-0.02000000",
+    "fundingIntervalHours": 4,
+    "disclaimer": false,
+    "updateTime": 1785499087071
+  }
+}

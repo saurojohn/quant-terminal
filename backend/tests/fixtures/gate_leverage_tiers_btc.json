@@ -1,0 +1,325 @@
+[
+  {
+    "tier": 1,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 0,
+    "maxNotional": 500000.0,
+    "maintenanceMarginRate": 0.003,
+    "maxLeverage": 200.0,
+    "info": {
+      "maintenance_rate": "0.003",
+      "tier": 1,
+      "initial_rate": "0.005",
+      "leverage_max": "200",
+      "risk_limit": "500000",
+      "deduction": "0"
+    }
+  },
+  {
+    "tier": 2,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 500000.0,
+    "maxNotional": 1000000.0,
+    "maintenanceMarginRate": 0.0035,
+    "maxLeverage": 150.01,
+    "info": {
+      "maintenance_rate": "0.0035",
+      "tier": 2,
+      "initial_rate": "0.006666",
+      "leverage_max": "150.01",
+      "risk_limit": "1000000",
+      "deduction": "250"
+    }
+  },
+  {
+    "tier": 3,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 1000000.0,
+    "maxNotional": 1500000.0,
+    "maintenanceMarginRate": 0.004,
+    "maxLeverage": 125.0,
+    "info": {
+      "maintenance_rate": "0.004",
+      "tier": 3,
+      "initial_rate": "0.008",
+      "leverage_max": "125",
+      "risk_limit": "1500000",
+      "deduction": "750"
+    }
+  },
+  {
+    "tier": 4,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 1500000.0,
+    "maxNotional": 2000000.0,
+    "maintenanceMarginRate": 0.0045,
+    "maxLeverage": 110.01,
+    "info": {
+      "maintenance_rate": "0.0045",
+      "tier": 4,
+      "initial_rate": "0.00909",
+      "leverage_max": "110.01",
+      "risk_limit": "2000000",
+      "deduction": "1500"
+    }
+  },
+  {
+    "tier": 5,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 2000000.0,
+    "maxNotional": 3000000.0,
+    "maintenanceMarginRate": 0.005,
+    "maxLeverage": 100.0,
+    "info": {
+      "maintenance_rate": "0.005",
+      "tier": 5,
+      "initial_rate": "0.01",
+      "leverage_max": "100",
+      "risk_limit": "3000000",
+      "deduction": "2500"
+    }
+  },
+  {
+    "tier": 6,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 3000000.0,
+    "maxNotional": 5000000.0,
+    "maintenanceMarginRate": 0.007,
+    "maxLeverage": 80.0,
+    "info": {
+      "maintenance_rate": "0.007",
+      "tier": 6,
+      "initial_rate": "0.0125",
+      "leverage_max": "80",
+      "risk_limit": "5000000",
+      "deduction": "8500"
+    }
+  },
+  {
+    "tier": 7,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 5000000.0,
+    "maxNotional": 10000000.0,
+    "maintenanceMarginRate": 0.0085,
+    "maxLeverage": 60.0,
+    "info": {
+      "maintenance_rate": "0.0085",
+      "tier": 7,
+      "initial_rate": "0.016666",
+      "leverage_max": "60",
+      "risk_limit": "10000000",
+      "deduction": "16000"
+    }
+  },
+  {
+    "tier": 8,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 10000000.0,
+    "maxNotional": 15000000.0,
+    "maintenanceMarginRate": 0.01,
+    "maxLeverage": 50.0,
+    "info": {
+      "maintenance_rate": "0.01",
+      "tier": 8,
+      "initial_rate": "0.02",
+      "leverage_max": "50",
+      "risk_limit": "15000000",
+      "deduction": "31000"
+    }
+  },
+  {
+    "tier": 9,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 15000000.0,
+    "maxNotional": 20000000.0,
+    "maintenanceMarginRate": 0.012,
+    "maxLeverage": 40.0,
+    "info": {
+      "maintenance_rate": "0.012",
+      "tier": 9,
+      "initial_rate": "0.025",
+      "leverage_max": "40",
+      "risk_limit": "20000000",
+      "deduction": "61000"
+    }
+  },
+  {
+    "tier": 10,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 20000000.0,
+    "maxNotional": 30000000.0,
+    "maintenanceMarginRate": 0.016,
+    "maxLeverage": 30.0,
+    "info": {
+      "maintenance_rate": "0.016",
+      "tier": 10,
+      "initial_rate": "0.033333",
+      "leverage_max": "30",
+      "risk_limit": "30000000",
+      "deduction": "141000"
+    }
+  },
+  {
+    "tier": 11,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 30000000.0,
+    "maxNotional": 50000000.0,
+    "maintenanceMarginRate": 0.02,
+    "maxLeverage": 25.0,
+    "info": {
+      "maintenance_rate": "0.02",
+      "tier": 11,
+      "initial_rate": "0.04",
+      "leverage_max": "25",
+      "risk_limit": "50000000",
+      "deduction": "261000"
+    }
+  },
+  {
+    "tier": 12,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 50000000.0,
+    "maxNotional": 70000000.0,
+    "maintenanceMarginRate": 0.025,
+    "maxLeverage": 20.0,
+    "info": {
+      "maintenance_rate": "0.025",
+      "tier": 12,
+      "initial_rate": "0.05",
+      "leverage_max": "20",
+      "risk_limit": "70000000",
+      "deduction": "511000"
+    }
+  },
+  {
+    "tier": 13,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 70000000.0,
+    "maxNotional": 100000000.0,
+    "maintenanceMarginRate": 0.03,
+    "maxLeverage": 15.0,
+    "info": {
+      "maintenance_rate": "0.03",
+      "tier": 13,
+      "initial_rate": "0.066666",
+      "leverage_max": "15",
+      "risk_limit": "100000000",
+      "deduction": "861000"
+    }
+  },
+  {
+    "tier": 14,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 100000000.0,
+    "maxNotional": 200000000.0,
+    "maintenanceMarginRate": 0.05,
+    "maxLeverage": 10.0,
+    "info": {
+      "maintenance_rate": "0.05",
+      "tier": 14,
+      "initial_rate": "0.1",
+      "leverage_max": "10",
+      "risk_limit": "200000000",
+      "deduction": "2861000"
+    }
+  },
+  {
+    "tier": 15,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 200000000.0,
+    "maxNotional": 300000000.0,
+    "maintenanceMarginRate": 0.07,
+    "maxLeverage": 7.5,
+    "info": {
+      "maintenance_rate": "0.07",
+      "tier": 15,
+      "initial_rate": "0.133333",
+      "leverage_max": "7.5",
+      "risk_limit": "300000000",
+      "deduction": "6861000"
+    }
+  },
+  {
+    "tier": 16,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 300000000.0,
+    "maxNotional": 500000000.0,
+    "maintenanceMarginRate": 0.1,
+    "maxLeverage": 5.0,
+    "info": {
+      "maintenance_rate": "0.1",
+      "tier": 16,
+      "initial_rate": "0.2",
+      "leverage_max": "5",
+      "risk_limit": "500000000",
+      "deduction": "15861000"
+    }
+  },
+  {
+    "tier": 17,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 500000000.0,
+    "maxNotional": 700000000.0,
+    "maintenanceMarginRate": 0.12,
+    "maxLeverage": 4.0,
+    "info": {
+      "maintenance_rate": "0.12",
+      "tier": 17,
+      "initial_rate": "0.25",
+      "leverage_max": "4",
+      "risk_limit": "700000000",
+      "deduction": "25861000"
+    }
+  },
+  {
+    "tier": 18,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 700000000.0,
+    "maxNotional": 1000000000.0,
+    "maintenanceMarginRate": 0.25,
+    "maxLeverage": 2.0,
+    "info": {
+      "maintenance_rate": "0.25",
+      "tier": 18,
+      "initial_rate": "0.5",
+      "leverage_max": "2",
+      "risk_limit": "1000000000",
+      "deduction": "116861000"
+    }
+  },
+  {
+    "tier": 19,
+    "symbol": "BTC/USDT:USDT",
+    "currency": "BTC",
+    "minNotional": 1000000000.0,
+    "maxNotional": 1500000000.0,
+    "maintenanceMarginRate": 0.5,
+    "maxLeverage": 1.05,
+    "info": {
+      "maintenance_rate": "0.5",
+      "tier": 19,
+      "initial_rate": "0.95",
+      "leverage_max": "1.05",
+      "risk_limit": "1500000000",
+      "deduction": "366861000"
+    }
+  }
+]

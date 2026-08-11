@@ -1,0 +1,117 @@
+.paper-account-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  max-width: 360px;
+}
+
+.paper-account-picker h3 {
+  margin: 0;
+}
+
+.paper-account-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.paper-account-picker-list button {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #161616;
+  color: #e6e6e6;
+  cursor: pointer;
+}
+
+.paper-account-picker > button {
+  align-self: flex-start;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: transparent;
+  color: #4ade80;
+  cursor: pointer;
+}
+
+.paper-account-picker-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.7rem;
+}
+
+.paper-account-picker-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.paper-account-picker-row label {
+  color: #888;
+  font-size: 0.8rem;
+}
+
+.paper-account-picker-row input,
+.paper-account-picker-row select {
+  background: #0f0f0f;
+  color: #e6e6e6;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.4rem 0.5rem;
+  font-family: inherit;
+}
+
+.paper-account-picker-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.paper-account-picker-actions button[type="submit"] {
+  padding: 0.5rem 0.8rem;
+  border-radius: 6px;
+  border: none;
+  background: #3b82f6;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.paper-account-picker-actions button[type="submit"]:disabled {
+  background: #333;
+  color: #777;
+  cursor: not-allowed;
+}
+
+.paper-account-picker-actions button[type="button"] {
+  padding: 0.5rem 0.8rem;
+  border-radius: 6px;
+  border: 1px solid #333;
+  background: transparent;
+  color: #ccc;
+  cursor: pointer;
+}
+
+.paper-account-picker-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #888;
+}
+
+.paper-account-picker-status--error {
+  color: #f87171;
+}
+
+.paper-account-picker-error {
+  color: #f87171;
+  font-size: 0.78rem;
+}

@@ -1,0 +1,67 @@
+.paper-account-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+}
+
+.paper-account-overview-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.paper-account-overview-header h3 {
+  margin: 0;
+}
+
+.paper-account-overview-mode {
+  color: #888;
+  font-size: 0.8rem;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 0.1rem 0.4rem;
+}
+
+.paper-account-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.6rem;
+}
+
+.paper-account-overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #161616;
+}
+
+.paper-account-overview-card--danger {
+  border-color: #facc15;
+}
+
+.paper-account-overview-card--danger .paper-account-overview-card-value {
+  color: #facc15;
+}
+
+.paper-account-overview-card--critical {
+  border-color: #f87171;
+}
+
+.paper-account-overview-card--critical .paper-account-overview-card-value {
+  color: #f87171;
+}
+
+.paper-account-overview-card-label {
+  color: #888;
+  font-size: 0.78rem;
+}
+
+.paper-account-overview-card-value {
+  font-size: 1.1rem;
+  font-weight: 600;
+}

@@ -1,0 +1,54 @@
+.performance-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+}
+
+.performance-cards-warning {
+  color: #facc15;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.performance-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.6rem;
+}
+
+.performance-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #161616;
+}
+
+.performance-card--warn .performance-card-value {
+  color: #f87171;
+}
+
+.performance-card-label {
+  color: #888;
+  font-size: 0.78rem;
+}
+
+.performance-card-value {
+  font-size: 1.1rem;
+  color: #e6e6e6;
+}
+
+.performance-cards-degradations {
+  font-size: 0.85rem;
+  color: #bbb;
+}
+
+.performance-cards-degradations ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+  color: #888;
+}

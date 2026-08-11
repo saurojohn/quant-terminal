@@ -1,0 +1,33 @@
+.paper-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.paper-panel-header {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.paper-panel-switch {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: transparent;
+  color: #888;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.paper-panel-body {
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.paper-panel-status {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #888;
+}

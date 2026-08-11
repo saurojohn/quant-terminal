@@ -1,0 +1,70 @@
+.paper-pending-orders-table {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.paper-pending-orders-table h3 {
+  margin: 0;
+}
+
+.paper-pending-orders-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+}
+
+.paper-pending-orders-table th {
+  text-align: right;
+  color: #888;
+  font-weight: 400;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #333;
+}
+
+.paper-pending-orders-table th:first-child,
+.paper-pending-orders-table td:first-child {
+  text-align: left;
+}
+
+.paper-pending-orders-table td {
+  text-align: right;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.paper-pending-orders-table td button {
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid #333;
+  background: transparent;
+  color: #f87171;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+.paper-pending-orders-table td button:disabled {
+  color: #666;
+  cursor: not-allowed;
+}
+
+.paper-pending-orders-side--buy {
+  color: #4ade80;
+}
+
+.paper-pending-orders-side--sell {
+  color: #f87171;
+}
+
+.paper-pending-orders-status {
+  margin: 0;
+  color: #888;
+  font-size: 0.85rem;
+}
+
+.paper-pending-orders-status--error {
+  color: #f87171;
+}

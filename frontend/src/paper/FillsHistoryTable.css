@@ -1,0 +1,50 @@
+.paper-fills-table {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.paper-fills-table h3 {
+  margin: 0;
+}
+
+.paper-fills-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+}
+
+.paper-fills-table th {
+  text-align: right;
+  color: #888;
+  font-weight: 400;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #333;
+}
+
+.paper-fills-table th:first-child,
+.paper-fills-table td:first-child {
+  text-align: left;
+}
+
+.paper-fills-table td {
+  text-align: right;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.paper-fills-pnl--positive {
+  color: #4ade80;
+}
+
+.paper-fills-pnl--negative {
+  color: #f87171;
+}
+
+.paper-fills-status {
+  margin: 0;
+  color: #888;
+  font-size: 0.85rem;
+}

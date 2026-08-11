@@ -1,0 +1,42 @@
+.screener-panel {
+  display: flex;
+  gap: 2.5rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.screener-panel-results {
+  flex: 1;
+  min-width: 320px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.screener-panel-status,
+.screener-panel-summary {
+  color: #888;
+}
+
+.screener-panel-error {
+  color: #f87171;
+}
+
+.screener-panel-pagination {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+}
+
+.screener-panel-pagination button {
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: transparent;
+  color: #ccc;
+  cursor: pointer;
+  padding: 0.35rem 0.7rem;
+  font-family: inherit;
+}
+
+.screener-panel-pagination button:disabled {
+  color: #555;
+  cursor: not-allowed;
+}

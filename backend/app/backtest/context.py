@@ -1,0 +1,389 @@
+"""策略上下文:防未来函数的第二道防线(Task 17)。
+
+第一道防线是 AD-4 的 T+1 开盘成交(Task 16)——策略连"用当根收盘价成交"
+的选项都没有。这一道管的是**读**:策略能看到什么数据。
+
+**关于"结构上保证"这句话的确切含义。** 本模块提供的保证是:
+
+* `Context` 暴露的**每一个访问路径**都被游标(cursor)截断到 `ctx.now`,
+  不存在一个能返回未来数据的公开方法;
+* 返回的 numpy 数组是**只读视图**,策略既改不了面板、也没法通过写入
+  污染别的标的;
+* 越界的 `lookback` 得到的是**更短的数组**,而不是补上未来的值。
+
+它**不是**一个沙箱:策略作者若执意去读 `_panel` 私有属性、或自己从数据库
+再查一遍,谁也拦不住。这道防线拦的是**无意的**未来函数——而那才是实际
+发生的绝大多数情形(顺手多切了一格、忘了偏移一位)。把边界说清楚,
+好过声称一个做不到的"不可能"。
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+import numpy as np
+import numpy.typing as npt
+
+from app.domain.market_data import Kline
+from app.engine.account import (
+    Account,
+    available_margin,
+    equity,
+    margin_ratio,
+    position_maintenance_margin,
+    set_leverage,
+    total_maintenance_margin,
+    used_margin,
+)
+from app.engine.liquidation import account_liquidation_prices
+from app.engine.orders import Order
+from app.engine.position import Position, unrealized_pnl
+from app.engine.spec import InstrumentSpec
+
+if TYPE_CHECKING:
+    from app.backtest.rebalancer import RebalancePlan
+
+FIELDS = ("open", "high", "low", "close", "volume")
+Field = str
+
+
+class LookaheadError(LookupError):
+    """请求了 `ctx.now` 之后的数据。
+
+    正常路径下策略碰不到它——公开 API 都被游标截断。它存在是为了让
+    **内部**的越界(引擎自己把游标算错了)立刻炸掉,而不是悄悄返回未来数据。
+    """
+
+
+@dataclass(frozen=True)
+class SymbolPanel:
+    """单个标的的列式面板。全量常驻内存(AD-3:标的池仅 10–20 个)。
+
+    按字段存成独立的 numpy 数组而不是逐根 Kline 对象:`ctx.history` 每次
+    取的是"某个字段的最近 N 根",列式布局下就是一次连续切片,不需要
+    遍历对象再拆字段。
+    """
+
+    open_times: list[datetime]
+    columns: Mapping[str, npt.NDArray[np.float64]]
+
+    @classmethod
+    def from_klines(cls, bars: Sequence[Kline]) -> "SymbolPanel":
+        ordered = sorted(bars, key=lambda b: b.open_time)
+        columns: dict[str, npt.NDArray[np.float64]] = {}
+        for field in FIELDS:
+            values = [getattr(bar, field) for bar in ordered]
+            columns[field] = np.array(
+                [float(v) if v is not None else np.nan for v in values], dtype=np.float64
+            )
+        return cls(open_times=[b.open_time for b in ordered], columns=columns)
+
+    def __len__(self) -> int:
+        return len(self.open_times)
+
+
+class HistoryView:
+    """按游标截断的历史数据视图。**这是防未来函数的核心。**
+
+    游标 `_cursor[symbol]` 是"该标的到 `ctx.now` 为止**可见的 bar 根数**"。
+    唯一的取数方法 `__call__` 恒以 `[:cursor]` 为上界——没有第二条路径,
+    也没有"绕过截断"的参数。引擎每根 bar 推进一次游标。
+    """
+
+    def __init__(
+        self,
+        panels: Mapping[str, SymbolPanel],
+        cursors: Mapping[str, int],
+        now: datetime,
+    ) -> None:
+        self._panels = panels
+        self._cursors = cursors
+        self._now = now
+
+    def __call__(
+        self, symbol: str, field: Field = "close", lookback: int = 1
+    ) -> npt.NDArray[np.float64]:
+        """返回该标的某字段的最近 `lookback` 个值,**按时间升序,末位是最新**。
+
+        `lookback` 超出可用历史时**返回更短的数组**,而不是补 NaN、也不是
+        向未来借数据。调用方必须自己检查 `len()`——回测早期的"预热不足"是
+        每个策略都要面对的真实问题,把它藏起来反而会让信号在开头几十根悄悄
+        变形。数组是**只读**的,避免策略无意间改写共享面板。
+        """
+        if field not in FIELDS:
+            raise KeyError(f"未知字段 {field!r},可用:{FIELDS}")
+        if lookback <= 0:
+            raise ValueError(f"lookback 必须为正,收到 {lookback}")
+
+        panel = self._panels.get(symbol)
+        if panel is None:
+            return _readonly(np.empty(0, dtype=np.float64))
+
+        cursor = self._cursors.get(symbol, 0)
+        if cursor > len(panel):
+            raise LookaheadError(
+                f"{symbol} 的游标 {cursor} 超出面板长度 {len(panel)} —— 引擎内部错误"
+            )
+
+        start = max(0, cursor - lookback)
+        return _readonly(panel.columns[field][start:cursor])
+
+    def available(self, symbol: str) -> int:
+        """该标的到当前时刻为止可见的 bar 根数。策略据此判断预热是否够。"""
+        return self._cursors.get(symbol, 0)
+
+    @property
+    def now(self) -> datetime:
+        return self._now
+
+
+def _readonly(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    view = array.view()
+    view.flags.writeable = False
+    return view
+
+
+class BarView:
+    """当前这一根 bar。缺数据的标的取到 None,而不是被悄悄跳过。"""
+
+    def __init__(self, bars: Mapping[str, Kline | None]) -> None:
+        self._bars = bars
+
+    def __getitem__(self, symbol: str) -> Kline | None:
+        return self._bars.get(symbol)
+
+    def __contains__(self, symbol: str) -> bool:
+        return symbol in self._bars
+
+    def __iter__(self):  # type: ignore[no-untyped-def]
+        return iter(self._bars)
+
+    def close(self, symbol: str) -> Decimal | None:
+        bar = self._bars.get(symbol)
+        return bar.close if bar is not None else None
+
+
+class PortfolioView:
+    """账户与持仓的只读视图。
+
+    每个数字都现算而不是缓存:全仓下权益/可用保证金随**任一**标的的价格
+    变动(Task 13 实测),缓存住就会在同一根 bar 内读到互相矛盾的数字。
+    """
+
+    def __init__(
+        self,
+        account: Account,
+        specs: Mapping[str, InstrumentSpec],
+        marks: Mapping[str, Decimal],
+    ) -> None:
+        self._account = account
+        self._specs = dict(specs)
+        self._marks = dict(marks)
+
+    @property
+    def wallet_balance(self) -> Decimal:
+        return self._account.wallet_balance
+
+    @property
+    def equity(self) -> Decimal:
+        return equity(self._account, self._specs, self._marks)
+
+    @property
+    def used_margin(self) -> Decimal:
+        return used_margin(self._account, self._specs, self._marks)
+
+    @property
+    def available_margin(self) -> Decimal:
+        return available_margin(self._account, self._specs, self._marks)
+
+    @property
+    def maintenance_margin(self) -> Decimal:
+        return total_maintenance_margin(self._account, self._specs, self._marks)
+
+    @property
+    def margin_ratio(self) -> Decimal | None:
+        """维持保证金 / 权益。无持仓或权益非正时为 None(此时比率无意义)。"""
+        return margin_ratio(self._account, self._specs, self._marks)
+
+    @property
+    def positions(self) -> Mapping[str, Position]:
+        return self._account.positions
+
+    def position(self, symbol: str) -> Position | None:
+        return self._account.position(symbol)
+
+    def qty(self, symbol: str) -> Decimal:
+        """带符号持仓量。无持仓返回 0,省得每个策略都写一遍 None 判断。"""
+        position = self._account.position(symbol)
+        return position.qty if position is not None else Decimal(0)
+
+    def leverage(self, symbol: str) -> int | None:
+        """该仓位**当前**的杠杆(AD-5:杠杆可变,不是开仓时的常量)。"""
+        position = self._account.position(symbol)
+        return position.leverage if position is not None else None
+
+    def unrealized_pnl(self, symbol: str) -> Decimal:
+        position = self._account.position(symbol)
+        mark = self._marks.get(symbol)
+        if position is None or mark is None:
+            return Decimal(0)
+        return unrealized_pnl(position, mark)
+
+    def maintenance_margin_of(self, symbol: str) -> Decimal:
+        position = self._account.position(symbol)
+        spec, mark = self._specs.get(symbol), self._marks.get(symbol)
+        if position is None or spec is None or mark is None:
+            return Decimal(0)
+        return position_maintenance_margin(position, spec, mark)
+
+    def liquidation_prices(self) -> dict[str, Decimal | None]:
+        """各仓位的强平价。**每次现算**——全仓下它随其他标的价格移动
+        (Task 13 实测:ETH +30% 能把 BTC 的强平价从 45785 推到 26443)。"""
+        return account_liquidation_prices(self._account, self._specs, self._marks)
+
+
+@dataclass
+class LeverageAttempt:
+    """一次杠杆调整的结果。失败**不抛异常**——交易所也是返回失败而不是断连。"""
+
+    symbol: str
+    requested: int
+    accepted: bool
+    reason: str | None = None
+
+
+class Context:
+    """策略在每根 bar 拿到的全部东西。
+
+    **策略不直接持有 `Account`**,只通过 `portfolio` 看到只读视图;下单也只能
+    经 `order()` 进队列,拿不到撮合入口。这样"策略能做什么"的边界由这个类
+    的公开方法定义,而不是散落在策略作者的自觉里。
+    """
+
+    def __init__(
+        self,
+        now: datetime,
+        universe: Sequence[str],
+        tradable: frozenset[str],
+        bars: BarView,
+        history: HistoryView,
+        portfolio: PortfolioView,
+        account: Account,
+        specs: Mapping[str, InstrumentSpec],
+        marks: Mapping[str, Decimal],
+    ) -> None:
+        self.now = now
+        self.universe = list(universe)
+        """`now` 时刻的 point-in-time 标的池(AD-8)。上市前/下架后的标的
+        **不在这里面**,而不是在里面但标记为不可用。"""
+
+        self.tradable = tradable
+        """本根实际可下单的标的:在标的池内**且**有数据。"""
+
+        self.bars = bars
+        self.history = history
+        self.portfolio = portfolio
+
+        self._account = account
+        self._specs = dict(specs)
+        self._marks = dict(marks)
+        self._orders: list[Order] = []
+        self._leverage_attempts: list[LeverageAttempt] = []
+
+    # ------------------------------------------------------------------
+    # 下单 —— 全部在 T+1 开盘成交(AD-4)
+    # ------------------------------------------------------------------
+
+    def order(self, symbol: str, qty: Decimal) -> Order | None:
+        """按**带符号数量**下单(正=买入,负=卖出)。
+
+        返回构造出的订单以便策略记录,但**它不会在本根成交**——订单进入
+        待成交队列,在下一个开盘事件按开盘价成交。策略没有任何办法让它
+        在当根成交,这正是 AD-4 的意义。
+
+        数量为 0 时返回 None 而不是构造一张空单。
+        """
+        from app.backtest.engine import market_order
+
+        if qty == 0:
+            return None
+        built = market_order(symbol, qty)
+        self._orders.append(built)
+        return built
+
+    def set_target_weights(
+        self, weights: Mapping[str, Decimal], *, leverage: Decimal = Decimal(1)
+    ) -> "RebalancePlan":
+        """按目标权重调仓(DESIGN.md §5.2)。订单同样进待成交队列,T+1 成交。
+
+        **这个方法存在的意义是让策略不必碰账户内部。** 调仓需要账户、合约
+        规格、标记价三样东西,若让策略自己去取,它就得伸手进 `Context` 的
+        私有属性——而"策略能做什么由公开方法界定"正是 `Context` 的设计前提
+        (见模块文档)。轮动策略基类最初就是那样写的,越权得很明显,所以
+        把能力收进这里。
+
+        返回完整的 `RebalancePlan`:哪些目标没达成、被缩减了多少,都在里面。
+        调用方**应当把它留档**——执行约束扭曲了组合而不自知,是回测结论
+        失真的常见来源。
+        """
+        from app.backtest.rebalancer import plan_rebalance
+
+        plan = plan_rebalance(
+            weights, self._account, self._specs, self._marks, leverage=leverage
+        )
+        for order in plan.orders:
+            self._orders.append(order)
+        return plan
+
+    def close_position(self, symbol: str) -> Order | None:
+        """平掉某个标的的全部持仓。无持仓时返回 None。"""
+        position = self._account.position(symbol)
+        if position is None or position.is_flat:
+            return None
+        return self.order(symbol, -position.qty)
+
+    # ------------------------------------------------------------------
+    # 杠杆(AD-5)
+    # ------------------------------------------------------------------
+
+    def set_leverage(self, symbol: str, leverage: int) -> bool:
+        """调整某个仓位的杠杆。**失败返回 False,不抛异常。**
+
+        调杠杆失败(保证金不够、会立刻触发强平)是**正常的业务结果**,
+        交易所也是这么表现的。抛异常会中断整个回测,让一次可预期的拒绝
+        变成一场事故。原因记在 `leverage_attempts` 里供报告使用。
+        """
+        spec = self._specs.get(symbol)
+        if spec is None:
+            self._leverage_attempts.append(
+                LeverageAttempt(symbol, leverage, False, f"{symbol} 缺少合约规格")
+            )
+            return False
+
+        result = set_leverage(
+            self._account, spec, symbol, leverage, self._specs, self._marks
+        )
+        self._leverage_attempts.append(
+            LeverageAttempt(symbol, leverage, result.accepted, result.rejection)
+        )
+        if result.accepted:
+            self._account = result.account
+        return result.accepted
+
+    # ------------------------------------------------------------------
+
+    def drain_orders(self) -> list[Order]:
+        """引擎在 `on_bar` 返回后取走本根产生的订单。策略不该调用它。"""
+        orders, self._orders = self._orders, []
+        return orders
+
+    @property
+    def leverage_attempts(self) -> list[LeverageAttempt]:
+        return self._leverage_attempts
+
+    @property
+    def account(self) -> Account:
+        """引擎用来取回可能被 `set_leverage` 改过的账户。策略请用 `portfolio`。"""
+        return self._account

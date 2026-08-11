@@ -1,0 +1,40 @@
+.fills-table {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  font-size: 0.85rem;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.fills-table-status {
+  color: #888;
+  padding: 1rem;
+}
+
+.fills-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.fills-table th,
+.fills-table td {
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid #262626;
+  white-space: nowrap;
+}
+
+.fills-table th {
+  position: sticky;
+  top: 0;
+  background: #0a0a0a;
+  color: #888;
+}
+
+.fills-table-buy {
+  color: #4ade80;
+}
+
+.fills-table-sell {
+  color: #f87171;
+}

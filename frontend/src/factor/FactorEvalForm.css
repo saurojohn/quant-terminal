@@ -1,0 +1,61 @@
+.factor-eval-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  max-width: 480px;
+}
+
+.factor-eval-form > label,
+.factor-eval-form-row > label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #999;
+}
+
+.factor-eval-form select,
+.factor-eval-form input {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e6e6e6;
+  padding: 0.4rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.factor-eval-form-row {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.factor-eval-form-row > label {
+  flex: 1;
+  min-width: 0;
+}
+
+.factor-eval-form-error {
+  color: #f87171;
+  margin: 0;
+}
+
+.factor-eval-form > button {
+  align-self: flex-start;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  border: none;
+  background: #3b82f6;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.factor-eval-form > button:disabled {
+  background: #333;
+  color: #777;
+  cursor: not-allowed;
+}

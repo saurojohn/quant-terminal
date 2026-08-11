@@ -1,0 +1,2266 @@
+# Task List: 加密货币期货量化终端
+
+> 设计依据 [docs/DESIGN.md](../docs/DESIGN.md),阶段划分见 [tasks/plan.md](plan.md)。
+> 按顺序执行。★ 标记的是全项目正确性关键任务,测试要求最高。
+
+**已确定的范围参数**(贯穿全部任务):
+Gate.io 为主 / Binance 次 · 标的池 10-20 个 · 杠杆可随时调 · **回测按 T+1 开盘价成交**
+**数据窗口由交易所保留期决定**(Task 6 实测推翻了原定的 2024-01-01):完整回测近 180 天、1h 价格近 416 天、**1d 可回到合约上市日(BTC/ETH 约 2,450 根,2019-11 至今)** —— 详见 DESIGN.md §1
+
+---
+
+## Phase 0 — 脚手架与数据模型
+
+### Task 1: 项目脚手架
+
+**Description:** monorepo 结构、FastAPI 后端骨架、React+TS 前端骨架、docker-compose(postgres+timescaledb / redis)、lint 与测试基础配置。无业务逻辑。
+
+**Acceptance criteria:**
+- [x] `docker compose up` 拉起 postgres(含 TimescaleDB 扩展)+ redis,后端连通两者
+- [x] 后端 `/health` 返回 200 并含数据库/Redis 连通状态
+- [x] 前端可访问并成功调用 `/health`
+
+**Verification:**
+- [x] `docker compose up -d && curl localhost:8000/health` 返回 `{"status":"ok","db":true,"redis":true}`
+- [x] `cd backend && pytest` 通过;`cd frontend && npm run build` 成功
+
+**Dependencies:** None · **Scope:** M
+
+---
+
+### Task 2: 核心枚举与值对象
+
+**Description:** 定义 `DESIGN.md §4` 中的全部枚举与不可变值对象(`ContractType`/`OrderType`/`OrderStatus`/`MarginMode`/`PositionMode`/`Instrument`/`MarginTier` 等),并建立 Decimal 使用规约(资金相关字段禁用 float,由类型检查保证)。
+
+**Acceptance criteria:**
+- [x] 枚举与 dataclass 与设计文档一致,全部类型标注完整
+- [x] Decimal 工具函数完成:按 `tick_size`/`qty_step` 取整(向下取整,不能超出交易所精度)
+- [x] mypy strict 模式无错误
+
+**Verification:**
+- [x] `pytest backend/tests/test_value_objects.py` 通过,含取整边界用例(如 qty_step=0.001 时 0.0015 → 0.001)
+- [x] `mypy backend/app --strict` 无错误
+
+**Dependencies:** Task 1 · **Scope:** S-M
+
+---
+
+### Task 3: 数据库 schema 与迁移(多用户就绪)
+
+**Description:** 用 Alembic 实现 `DESIGN.md §6` 全部表。时序表建为 TimescaleDB hypertable。**所有业务表带 `user_id` 外键**,并实现强制作用域过滤的基类 Repository。seed 一个默认用户。
+
+**Acceptance criteria:**
+- [x] 全部表建成,时序表为 hypertable 且配置了压缩策略
+- [x] `alembic upgrade head` / `downgrade base` 均可执行
+- [x] 基类 Repository 强制 `user_id` 作用域,**绕过作用域的查询在测试中被检测到并失败**
+- [x] 默认用户 seed 脚本可执行且幂等
+
+**Verification:**
+- [x] `pytest backend/tests/test_repository_scoping.py` 通过 — 含"用户A无法读取用户B数据"的测试
+- [x] `alembic upgrade head` 后 `\dt` 与 `SELECT * FROM timescaledb_information.hypertables` 符合预期
+
+**Dependencies:** Task 2 · **Scope:** M
+
+---
+
+## ✅ Checkpoint 0 — 地基
+- [x] `docker compose up` 一条命令起全栈
+- [x] 迁移可正反向执行,无残留
+- [x] 多用户隔离测试通过
+
+---
+
+## Phase 1 — 交易所抽象层与数据采集
+
+### Task 4: ExchangeAdapter 协议 + CCXT 通用实现
+
+**Description:** 定义 `DESIGN.md §5.1` 的 `ExchangeAdapter` 协议,实现 `CcxtAdapter` 作为通用后端。含符号规范化(交易所原始符号 ↔ `BTC/USDT:USDT`)、限频器、退避重试。
+
+**Acceptance criteria:**
+- [x] 协议定义完整,`CcxtAdapter` 实现全部只读方法(一致性由 mypy 静态断言守护,非仅 `runtime_checkable`)
+- [x] 符号规范化双向可逆,覆盖两家交易所的命名差异
+- [x] 限频器在触发 429 时按 `Retry-After` 退避,不崩溃、不丢请求
+
+**Verification:**
+- [x] `pytest backend/tests/test_ccxt_adapter.py` 通过(用录制的 fixture,不打真实网络)
+- [x] 符号规范化的 property test:任意合约 `denorm(norm(s)) == s`
+
+**后续加固(代码审查发现,2026-08-11):**
+
+1. **`fetch_instruments()` 对 `load_markets()` 返回的每个市场做同步转换(`_market_to_instrument`),原来没有 try/except——单个市场字段格式异常(下架过渡期、新上线还没补全字段等)会让整个方法直接抛异常,`backfill.py` 一次性拉全部合约(Gate.io 实测 889 个线性永续)因此全军覆没,不是只丢一个合约。** 用真实验证确认了这不是纸上谈兵:构造一个 `precision.price` 为非法字符串的市场,不加保护时 `Decimal(str(value))` 抛 `decimal.InvalidOperation`,`fetch_instruments()` 整个失败。修复:单个市场解析失败只记 `logger.exception` 并跳过,不影响其余市场。**但只吞"这个市场数值/字段格式有问题"这一类错误,不吞 `KeyError`**——`BinanceAdapter._market_to_instrument` 故意对缺失的 `PRICE_FILTER` 之类抛 `KeyError`(既有测试 `test_missing_filter_raises_rather_than_silently_defaulting` 明确要求整批硬失败),那不是"这一个市场碰巧数据格式怪",是"我们对交易所 schema 的假设整体不成立",继续跑只会让精度校验静默失效,该场景刻意保留硬失败。第一版实现用了裸 `except Exception`,把这条既有测试跑挂了才发现这个区分是必要的,收窄成 `(ValueError, TypeError, ArithmeticError, OverflowError, OSError)` 后两种场景各自的行为都对了。真实验证:新增 `test_one_malformed_market_does_not_take_down_the_whole_batch`,并手动临时去掉 try/except 确认旧代码确实会在这个场景下抛出 `InvalidOperation` 崩掉整批,不是臆测的失败模式。
+2. 后端全量验证:`uv run pytest`(1129 个用例,新增 1 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 2 · **Scope:** M
+
+**实测发现(已回写 DESIGN.md AD-2):**
+- 38% 的 Gate.io 线性永续**不是 8 小时**资金费周期 — 硬编码 8 会错四成合约
+- Gate.io 与 Binance 的维持保证金**是同一个速算额公式**;速算额可由档位连续性推导,无需交易所特供字段(19 档真实数据逐档验证)
+- 张/币换算不止影响下单数量 — **K线 volume 与 openInterestAmount 同样以张计**
+
+---
+
+### Task 5: Gate.io 原生适配器 ★★(主交易所)
+
+**Description:** Gate.io 是本项目的主交易所。实现原生适配器,覆盖 CCXT 归一化不可靠的精度敏感部分。**最高优先级的两项是合约乘数换算与保证金模型** —— 见 `DESIGN.md AD-2`。
+
+**Acceptance criteria:**
+- [x] **合约乘数(`quanto_multiplier`)正确解析**;`to_contracts()` / `from_contracts()` 实现完成 — Gate.io 数量以「张」计,策略层以「标的数量」思考,换算完全由 adapter 承担
+- [x] 合约规格(tick_size / qty_step / min_qty / min_notional / contract_size / max_leverage)**逐项对照 Gate.io 官方 API 验证**,全部从原始 payload 解析,不依赖 CCXT 的二手归一化
+- [x] 风险限额体系正确映射到 `MarginTier`(走官方 `risk_limit_tiers` 端点直读 `deduction`)
+- [x] `funding_interval_hours` 按合约读取,**不硬编码为 8**
+- [x] `margin_model` 标记为 `RISK_LIMIT`
+
+**Verification:**
+- [x] `pytest backend/tests/test_gateio_adapter.py` 通过(48 个用例)
+- [x] **换算 property test**:8 个合约 × 5 种数量,`from_contracts(to_contracts(q)) == q` 全部无损
+- [x] 抽取 3 个合约(BTC/ETH/2Z),保证金档位与官方端点逐档比对一致
+- [x] 断言 1h / 4h / 8h 三种资金费周期各有合约被正确解析
+- [x] **交叉验证**:官方直读的 `deduction` 与「连续性推导」结果逐档一致
+
+**Dependencies:** Task 4 · **Scope:** M · ★★ 精度关键 — 合约乘数错误会导致全部仓位数量级出错
+
+**实测发现(已回写 DESIGN.md AD-2):**
+- **必须发 `X-Gate-Size-Decimal: 1` 请求头** — 否则 15 个小数张合约(含 **ETH/SOL/XRP/TRX/PEPE**)的 `order_size_min` 被**静默截断成 0**。CCXT 不发此头且完全不解析 `enable_decimal`
+- 实盘对比:原生 vs 通用适配器在 ETH/SOL/XRP 上 `qty_step`/`min_qty` **6 处不一致,恰好都差 10 倍**
+- 费率应取合约自身的 `maker_fee_rate`/`taker_fee_rate`,与 CCXT 统一层不同(BTC maker: **−0.0001 vs 0.0002**,符号相反)
+
+---
+
+### Task 5b: Binance 原生适配器 ★(次交易所 + 交叉验证基准)
+
+**Description:** Binance 适配器,一半价值在扩展覆盖,另一半在**作为 Gate.io 数据的交叉验证基准**(Task 7 使用)。注意其保证金模型为分档速算额(`TIERED_DEDUCTION`),与 Gate.io 不同。
+
+**Acceptance criteria:**
+- [x] 合约规格与官方 `exchangeInfo` 一致;`contract_size` 恒为 1(无张这一层),但仍走同一换算接口
+- [x] 分档维持保证金(含 `cum` 速算额)正确解析,字段映射对照官方文档核实
+- [x] `margin_model` 标记为 `TIERED_DEDUCTION`
+- [x] **两种保证金模型在内核看来行为一致** — 同一个 `maintenance_margin()` 同时吃两家档位表,内核无分支
+
+**Verification:**
+- [x] `pytest backend/tests/test_binance_adapter.py` 通过(34 个用例)
+- [x] **内核无硬编码检查**:AST 静态扫描(交易所名 / import / 魔数三类),含 9 个自检证明扫描器真能抓到违规
+- [x] 抽取 3 个合约(BTC/ETH/XTZ),`cum` 与连续性推导逐档一致 —— **跨交易所验证同一保证金模型**
+
+**Dependencies:** Task 5 · **Scope:** M · ★ 精度关键
+
+**实测发现:**
+- **Binance 同样不能假设 8 小时**:416 个 4h、111 个 8h、3 个 1h(比 Gate.io 更极端)
+- **保证金档位需签名鉴权**(`/fapi/v1/leverageBracket`)。项目未配置 Binance 凭据 → 无凭据时抛可操作错误而非返回空档位。**不阻塞**:Binance 的职责是价格交叉验证(公开数据)
+- **CCXT 对 Binance 的归一化是准确的** —— Task 5 的失真是 Gate.io 小数张迁移的特例,非普遍问题
+- 修正缺陷:`PENDING_TRADING` 曾被误映射为 `DELISTED`,会让新上市合约被永久排除出标的池
+- ⚠️ **合约集合混有 153 个 `TRADIFI_PERPETUAL`(股票/指数永续)**,Gate.io 亦有。未做静默过滤(标的池是用户白名单),但混入因子横截面会污染结论 — **待确认是否需要过滤**
+
+---
+
+### Task 6: 历史数据回填服务
+
+**Description:** 批量回填 K线、**资金费率历史、标记价K线、持仓量历史**。支持按交易所+合约+时间范围,分页拉取,幂等重入。提供 CLI。
+
+**Acceptance criteria:**
+- [x] `python -m app.cli backfill --exchange gateio --symbol BTC/USDT:USDT --since 2024-01-01` 回填四类数据
+- [x] 重复运行幂等,不产生重复行(实测:拉取 10,000 / 新增 0)
+- [x] 支持批量回填标的池,失败的合约不阻塞其他合约,输出汇总报告
+- [x] 优先回填 1h + 1d 周期;1m 需显式指定
+
+**Verification:**
+- [x] `pytest backend/tests/test_backfill.py` 通过(24 个用例,含重入幂等)
+- [x] 实际回填 3 个合约,行数精确吻合:BTC/ETH 各 10,000 根 K 线(=10000 点上限)、540 条资金费(180天÷8h)、4,320 条持仓量(180天×24)
+- [x] 耗时基准:3 合约 × 4 类数据 ≈ 83 秒(约 25 页/合约/类)
+
+**后续加固(代码审查发现,2026-08-11):**
+
+1. **`run()` 对多个合约完全顺序执行(`for symbol in symbols: await self._backfill_symbol(...)`),标的池越大耗时越是线性叠加。** 想直接加并发,但 `AsyncSession` 不是并发安全的——多个协程共享同一个 session 并发跑会破坏它的内部状态,这不是"测试没覆盖到"的边缘情况,是 SQLAlchemy 文档明确写明的用法禁忌。修复:`run()` 新增可选的 `sessionmaker`/`concurrency` 参数,提供 `sessionmaker` 时用 `asyncio.Semaphore` 限定并发数,每个并发任务开一个全新的 `BackfillService`(复用同一个 `adapter` 实例——CCXT 的 `enableRateLimit` 本来就是为并发调用设计的),各自持有独立 session;不提供 `sessionmaker` 时(默认,全部既有测试走这条路径)行为与之前完全一致。CLI 接入,新增 `--concurrency`(默认 5)。
+2. **第一版测试直接把并发 session 和测试用的 `db_session` fixture 混用,结果整个测试卡死(120s 超时),真实复现了一次死锁。** 根因:`db_session` 靠 `join_transaction_mode="create_savepoint"` 实现"测试结束自动回滚",主 session 插入合约行的 `commit()` 因此只落到 SAVEPOINT,从未真正对其他连接可见;并发 worker 各自开的独立连接尝试写外键指向这个"合约"的 K 线行时,Postgres 阻塞等待那笔看不见的插入结束,而 `db_session` 又要等并发 worker 跑完才能继续——真实死锁,不是测试写错断言那种"跑得慢"。生产环境不会有这个问题(`get_sessionmaker()` 产出的 session 每次 `commit()` 都是真提交),纯粹是测试夹具的产物。修复:并发相关的测试改用同一个真实、独立提交的 `sessionmaker` 做主 session,不借用 `db_session`。真实验证:`TestConcurrentBackfill` 两个用例——一个用会睡眠+计数在飞请求数的替身适配器证明"真的重叠执行"且"没超过并发上限",另一个证明并发路径下失败合约隔离、K 线正确写入,结果与顺序路径完全一致。又用 `uv run python -m app.cli backfill --exchange gateio -s BTC/USDT:USDT -s ETH/USDT:USDT -s SOL/USDT:USDT --since 2026-07-01 --interval 1h --skip-open-interest --concurrency 3` 对真实 Gate.io + 真实开发环境 Postgres 跑了一遍:18.5 秒回填 3 个合约共 2,567 行,3 个合约全部成功,报告输出格式与顺序路径一致。
+3. 后端全量验证:`uv run pytest`(1132 个用例,新增 2 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 5 · **Scope:** M
+
+**⚠️ 重大发现 — 推翻了"数据自 2024-01-01"的范围假设(已回写 DESIGN.md §1):**
+- Gate.io 硬性保留期:**1h K线 ~416 天、资金费率与持仓量仅 180 天**(Binance 对照:K线/资金费可回 2019 年,但持仓量只有 30 天)
+- **决定:守住 Gate.io、缩短窗口** —— 资金费率是交易所特有的经济量,跨所借用会在最关键的盈亏分项上引入系统性偏差
+- 新增 `ExchangeAdapter.retention()`:回填**钳制并如实报告**,而非撞 API 报错或静默截断
+
+**修复的两个 bug:**
+- **第三处 CCXT 缺陷**:`ccxt/gate.py` 把毫秒当秒传给 `from`,持仓量**静默返回空列表**(不报错)。三处里最隐蔽 —— 前两处让数值错,这处让数据消失
+- **新上市合约静默回填 0 行**:钳制只考虑保留期、未考虑上市时间,请求起点早于上市时 Gate.io 返回空页,分页循环见空即退。实测 CXMT(上市 21 天)修复后从 0 行 → 1,684 行
+
+**第四处、事后补记的 bug(Task 10 浏览器验证时发现,不是本 Task 完成时测出的):**
+- **`quote_volume`(成交额)在数据库里恒为 0 —— 不分交易所、不分周期,100% 命中。**
+  根因在通用适配器 `app/exchanges/ccxt_adapter.py` 的 `_row_to_kline`:**CCXT 的统一
+  OHLCV 数组只有 6 个字段**(t/o/h/l/c/v),压根不含成交额——Gate.io futures 原始
+  K 线响应本身就没有这个字段,Binance 的原始响应虽然有,但 CCXT 统一层照样把它
+  丢在外面不透传。当初写 `_row_to_kline` 时只映射了这 6 个字段,`quote_volume`
+  从未被赋值,落库时默认成 0,**测试从未覆盖这个字段**(`test_maps_ohlc_and_timestamp`
+  只断言了 OHLC 与时间戳),所以两个月都没被发现,直到 Task 10 的前端"24h 成交额"
+  列显示成一片 0 才暴露出来。
+
+  修复:用 `volume(标的数量) × close` 近似(volume 缺失时同样返回 `None`,不假装
+  算出一个 0)。这是行情看盘场景下的标准做法——精确成交额需要按逐笔成交加权求和,
+  K 线粒度下根本拿不到那份数据,近似值远好于恒为 0(0 在任何按成交额排序/筛选的
+  地方都是最坏答案)。新增回归测试钉死"近似值非零"与"volume 为 None 时不编造 0"
+  两条,并对已入库的 50,457 行历史数据做了一次性 SQL 回填订正(`quote_volume =
+  volume × close`,不需要重新拉取交易所历史)。
+
+  **这次教训不是"漏了一个字段"本身,是"字段漏了但测试和验收都没暴露"。**
+  `test_maps_ohlc_and_timestamp` 这个名字已经诚实地说明了它只测 OHLC——`quote_volume`
+  从一开始就不在任何断言的覆盖范围内,是真正的盲区,不是被测漏判。Task 6 完成时
+  的验收标准("行数精确吻合")也只关心行数,不关心每一列的值是否合理。这类
+  "字段存在、类型对、默认值合理到不会报错、但语义上完全是假的"的 bug,不靠专门
+  设计的回归测试几乎测不出来——它不会让任何下游计算崩溃,只会让结果安静地错。
+
+**测试基础设施改进:** 测试改用独立数据库(`*_test`)。此前与开发库共用,一次真实回填写入的 2 万行让测试因无关原因失败 —— 测试结果不该取决于昨天回填过什么
+
+---
+
+### Task 7: 数据质量校验层
+
+**Description:** 数据可信度是整个系统的地基。实现:缺口检测(时间序列连续性)、异常价格检测(超过 N 倍滚动标准差)、OHLC 逻辑校验(`low <= open,close <= high`)、跨交易所同标的价格交叉验证。输出质量报告。
+
+**Acceptance criteria:**
+- [x] 能报告任一合约+周期的缺失时间段,并触发自动补齐(`--fill-gaps`,逐缺口按区间拉取)
+- [x] 异常价格与 OHLC 逻辑错误被标记并记录,不静默通过
+- [x] **跨交易所交叉验证**:Gate.io vs Binance 价差统计 + 超阈告警
+- [x] 生成人类可读的数据质量报告(`app.cli quality`)
+
+**Verification:**
+- [x] `pytest backend/tests/test_data_quality.py` 通过(41 个用例)— 每类检测都配"干净数据不误报 + 注入缺陷必报警"一对测试
+- [x] 对真实数据跑质量报告并人工审阅:**BTC/ETH 各 10,000 根,100% 完整度,零缺口零 OHLC 违规**
+
+**Dependencies:** Task 6 · **Scope:** M
+
+**人工审阅结论(Checkpoint 1 输入):**
+- 12 条统计离群项**全部判定为真实行情**。关键证据:BTC 与 ETH 在**四个完全相同的时间戳**上同时被标记(2025-12-01 00:00 等)—— 两资产同步大幅波动是全市场事件的特征,数据错误则应是单合约独有的。幅度 1.9%–7.5%,对加密 1h 正常
+- **跨交易所验证:10,000 个可比时点,BTC 价差中位 0.0060% / 最大 0.0891%,ETH 中位 0.0073% / 最大 0.8591%,零处超阈**。这是 Gate.io 数据可信的最强证据
+
+**设计要点:**
+- 检查按**确定性**分层:OHLC 违规(确定是错)/ 缺口(缺了但未必是错)/ 跨所价差(可疑)/ 统计离群(仅供审阅)。混在一起会让真错误淹没在统计噪声里
+- 统计离群定为 WARNING 而非 ERROR —— 把它当错误处理会在真实暴涨暴跌上误删有效数据,比漏检更糟
+
+**修复的两个缺陷:**
+- **报告给出虚假信心**:`max_divergence` 原本取"超阈项的最大值",没有超阈项时显示 **0.0000%** —— 读起来像"两家完全一致",实际只是"没超阈"。会掩盖价差从 0.001% 漂移到 0.5% 这类真实信号。已拆成与阈值无关的 `max_observed` + `median_observed`
+- **测试用了病态数据**:合成的平滑序列收益率near-恒定、滚动标准差趋近 0,任何扰动 z-score 都飙到 87511σ,导致阈值灵敏度测试得出错误结论。改用带真实噪声的序列 + 断言**单调关系**而非具体阈值结果
+
+---
+
+### Task 8: 实时行情采集服务
+
+**Description:** WebSocket 订阅多交易所实时数据:成交价、标记价、K线、资金费率。写入 Redis 并 pub/sub 广播。断线自动重连,重连后补齐断线期间的数据缺口。
+
+**Acceptance criteria:**
+- [x] 可同时订阅两家交易所多个合约的成交/标记价/K线
+- [x] 断线自动重连,**重连后自动回补断线期间缺失的 K 线**
+- [x] Redis 中的最新价与标记价持续更新,带 `ts` + `received_at` 双时间戳
+- [x] K 线**只在收盘后落库** —— 未收盘 K 线的 high/low/close 还会变,写进历史表就是未来函数
+
+**Verification:**
+- [x] `pytest backend/tests/test_realtime_collector.py` 通过(24 个用例,含断线重连与回补)
+- [x] 实盘冒烟(Gate.io 75s):成交 729 / 标记价 99 / K线 58,**零重连**
+- [x] 实盘冒烟(Binance 70s):成交 2113 / 标记价 67 / K线 230,**零重连**
+- [x] Redis 内容与陈旧检测已验证
+
+**Dependencies:** Task 5 · **Scope:** M
+
+**实测发现 —— Gate.io 的 WS 能力有两处缺失:**
+- **不支持 `watchMarkPrice`**(Binance 支持)。但其 ticker 频道本身携带 `markPrice`/`indexPrice`,原生适配器改走 `watch_tickers` 取到 —— 能力是有的,只是在协议假设之外的方法上
+- **不支持 `watchOHLCVForSymbols`**(多合约 K 线订阅)。首次实盘冒烟时 K 线 0 条、7 次重连才暴露出来。通用适配器改为**按 `has` 探测能力、自动降级为多条单合约订阅并流**
+- 教训:**方法存在 ≠ 支持**。ccxt.pro 在基类上定义了全部 `watch_*`,不支持的交易所调用时才抛 `NotSupported`,真正的判据是 `has` 字典
+
+**协议变更:** 三个 `watch_*` 统一返回 `(symbol, 数据)` 元组。多合约共用一条订阅时,一条不知道归属的成交/标记价是没有用的 —— mypy 在我只改了 K 线时抓到了这个不一致
+
+**测试基础设施:** 采集器的时间源改为可注入。K 线收盘判定依赖"现在几点",挂在墙上时钟上会让同一份测试数据在不同时刻跑出不同结果(我踩了这个坑,三个回补测试因此失败)
+
+---
+
+## ✅ Checkpoint 1 — 数据可信 ⚠️ 人工审阅(必须与用户确认后再继续)
+- [ ] Gate.io 合约规格正确入库,**尤其是 `contract_size` 合约乘数**,抽样与官网一致
+- [ ] 张数 ↔ 标的数量换算双向可逆,property test 通过
+- [ ] 两家交易所保证金模型均正确,内核无硬编码检查通过
+- [ ] K线/资金费/标记价/持仓量自 2024-01-01 起无缺口,质量报告无未解决问题
+- [ ] Gate.io ↔ Binance 同标的价格交叉验证一致
+- [ ] **与用户确认:K线主周期(1h/1d 优先,1m 是否需要)**
+
+---
+
+## Phase 2 — 行情看盘 UI(首个可演示成果,可与 Phase 3 并行)
+
+### Task 9: 行情 REST + WebSocket API
+
+**Description:** `GET /api/exchanges`、`GET /api/instruments`(支持按交易所/合约类型筛选)、`GET /api/klines`、`GET /api/funding-rates`、`WS /ws/market`(动态订阅实时价格/标记价)。
+
+**Acceptance criteria:**
+- [x] 接口参数校验完整,非法 interval / 未知合约返回 422 并附说明
+- [x] WS 支持动态订阅/退订,单连接可跨交易所订阅
+- [x] K线接口在百万行量级下 p95 < 200ms(**实测 43.93ms**,余量近 5 倍)
+
+**Verification:**
+- [x] `test_market_api.py`(18 项)+ `test_market_ws.py`(10 项)通过;全量 **589 passed**,ruff / mypy --strict 干净
+- [x] WS 用真实 Redis 验证跨交易所订阅、退订生效、协议错误不断连(未用 websocat——
+      `TestClient.websocket_connect` 走的是同一套真实 ASGI + Redis 路径,断言更精确)
+- [x] **性能实测**:100 万行 1m K 线(原始 SQL 批量写入,绕开 ORM 逐行开销),
+      P50 14.04ms / P95 43.93ms / P99 324.93ms;`EXPLAIN ANALYZE` 确认走的是
+      hypertable 按 chunk 的 `Index Scan Backward`,没有顺序扫描
+
+**实测发现:**
+
+1. **`limit` 参数必须从"最新"一端取,方向选错会让分页永远卡在最旧的历史。**
+   K 线/资金费率表可能有远超 `limit` 的行数,"取前 N 行"与"取最新 N 行"
+   在这种情况下是不同的结果集。图表的"拖动加载更早历史"要的是后者。
+   已写成回归测试:10 根 bar 里 `limit=3` 必须拿到第 7/8/9 小时,不是第 0/1/2。
+
+2. **`TestClient`(独立线程跑 ASGI)与 `db_session` fixture(pytest-asyncio 主循环
+   建的 asyncpg 连接)混用会直接报错** `attached to a different loop`。
+   REST 测试因此改用 `httpx.AsyncClient` + `ASGITransport`——它在当前事件循环里跑,
+   天然与 fixture 共享同一个循环,不需要引入额外的兼容层。
+
+3. **同一个坑在 WS 测试里以更隐蔽的形式复现:不是报错,是挂死。**
+   `get_redis()` 是 `@lru_cache` 单例,第一次调用时绑定在调用它的那个事件循环上;
+   `TestClient` 每次 `websocket_connect()` 都在**新**线程的**新**循环里跑。
+   第一个测试正常(第一次绑定),第二个测试的连接会拿到第一个测试那个循环上的
+   Redis 客户端——redis-py 内部的锁绑死在原循环,跨循环等待永不返回。表现是
+   `pytest` 卡住不动,不是任何断言失败,排查耗时明显长于前两条。
+   修法:每个测试前 `get_redis.cache_clear()`;测试端用于发布广播的 Redis 连接
+   则完全独立创建、即用即抛,不与被测应用共享。
+
+4. **性能验证选择"接近生产的真实路径",不是"最省事的路径"。** 直接用原始 SQL
+   批量写入 100 万行(ORM 逐行 upsert 在这个量级下本身就会成为写入侧瓶颈,
+   与本次要测的读取延迟无关),但**查询端严格走 `MarketDataRepository.load_klines`**
+   ——即 API 实际会用的同一条代码路径,而不是另写一条"更快"的裸 SQL 去测。
+   `EXPLAIN ANALYZE` 附带确认延迟数字的来源:hypertable 按 chunk 分别做
+   `Index Scan Backward` 再 `ChunkAppend`,而不是整表顺序扫描——这是它能在
+   百万行下仍有 4.5 倍余量的原因,不是巧合。
+
+**Dependencies:** Task 8 · **Scope:** M · **Status: ✅ 完成**
+
+---
+
+### Task 10: 前端行情列表
+
+**Description:** 跨交易所合约列表:交易所标识、最新价、24h 涨跌、成交额、**当前资金费率与下次结算倒计时**、持仓量。支持搜索、排序、自选。
+
+**Acceptance criteria:**
+- [x] 列表按 WS 实时更新价格,涨绿跌红闪动(CSS keyframe + `version` 计数器强制重放)
+- [x] 显示资金费率与倒计时,精确到秒、客户端每秒自行推进
+- [x] 支持按交易所筛选、搜索、按任意列排序(null 值稳定排在末尾)、自选持久化(zustand + localStorage)
+- [x] 持仓量列(计划外新增,见实测发现 1)
+
+**Verification:**
+- [x] `npm run test` 通过:37 项纯逻辑单测(排序/筛选/涨跌方向/watchlist/订阅差集)
+      + 10 项 `MarketList` 组件测试(WS 推送更新行、跨交易所隔离、搜索/筛选/排序/自选交互);
+      全量 **49 passed**,`tsc -b` 与 `oxlint` 干净
+- [x] **浏览器验证**:真实后端(:8010)+ 真实 Redis + 真实 Gate.io/Binance WS 采集器跑 90 秒,
+      5 个合约(2 家交易所)同屏,BTC/ETH/CXMT 价格实时跳动,green/red 双向闪动同时观测到,
+      搜索"ETH"正确过滤,点击星标正确切入自选并高亮
+
+**实测发现:**
+
+1. **`/api/open-interest` 端点是 Task 10 过程中新增的,不在 Task 9 原计划里。**
+   Task 9 的验收清单没列持仓量接口,但 Task 10 的列表明确要求这一列,且 `open_interest`
+   表与写入逻辑（`upsert_open_interest`）在 Task 8 就已就绪,只是没有对应的读接口。
+   照 Task 9 建立的模式(`load_latest_funding_rate` → `/api/funding-status`)补了
+   `load_latest_open_interest` → `/api/open-interest`,**允许返回 `null`**——
+   不是所有合约都持续采集 OI(采集器只订阅白名单),端点必须能表达"合约存在但没有
+   OI 数据"与"合约不存在"(422)的区别,不能用同一个空响应混淆两者。
+
+2. **⚠️ 后端完全没有配置 CORS,浏览器验证第一步就全军覆没。** `fetch` 到
+   `/api/instruments` 与 `/health` 全部被浏览器拦在 CORS 阶段,连请求都没发出去
+   (`net::ERR_FAILED`)。这在集成测试(`httpx.AsyncClient` 直接跑 ASGI app)里
+   **不会被发现**——CORS 是浏览器自己的同源策略,不经过真实浏览器根本测不出来。
+   Task 9 标记完成时测试全绿,是因为它的测试从没让一个真实浏览器发起过跨源请求。
+   补了 `CORSMiddleware` + `Settings.cors_origins`(默认只放行 Vite 开发端口,
+   本项目单用户自用不需要更宽的默认值)。**这是"浏览器验证"这一验收步骤本身
+   存在的理由**——它抓到的正是自动化测试结构性抓不到的一类问题。
+
+3. **`24h 成交额`列显示全为 0,但不是前端的 bug。** 追到 `/api/klines` 的真实响应:
+   `volume` 字段有正常的非零值,`quote_volume` 字段却全部是 `0E-8`。前端按真实数据
+   正确算出了 0——问题出在更早的 Gate.io K 线解析/回填(Task 6)。没有顺手"捎带修一下",
+   已拆成独立的后台任务留痕,原因见下一条。
+
+4. **发现处理原则:能在当前任务范围内验证清楚"是不是自己的 bug"就动手查,
+   查完确认不是,就不顺手改。** 本任务里两类"数据不对"的表现(最新价空白、
+   成交额为 0)初看一样可疑,但根因完全不同:前者是环境没启动实时采集器
+   (补跑采集器验证后正常,不是 bug);后者是上游数据管线的真实缺陷(与本次
+   改动无关)。分别验证清楚之后,一个继续跑通验收,另一个开一个独立任务——
+   没有为了让本任务"看起来更完整"就顺手把 Task 6 的代码也改了。
+
+5. **StrictMode 下控制台会出现一条 `WebSocket is closed before the connection is
+   established` 警告,这是预期噪音,不是 bug。** React 19 StrictMode 在开发环境下
+   会把每个 effect 多跑一轮(mount→cleanup→mount)来暴露副作用泄漏;`useMarketSocket`
+   的连接生命周期 effect 因此在开发模式下必然先建一条连接又立刻关掉,再建真正存活的
+   那条。这条警告只在 `import.meta.env.DEV` 下出现,生产构建没有 StrictMode 双调用,
+   不会有这条日志。
+
+6. **`vitest 4` 把 `test.poolOptions` 挪成了顶层字段,静默不生效而不是报错。**
+   最初想用 `test.poolOptions.forks.execArgv` 关掉 Node 25 的实验性全局 `localStorage`
+   (它会遮蔽 jsdom 提供的完整实现,导致 `persist` 中间件的 `setItem` 直接抛
+   "not a function"),配置写完测试**依旧报同样的错**,且没有任何警告说明配置
+   被忽略。用 `NODE_OPTIONS` 环境变量直接跑通后才对比出 `poolOptions` 已经不认——
+   改成顶层 `pool: 'forks'` + `env: { NODE_OPTIONS: ... }` 后 vitest 打出明确的
+   deprecation 提示,才确认找对了位置。**没有报错的配置项不代表配置生效了。**
+
+**后续加固(代码审查发现,2026-08-11):**
+
+7. **`MarketList.tsx` 对页面上展示的每个合约都用 `useQueries` 单独轮询资金费率(30s)和持仓量(30s)——Gate.io 一家就有 889 个线性永续,意味着每 30 秒上千次独立 HTTP 请求,浏览器和后端都扛不住这个量级。** 修复分两半:后端(`app/api/market.py`)新增 `POST /api/funding-status/batch`/`POST /api/open-interest/batch`,一次请求覆盖任意多个合约——`MarketDataRepository` 新增 `load_latest_funding_rates_for`/`load_latest_open_interest_for`,用 Postgres `DISTINCT ON` 一条查询取回每个合约各自最新一条记录,不是 `len(instrument_ids)` 条;`InstrumentRepository` 新增 `resolve_ids` 批量把 `(exchange, symbol)` 解析成 `instrument_id`。前端把两组 `useQueries` 换成两个批量 `useQuery`,查询键跟着当前合约集合变化。K 线(daily-stats,60s 间隔、payload 更大)暂不批量,留作后续——这次先解决轮询频率最高、payload 最小、因此请求数放大效应最明显的那两项。真实验证:后端新增 6 个测试(批量端点结果与逐个调用完全一致、未知合约静默缺席不报错、空列表 422),前端新增测试断言批量函数各自只被调用一次且带上了列表里的全部合约。又用浏览器实测走了一遍完整流程——第一次打开页面资金费率/持仓量列全是"—",查网络请求发现 `POST .../batch` 返回 404:本机长期跑着的开发用 `uvicorn`(没开 `--reload`)还是改动前的旧代码,重启后再看,两个批量请求各只发了一次、都是 200,六行数据的资金费率/持仓量列全部正确渲染。
+8. 全量验证:后端 `uv run pytest`(1137 个用例,新增 6 个)/`ruff check`/`mypy --strict` 全部通过;前端 `npx tsc --noEmit`/`npx vitest run`(263 个用例,新增 2 个)/`npm run build` 全部通过。
+
+**Dependencies:** Task 9 · **Scope:** M · **Status: ✅ 完成**
+
+---
+
+### Task 11: 前端 K 线图表 + 指标
+
+**Description:** `lightweight-charts` 渲染 candlestick,周期切换、拖动加载历史、十字光标读数。叠加 MA/MACD/RSI,并支持**在副图叠加资金费率与持仓量**。
+
+**Acceptance criteria:**
+- [x] 周期切换与分页加载历史正常(8 个周期按钮;滚到起点附近自动用最早一根的
+      时间当 `end` 翻页,新旧两批按 `open_time` 去重合并)
+- [x] MA(7/25/99)/MACD(12/26/9)/RSI(14)可独立开关,数值与手算用例一致
+- [x] 副图可显示资金费率历史与持仓量曲线(计划外新增 `/api/open-interest-history`
+      端点,见实测发现 1)
+
+**Verification:**
+- [x] `npm run test` 通过:**指标 15 项 + 图表数据处理 23 项 + 组件 11 项 = 83 passed**,
+      `tsc -b` / `oxlint` 干净;后端同步新增 4 项测试,全量 **598 passed**
+- [x] 指标用手算用例验证(不是"跑起来看着像"):SMA/EMA 用等差数列逐项手算核对;
+      MACD 用 fast=2/slow=3/signal=2 的小参数手算出常数解;RSI 用涨跌交替序列
+      逐点手算精确分数值(如 `200/3`、`4700/81`)
+- [x] **浏览器验证**:真实后端 + 真实数据,点击行情列表任一行,`lightweight-charts`
+      渲染真实蜡烛图,MA7/MA25/MA99 叠加线带实时价格标签,十字光标读数显示真实
+      OHLC(`O 63651.6 H 63733 L 63476.4 C 63661.8`),切换 4h 周期时网络面板确认
+      发出 `interval=4h&limit=300` 的真实请求且蜡烛图相应更新,MACD/RSI/资金费率/
+      持仓量四个副图窗格结构性确认存在(19 个 canvas 对应 4 个窗格的分层渲染),
+      页脚 "Charting by TradingView" 归属信息确认走的是真实图表库而非占位符
+
+**实测发现:**
+
+1. **副图要求的"持仓量曲线"倒逼了一个 Task 9 没规划的新端点。** Task 9 只加了
+   `/api/open-interest`(单点最新值,给列表页用),没有历史序列接口。Task 11 需要
+   的是能画成曲线的一串点,补了 `MarketDataRepository.load_open_interest`(list
+   读法)+ `/api/open-interest-history`,与 klines/funding-rates 的
+   list-vs-latest 拆分模式保持一致,新增 4 项后端测试(598 passed)。
+
+2. **`lightweight-charts` v5 的类型系统比想象中更严格,但抓住的是真问题。**
+   `UTCTimestamp` 是 nominal type(`Nominal<number, "UTCTimestamp">`),不是普通
+   `number`——`chartData.ts` 里的纯函数故意返回普通 `number`(这样才能脱离图表库
+   单独跑 `toCandleData`/`toLineData` 的测试),意味着组件层必须显式 `as Time`
+   转换一次。没有绕开这个类型检查、也没有把 `chartData.ts` 改成依赖图表库类型——
+   转换集中在 `KlineChart.tsx` 一处,纯函数保持零依赖。
+
+3. **组件测试为什么要整体 mock 掉 `lightweight-charts`,而不是让它真的渲染。**
+   jsdom 没有 canvas,图表库会在挂载时直接抛错。组件测试因此测的不是"图表画得
+   对不对"(那是浏览器验证的职责),而是"组件围绕图表库调对了参数"——周期切换后
+   `fetchKlines` 是否带上新周期、滚到起点附近是否用正确的 `end` 翻页、勾选指标
+   是否真的调了 `applyOptions({visible})`。第一版翻页测试用了长度为 30 的假数据
+   (< INITIAL_LOAD=300),导致组件的"是否还有更多历史"判断正确地落在"没有"——
+   测试失败位置提示的不是组件的 bug,是测试数据本身没有满足触发翻页的前提条件。
+
+4. **浏览器截图工具在本次会话里出现了坐标空间与滚动状态不一致的问题**
+   (`computer{action:"screenshot"}` 报告的像素坐标与 `read_page` 返回的 ref
+   坐标不在同一比例尺;`scroll` 动作多次超时,`window.scrollTo` 之后截图内容
+   看起来没有变化)。没有把这当成应用本身的 bug 去排查——改用 `read_page` 拿到
+   的 `ref` 做点击(证实坐标系确实不同:同一个复选框,像素坐标猜测是
+   `(767,846)`,ref 解析出来是 `(614,400)`)、用 `javascript_tool` 读取真实 DOM
+   状态(`checked` 属性、`getBoundingClientRect()`、网络请求日志)来完成验证,
+   这些信号相互印证,不依赖那个不可靠的截图坐标系。
+
+**Dependencies:** Task 10 · **Scope:** M · **Status: ✅ 完成**
+
+---
+
+## ✅ Checkpoint 2 — 首个可演示成果
+- [x] 跨交易所实时行情 + K线图 + 资金费率可在浏览器中演示(Task 9/10/11 均已完成
+      并各自过浏览器验证;gateio + binance 同屏、WS 实时价格闪动、K 线图 + 三项
+      指标 + 资金费率/持仓量副图)
+
+---
+
+## Phase 3 — 期货撮合内核 ★ 全项目最关键
+
+> 本 Phase 的任何任务都不允许"顺带做掉"。内核有误则所有回测结论作废。
+> 内核必须是**纯函数**:输入状态 + 事件 → 输出新状态 + 副作用描述。不含任何 IO。
+
+### Task 12: 保证金与持仓计算 ★★
+
+**Description:** 实现 `DESIGN.md §4.4` 的保证金体系:名义价值(含合约乘数)、起始保证金、维持保证金(**经 adapter 调用,内核不实现**)、账户权益/已用保证金/可用保证金、未实现盈亏(按标记价)、持仓均价与已实现盈亏,以及 **AD-5 的杠杆随时调整**。
+
+**Acceptance criteria:**
+- [x] ~~名义价值计算包含 `contract_size`~~ → **验收标准本身写错了,见下方实测发现 1**。已改为:名义价值 = |数量| × 标记价,**不含** `contract_size`
+- [x] 维持保证金不含任何交易所特定逻辑;档位作为数据随 `InstrumentSpec` 传入,由 `app/domain/margin.py` 的纯函数计算(**未按原计划走 `adapter.maintenance_margin()`**,见实测发现 2)
+- [x] 持仓均价在加仓/减仓/反手序列下正确
+- [x] 已实现盈亏在部分平仓时按比例正确结转
+- [x] 全仓与逐仓两种模式的保证金计算均正确
+- [x] **杠杆调整 (AD-5)**:两项校验齐备,拒绝时返回原因而非抛异常;成功记录 `LeverageChange`
+
+**Verification:**
+- [x] `tests/test_kernel_position.py`(26 项)+ `tests/test_kernel_margin.py`(41 项)全部通过;全量 **370 passed**,ruff / mypy --strict 干净
+- [x] 杠杆用例覆盖:提高、降低、降杠杆保证金不足被拒、加杠杆立即强平被拒、超上限、非正值、等值无变化
+- [x] **对账测试**:5 步手算序列(含一次反手)逐项一致
+- [x] **实盘对账**:BTC/ETH/SOL 三个合约 × 三个量级共 9 组维持保证金与 Gate.io 官方档位完全一致;组合账户 ±2% / −50% 的权益与浮亏与手算一致
+
+**实测发现:**
+
+1. **名义价值多乘了一次合约乘数 —— 敞口差 10000 倍。** 我按设计文档写了
+   `notional = |qty| × price × contract_size`,但 `Position.qty` 已经是**标的数量**
+   (张数换算在适配器边界就完成了)。结果 `0.1 BTC @ 64000` 算成 `0.64 USDT`
+   而不是 `6400 USDT`。**这个 bug 会让整个保证金与强平体系静默失效**:保证金
+   占用小到可忽略,强平永不触发,回测曲线照画不误。
+
+   **更值得记的是测试为什么没抓到:我把 bug 写进了断言**
+   (`assert notional(...) == Decimal("6.4")`)——测试对齐的是我的实现,不是现实。
+   修复后内核测试一律锚在**外部事实**上:"0.1 个 BTC 在 64000 就是 6400 美元敞口"
+   是关于世界的陈述,代码怎么写都不影响它。另加一条反向回归断言
+   (`!= 0.64`)专门守这个坑。DESIGN.md §4.4 已同步更正并写明理由。
+
+   附带证据:三个合约的乘数分别是 0.0001 / 0.01 / 1,差三个数量级,而修正后
+   9 组数字全对——这本身就是"名义价值与乘数无关"的旁证。
+
+2. **维持保证金从适配器搬进了领域层。** 原计划让内核调 `adapter.maintenance_margin()`,
+   但 Task 4 已实测证明 Gate.io 与 Binance **用的是同一个公式**。若保留 adapter 调用,
+   内核就得持有适配器引用,直接违背 AD-1(内核纯函数)与 AD-2(零交易所耦合)。
+   改为 `app/domain/margin.py` 的纯函数 + 随 spec 传入的档位数据,两条原则都保住了。
+
+3. **档位缺失时明确报错(`MissingMarginTiersError`),不返回 0。** 返回 0 会让强平
+   判定永不触发、仓位可以无限亏损——这是比崩溃危险得多的失败模式。Binance 适配器
+   在无 API key 时同样选择抛错而非返回空档位,理由一致。
+
+4. **内核硬编码扫描器真的会拦人 —— 拦的是我自己。** 我在 `spec.py` 的文档字符串里
+   写了 "Gate.io",扫描器立刻报错。没有放宽规则,改掉了措辞:内核里连交易所名字
+   出现在注释中都是坏味道。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+5. **`equity`/`used_margin`/`total_maintenance_margin` 对缺 `InstrumentSpec` 或缺标记价的持仓是静默排除的——这是 DESIGN.md §7 回测优雅降级设计的刻意行为(缺失的 bar 标记为缺失,策略可见但不可交易),但对模拟盘是不该被静默吞掉的真实风险:账户如果有一个持仓一时查不到标记价,权益/保证金率会被悄悄按"当它不存在"计算,用户看到的风险指标可能被低估,却没有任何信号提示。** 回测引擎不受影响——`self._marks.update()` 是增量合并,历史价格一旦见过就一直留着,这个场景在回测里几乎不可达;真正暴露的是模拟盘无状态、按次重建引擎、靠 Redis 现取价的设计(Task 24)。修复选择不改动 `equity`/`used_margin`/`total_maintenance_margin` 等既有纯函数的行为(避免任何回测回归风险),而是新增只读查询函数 `app/engine/account.py::missing_mark_data_symbols()`,由服务层(`app/services/paper_engine.py::_warn_if_positions_missing_mark_data`,内核少数允许 IO 的地方之一)在 `positions()`/`account_overview()` 里各调一次,查到就记一条 `logger.warning`。新增测试:`test_kernel_margin.py` 三个用例覆盖纯函数本身(含空仓不算"排除"这条边界),`test_paper_engine.py::TestPositionsQuery::test_warns_when_a_held_position_has_no_mark_data` 用 `caplog` 证明服务层真的在无标记价时记了日志,不是加了个没人调用的辅助函数。全量验证:`uv run pytest`(1121 个用例)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 5 · **Scope:** M · ★★ 最高测试要求 · **Status: ✅ 完成**
+
+---
+
+### Task 13: 强平引擎 ★★
+
+**Description:** 实现强平判定与执行。维护 `DESIGN.md §4.4` 的不变量,在每次标记价更新时检查。支持全仓/逐仓不同规则,支持**穿仓**(账户余额为负)并记录,不静默截断。
+
+**Acceptance criteria:**
+- [x] 逐仓:单仓位保证金不足时仅强平该仓位,不影响其他仓位(含独立保证金不被牵连)
+- [x] 全仓:账户权益低于总维持保证金时依次强平,**每平一个就重新判定**
+- [x] 强平价由不变量求解得出;**用二分法独立交叉验证**,最大相对误差 8×10⁻²⁸
+- [x] 穿仓场景下账户余额为负,`LiquidationEvent` 记录破产价与 `is_bankrupt`,不截断为 0
+- [x] 杠杆调整后强平价立即重算(强平价不存成仓位字段,每次现算)
+- [ ] ⚠️ **与 Gate.io 官方计算器逐位比对 —— 未完成**,原因见实测发现 4
+
+**Verification:**
+- [x] `tests/test_kernel_liquidation.py` 54 项通过;全量 **424 passed**,ruff / mypy --strict 干净
+- [x] 解析解 vs 二分法交叉验证:合成参数 10 组 + 真实合约 18 组(3 标的 × 3 杠杆 × 多空)
+- [x] 缺陷注入:忽略速算额、锁定入场档、二分区间无根 —— 三种错误实现均被测出
+- [x] 实盘链路:真实档位 + 真实标记价,破产价恒低于强平价(多头),缓冲比例恒等于 mmr
+
+**实测发现:**
+
+1. **强平价是不动点问题,不是代数题。** 档位由名义价值决定,名义价值 = |数量| × 价格,
+   而价格正是要解的未知数。网上流传的强平价公式几乎都隐含"维持保证金率固定",
+   分档下不成立。解法是**逐档代入线性公式求解 + 回代检验解是否真落在该档**。
+
+   这么做的前提是不变量函数连续——而它连续,正是因为速算额的存在(Task 4 已证)。
+   连续 + 严格单调 ⟹ 根存在且唯一。**这个前提被显式测了**,不是默认假设。
+
+   缺陷注入证明这不是过度设计:一个 1200 万名义的仓位,若按入场档锁定档位求解,
+   强平价偏差 **53 点**;若忽略速算额,偏差同样可观测。两种写法都能"跑通"。
+
+2. **两条独立算法交叉验证,而不是自证。** 解析解走档位代数,二分法只反复调用真实
+   的 `margin_surplus`,完全不碰选档逻辑。18 组真实合约参数下最大相对误差
+   8×10⁻²⁸(Decimal 精度极限)。这是 Task 12 教训的直接应用:**基准要么来自独立
+   算法,要么来自交易所真实数据,不能来自我自己算出来的数字。**
+
+   同理新增两条**可独立推导的恒等式**作断言,而非硬编码期望值:
+   * `(强平价 − 破产价) / 强平价 ≡ mmr`(由两点权益定义推出)
+   * 亏损恰好吃光权益时,`负余额 ≡ 强平手续费`(把盈亏与费率钉在一起)
+
+   实盘验证里这两条都自然成立:BTC 缓冲 184.31 点 / 强平价 61435.60 = 0.300%
+   = BTC 首档 mmr;3 标的 10 倍杠杆全线跌 10% 后余额 −202.50,正是
+   270000 × 0.00075 的 taker 费。
+
+3. **全仓强平价随其他标的移动,这是本质不是缺陷。** 实测 BTC 强平价在 ETH +30%
+   时从 45785 被推低到 26443。因此强平价**不能存成仓位字段**——存了就会在其他
+   标的波动或杠杆调整后立刻过期。改为每次现算,杠杆重算问题自动消失。
+
+   一个反直觉的结论顺带被测住:**全仓下改杠杆并不移动强平价**(全仓强平价只取决于
+   钱包与浮盈),逐仓下才会移动。这是常见误解,已写成断言钉死。
+
+4. **⚠️ 官方计算器对账做不了,且不打算绕过。** Gate.io 与 Binance 的强平价都只在
+   **已认证账户的持仓接口**里返回,没有公开计算端点;本项目明确不接实盘、无 API key,
+   因此无法自动抓取交易所自己算的强平价逐位比对。
+
+   已做到的替代验证:档位数据是官方录制响应(非手写)、公式由两条独立算法交叉验证、
+   恒等式断言独立于实现。**但这三者都无法排除"对交易所口径的理解本身有偏差"**——
+   例如交易所是否在强平价里计入预估平仓手续费。这个缺口如实留着,建议在
+   Checkpoint 3 人工用官网计算器抽查 2–3 组参数补上。
+
+5. **成交模型是有意保守的简化,已在代码与报告中声明。** 按标记价全额平仓收 taker 费。
+   与真实交易所的三点差异(不做部分减仓、不没收剩余保证金、不建模跳空滑点)写在
+   `liquidate` 的文档字符串里;其中"不没收剩余保证金"这一条**对策略偏乐观**,
+   所以 `LiquidationEvent` 一并记录破产价,让报告能如实标注。
+
+**Dependencies:** Task 12 · **Scope:** M · ★★ 最高测试要求 · **Status: ✅ 完成(1 项验收留待人工抽查)**
+
+---
+
+### Task 14: 资金费结算 ★
+
+**Description:** 在每个合约自己的结算时刻(按 `funding_interval_hours`)按标记价对持仓结算资金费。独立记账到 `funding_payments`,不混入成交记录,以便盈亏归因。
+
+**Acceptance criteria:**
+- [x] 按合约各自的结算周期结算;周期从 `InstrumentSpec` 读,内核不含 8 这个常数
+- [x] 费率符号四象限全覆盖(多/空 × 正/负费率),并有守恒律断言
+- [x] 结算时刻无持仓/空仓时不产生记录
+- [x] 累计资金费独立记在 `Position.cum_funding`,不进 `realized_pnl`
+- [x] 标记价降级(收盘价代替)逐笔留痕 `mark_price_is_estimated`
+
+**Verification:**
+- [x] `tests/test_kernel_funding.py` 45 项通过;全量 **469 passed**,ruff / mypy --strict 干净
+- [x] **对账测试**:BTC 真实费率序列(90 次结算 / 29.7 天)驱动结算,累计 −29.03 USDT;
+      与"费率求和 × 敞口"独立估算的 −3.59% 年化相互印证(引擎得 −3.57%,差异来自标记价变动)
+- [x] 真实数据完整性:4 个合约共 450 次结算,归一化后**零缺口**、最大抖动 3 秒
+
+**实测发现:**
+
+1. **结算周期不是 8 小时——近四成合约不是。** 全市场 889 个 USDT 永续实测:
+   8h 占 **61.5%**、4h 占 **38.0%**、1h 占 **0.4%**。写死 8 会让这 38.5% 的标的
+   资金费成本**算成实际的一半**,而回测曲线毫无异常。已录制全量 fixture
+   (`gate_funding_intervals.json`, 889 条)守住这个分布。
+
+   **最有说服力的一组实盘数字**:2Z(4h 合约)的平均费率是 BTC(8h)的**一半**
+   (0.0000125 vs 0.0000242),但年化成本反而**更高**(2.74% vs 2.65%)——因为它
+   一年结算 2190 次而不是 1095 次。只看费率不看周期会得出完全相反的结论。
+
+2. **结算时间戳带 1–3 秒抖动,不是整点。** 实测是 `00:00:01` / `00:00:02`。
+   用相等比较匹配结算时刻会**全部落空**;按秒截断又会把 `07:59:59` 归到上一个
+   槽位。改为吸附到**最近**槽位,并把抖动量作为返回值暴露(`funding_time_drift`)
+   而不是当容差吞掉。归一化后 450 次真实结算零缺口——不归一化的话每一次都会
+   被报成缺失。
+
+   附:第一次测周期时我用 `int(秒 // 3600)` 算间隔,4h 合约显示成 "3h 不一致",
+   一度以为是交易所元数据错了。是我自己的取整把 3:59:59 floor 成了 3。
+   **抖动这个真发现,是追查这个假发现时才浮出来的。**
+
+3. **`funding_offset` 字段存在,但当前全为 0。** 交易所元数据里有这个字段,
+   说明**支持非零偏移**,只是 889 个合约现在都是 0(且交易所公布的下次结算时刻
+   对周期取模也为 0,是独立确认)。因此 `funding_schedule` 保留 `offset_seconds`
+   参数而非写死 0,并**用 fixture 测住"当前全为 0"这个前提**——哪天变了会立刻
+   失败,而不是悄悄错位。
+
+4. **历史资金费不带标记价。** 交易所的 funding 历史只有时间与费率两列,结算所需的
+   标记价必须另取。所以 `settle_funding` 强制调用方传入标记价,并逐笔记录它是否
+   为降级值,让回测报告能如实标注(DESIGN.md §4.3 要求)。
+
+5. **资金费扣款本身可以触发强平。** 价格一动不动、策略什么都没做,仅仅因为付了
+   资金费就爆仓——高费率行情下真实发生。已写成集成用例(两个方向:付费触发强平、
+   收费把濒临强平的账户救回)。相应地 `settle_funding_batch` 要求**同一时刻的多个
+   标的一次性结算完再判强平**:先扣 A 就爆、但算上 B 的收入其实不会爆,是全仓下
+   真实存在的顺序陷阱。
+
+6. **硬编码扫描器第二次拦下我自己**,这次拦的是 `SECONDS_PER_HOUR = 3600`。
+   没有放宽规则,改成 `timedelta` 相除彻底消掉了这个量纲常数——扫描器是对的,
+   一个"秒数"混进内核,下一个进来的就是周期本身。(另拦下四处 "Gate.io" 措辞,
+   实测事实保留在此处,内核里只留结论。)
+
+**后续加固(代码审查发现,2026-08-11):**
+
+7. **`record_funding_payment`(`app/repositories/trading.py`)曾经是普通 INSERT,幂等性完全靠调用方(`app/worker.py::_sweep_funding`)先查 `funding_payment_exists` 再插——这是一个 check-then-act 竞态窗口,不是理论风险:一旦生产环境为了可用性跑多个 arq worker 副本,同一个结算槽位会被两个副本同时判断为"还没结算过",两边都尝试插入,后插的那个撞复合主键 `IntegrityError`,并且这个异常没有被 `_sweep_funding` 的循环捕获,会直接中断当次扫描里同一账户之后所有合约、以及后续所有账户的结算,不是只丢一条记录这么轻。** 修复:`record_funding_payment` 改用 `INSERT ... ON CONFLICT (account_id, instrument_id, funding_time) DO NOTHING`,返回是否真的插入了这一行;`PaperTradingEngine.on_funding` 据此决定要不要把 `settle_funding` 算出来的账户变更(钱包扣款、仓位 `cum_funding`)应用到内存状态并落库——插入失败说明别处已经结算过,当次计算的变更整个丢弃,不会重复扣款。真实验证:新增测试对同一个 `(symbol, slot)` 连续调用两次 `on_funding`(这正是竞态发生时两条并发路径各自会做的事),断言第二次不抛异常、钱包只扣一次、`funding_payments` 表这个槽位只有一行——`test_paper_engine.py::TestFunding::test_same_slot_settled_twice_does_not_double_charge_or_raise`。
+8. 后端全量验证:`uv run pytest`(1122 个用例,新增 1 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 12 · **Scope:** S-M · ★ 精度关键 · **Status: ✅ 完成**
+
+---
+
+### Task 15: 订单撮合与费率 ★
+
+**Description:** 市价/限价/止损/止盈单的撮合;`reduce_only`、`time_in_force`(GTC/IOC/FOK/POST_ONLY);maker/taker 费率区分;滑点模型(固定 bps,可配置);下单前的合约规则校验(**contract_size 换算**/tick_size/qty_step/min_qty/min_notional/可用保证金)。
+
+**Acceptance criteria:**
+- [x] 五种订单类型撮合行为正确;`reduce_only` 方向校验 + 数量截断,不会开新仓
+- [x] ⚠️ ~~下单数量换算为整数张后校验~~ → **这条验收标准本身是错的,见实测发现 1**。
+      已改为「数量为 `qty_step` 的整数倍」,两种粒度制度统一覆盖
+- [x] maker/taker 按 §4.4(5) 判定:类型 + 成交时价格关系 + 是否首根 bar
+- [x] 违规订单返回结构化 `Rejection(code, message)`,共 11 种 code
+- [x] 滑点模型可配置(默认 0 bps),方向恒对交易者不利,挂单成交不计滑点
+
+**Verification:**
+- [x] `test_kernel_orders.py` 33 项 + `test_kernel_matching.py` 39 项;全量 **541 passed**,ruff / mypy --strict 干净
+- [x] 覆盖 5 种类型 × 触发/未触发 × reduce_only × 4 种 TIF × maker/taker × 跳空
+- [x] 保证金不足、低于 min_qty、超风险限额、精度不合规、reduce_only 方向错误均被拒
+- [x] **实盘对账**:真实合约参数 + 真实 K 线驱动撮合,4 个合约的最小单校验、
+      maker 返佣、向下取整逐项核对
+
+**实测发现:**
+
+1. **⚠️ 计划里的「必须是整数张」是错的,而且错在最要命的地方。**
+
+   实测 889 个 USDT 永续中有 **15 个开启了 `enable_decimal`**,允许 **0.1 张**粒度。
+   这 15 个是:`ARIA, ESPORTS, ETH, JDON, LAB, M, PEPE, RAVE, RIVER, SIREN,
+   SOL, SOXS, TRX, UB, XRP` —— **ETH / SOL / XRP / TRX / PEPE 全在里面**,
+   任何 10–20 标的的白名单都会包含它们。
+
+   实盘验证按计划实现的后果:
+
+   ```
+   BTC   最小单 0.0001 → 整数张校验:通过
+   ETH   最小单 0.001  → 整数张校验:❌ 拒绝(= 0.1 张)
+   SOL   最小单 0.1    → 整数张校验:❌ 拒绝(= 0.1 张)
+   DOGE  最小单 10     → 整数张校验:通过
+   ```
+
+   **ETH 与 SOL 会被整体禁用** —— 连最小单都下不出去。正确判据是
+   「数量为 `qty_step` 的整数倍」:适配器已把两种制度折进 `qty_step`
+   (普通合约 = contract_size,decimal 合约 = 0.1 × contract_size),
+   内核因此不必知道 `enable_decimal` 这个交易所概念(AD-2)。
+
+   顺带印证 Task 5 的老账:这 15 个正是当初 `X-Gate-Size-Decimal` 头部缺失时
+   `order_size_min` 被截断成 0 的那 15 个。同一个字段,第二次咬人。
+
+2. **maker 费率是负的 —— 全部 889 个合约都是。** 实测 maker **−0.0001**(返佣)、
+   taker 0.00075。这不是"手续费很低",是**挂单成交会给你钱**。
+
+   `InstrumentSpec.maker_fee` 的文档早就写了「可以为负,不要假设非负」,当时
+   是防御性的;现在确认它是**常态而非特例**。任何在别处把手续费 clamp 到 ≥0
+   的写法都会静默吃掉这部分收益。
+
+   判错方向的代价已量化成断言:单边差 0.00085,日均一次开平的**年化差异 62.0%**
+   —— 远超任何合理的策略 alpha。因此 maker/taker 判定规则必须在回测报告中声明。
+
+3. **跳空时止损单必须按跳空后的开盘价成交。** 止损卖单挂 59000、行情跳空低开到
+   55000 时,现实中根本不存在 59000 这个可成交价。按触发价计算会凭空少亏 4000 点
+   —— 而这恰恰是止损最该失效、损失最该被如实记录的时刻。已实现为
+   「取触发价与开盘价中对交易者更不利者」,并单独测了未跳空时仍按触发价成交
+   (不能因为怕乐观就一律用开盘价)。
+
+4. **本模型下 IOC 与 FOK 行为完全相同,并把这件事写成了断言。** 没有盘口深度就
+   没有部分成交,两者都退化为"可成交则全成、否则全撤"。与其编一个假的区别,
+   不如声明相同 —— 哪天接入深度数据,这条断言会失败,提醒实现者去补真正的区别。
+
+5. **两处刻意的不对称取整。** 数量只向下取整(向上会超出策略意图,在保证金刚够时
+   直接失败);限价朝**不利于成交**的方向取整(买单向下、卖单向上)。理由相同:
+   回测里"多成交"和"少成交"的风险不对称,每次只差一个 tick,但它是系统性的。
+
+6. **滑点不得突破限价。** 买限价 60010、开盘 60000、滑点 0.1% 会算出 60060 —— 超过
+   限价。限价的意义就是"不接受比这更差的价",因此吃单成交价按限价封顶。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+7. **`_validate_margin` 无持仓时用 `spec.max_leverage`(往往 50x-100x,这个合约理论上允许的最高杠杆)估算所需保证金,但真实开仓永远按 `DEFAULT_OPENING_LEVERAGE`(1x)成交——两者相差可以是几十倍,校验因此形同虚设:一笔在真实杠杆下资金明显不够的订单会被放行。** 目前唯一的调用方(`app/services/paper_engine.py` 的下单/预览两处)恰好都在调用前手动垫了一个 `flat_position(symbol, min(DEFAULT_OPENING_LEVERAGE, spec.max_leverage))`,所以这个 bug 在当前代码里不会被真实触发——但这只是"调用方凑巧做对了",`_validate_margin` 自身的契约仍然是错的,任何新调用方忘记垫这一步就会当场暴露。修复:`validate_order`/`_validate_margin` 新增 `opening_leverage` 参数,无持仓时使用它而不是 `spec.max_leverage`,默认值保守选 `1`(用比真实杠杆更低的值估算只会让校验偏严,不会像用 `max_leverage` 那样偏松——两种偏差里前者是能接受的代价,后者是真实的资金安全问题)。真实验证:用 `curl` 对着运行中的开发环境建一个 1000 钱包的逐仓账户,预览 0.1 BTC @ 60000(需要 6000 保证金)—— 修复前会被错误接受,修复后正确返回 `insufficient_margin,需要保证金 6000.0000,可用 1000.0000`。
+8. **写测试复现上一条时,顺带发现了一个完全独立的真实生产 bug:逐仓账户通过 REST API 调整杠杆(`PATCH /accounts/{id}/leverage`)会 100% 失败。** 根因:逐仓改杠杆需要标记价才能重新分配 `isolated_margin`(`app/engine/account.py::set_leverage`),但 `PaperTradingEngine.set_leverage` 只读内存缓存 `_marks`——而 REST 层每次请求都无状态重建引擎(Task 24 的设计),`_marks` 因此永远是空的,不管交易所行情有没有数据,报错永远是"暂无标记价,无法调整逐仓保证金"。`positions()`/`preview_order`/`place_order` 都已经用 `_current_price` 兜底过 Redis,唯独这个方法漏掉了同一个兜底,此前没有任何测试用"无状态重建的全新引擎"去调用它,才一直没被发现。修复:`set_leverage` 里补上同样的 `_current_price` 兜底。真实验证:对着开发环境的账户先开一个可负担的仓位,再 `PATCH .../leverage` 改成 10x——修复前返回 `{"accepted": false, "rejection": "...暂无标记价..."}`,修复后 `{"accepted": true}`,`GET .../positions` 确认 `isolated_margin` 正确按新杠杆重定靶(600/10=60)、`liquidation_price` 是一个真实数字。
+9. **两处修复都让若干既有测试暴露出自己隐含依赖旧 bug 的问题,不是新回归。** 多个 `test_paper_engine.py`/`test_paper_api.py`/`test_worker_liquidation_sweep.py` 里的用例过去用"小钱包 + 大仓位"验证强平/保证金逻辑,能通过全靠 `_validate_margin` 错误地按 `max_leverage` 放行了一笔真实杠杆下早已超额的订单。逐一修正:全仓模式下 1x 开仓等于全额抵押,数学上不可能被"腰斩"这种量级的价格波动强平,所以凡是要测"高杠杆仓位被强平"的用例都改成逐仓(真正让 `isolated_margin` 随 `set_leverage` 变薄),需要测试"全仓组合强平判定要看全部持仓标记价"这类不依赖开仓路径的场景则直接用 `TradingRepository.upsert_position` 注入持仓,绕开与本次修复无关的开仓校验。全部改动都附带手算过的数字(需要多少保证金、crash 后权益是多少、维持保证金是多少),不是调整到测试变绿为止。
+10. 后端全量验证:`uv run pytest`(1117 个用例,新增 2 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 13, Task 14 · **Scope:** M-L(实现为 2 文件:`orders.py` 校验 / `matching.py` 撮合)· ★ 关键 · **Status: ✅ 完成**
+
+---
+
+## ✅ Checkpoint 3 — 撮合内核验证 ⚠️ 人工审阅 ★最关键
+
+**Phase 3(Task 12–15)已完成。全量 561 passed,ruff / mypy --strict 干净。**
+
+- [x] **维持保证金公式已对官方文档核实通过** —— Binance 官方 FAQ 对维持保证金的
+      定义是 "Position Notional × Maintenance Margin Rate − Maintenance Amount",
+      与 `app/domain/margin.py` 的实现**逐字一致**;`Maintenance Amount (cum)` 也
+      确认是分档表里的字段,与 Task 4 反推出的速算额语义相同。
+
+- [x] ⚠️ **强平价的"平仓手续费预留"口径 —— 已用 Gate.io 官方文档一手确认:预留(右列)是正确口径**
+
+      **结论(2026-08-10 复核):Gate.io 官方帮助中心当前文档(标注更新于 2025-08-19
+      UTC)的逐仓强平价公式为**
+      `Est. Liq. Price = (Entry ± Margin/ContractMultiplier/Amount) / [1 ± (MMR + Taker Fee Rate)]`,
+      **官方给出的算例直接把 `Taker Fee Rate` 代入 `0.00075` 求解**(entry=60415,
+      MMR=0.4%,margin=79.73,算出 54587.4)——与下方"预留 0.075%"这一列同构,
+      不是"可能像"、是公式与算例逐项对应。之前标注"两个帮助页对自动抓取返回
+      403,证据是二手的",这次直接用真实浏览器打开同一个 URL 成功读取到完整
+      正文,把证据强度从二手(搜索引擎摘要)升级为一手(页面原文 + 官方算例)。
+      同时实测了 Gate.io 官网的公开"强平价计算器"工具(`gate.com/futures-calculator`),
+      发现它算出的数字(BTC 多头 60000/10x/1BTC → 54158.09)**既不等于左列也不
+      等于右列**,且页面自带一行免责声明"When calculating liquidation price,
+      we ignore current position and fees"——这个计算器是面向大众的简化工具,
+      不适合拿来验证这个问题,真正权威的是帮助中心那份逐条公式+算例的文档。
+
+      **处理方式:没有改内核逻辑或悄悄改默认值**(`liquidation_fee_rate` 默认
+      仍是 0——手续费是账户/合约特有的,不该由内核替用户猜,这条设计原则见
+      `app/schemas/backtest.py::FeeConfigIn` 的文档字符串),而是把这个结论写进
+      `liquidation_fee_rate` 字段的 `Field(description=...)`(`app/schemas/backtest.py`
+      与 `app/schemas/paper.py`):对齐 Gate.io 真实强平价时应设成
+      `0.00075`(合约 taker 基准费率),对齐 Binance 则留 0(官方公式没有这一项)。
+      这样字段本身在 API 文档(OpenAPI schema)里就带着这条结论,不需要用户
+      另外去翻这份 todo.md 才知道该填什么。
+
+      原先这一项是"整条公式对不对"的开放问题。查阅两家交易所官方文档后已收敛成
+      **一个二选一的数值判定**,机制也已实现好(默认关闭),人工只需确认取哪个值。
+
+      **查到的事实:**
+      * Gate.io 帮助中心公布的逐仓破产价公式带一个 **0.075% 的清算费率**:
+        `多头破产价 = (均价 − 起始保证金/乘数/张数) / (1 − 清算费率)`;
+        全仓公式里出现的是 `(综合 MMR + 清算费率)`。
+      * Binance 官方 FAQ 的强平价公式里**没有**这一项(其页面公式为图片,
+        但术语表里只有 WB / MM / MMR / cum,无费率项)。
+      * → 这**不是**一个"我理解错了"的问题,而是**两家交易所口径本就不同**。
+
+      **交叉验证(这一步让结论可信度高了一个量级):**
+      我没有照抄公布的公式,而是从"权益必须覆盖平仓手续费"独立推导:
+      `backing + (P − entry)·q − 费率·q·P = 0` ⟹ `P = (entry − backing/q)/(1 − 费率)`,
+      空头得 `/(1 + 费率)`。**与官方公布的形式逐字同构,包括多空的不对称。**
+      两条独立路径吻合到这个程度,基本排除了"公式是凑出来的"。
+
+      **已实现的机制(默认 0,行为零变化):**
+      `InstrumentSpec.liquidation_fee_rate` 随 spec 传入(AD-2:交易所差异是数据
+      不是内核常数),注入点唯一——只加在 `position_maintenance_margin` 里,
+      全仓/逐仓/求解/级联/二分验证五条路径自动一致。代数上就是把 `mmr` 换成
+      `mmr + 费率`,式子形状不变。
+
+      **人工只需回答一个问题**:官网计算器给出的是哪一列?
+      | 合约 | 方向 | 开仓价 | 数量 | 保证金 | 不预留手续费(当前默认) | 预留 0.075% |
+      |------|------|--------|------|--------|------------------------|-------------|
+      | BTC  | 多   | 60000  | 1    | 6000   | **54162.4874**         | **54203.2622** |
+      | BTC  | 空   | 60000  | 1    | 6000   | **65802.5922**         | **65753.0655** |
+      | BTC  | 多(破产价) | 60000 | 1 | 6000 | **54000.0000**       | **54040.5304** |
+
+      两列相差 **40.77 点**(强平价)/ **40.53 点**(破产价),不存在"看不出差别"
+      的风险。若官网给的是右列,把 `liquidation_fee_rate` 设成 `0.00075` 即可,
+      **不需要改任何求解逻辑**;若是左列,当前默认已经正确。
+
+      *出处*:
+      [Gate.io 破产价与强平价计算](https://www.gate.com/help/futures/futures/27724/liquidation-price-and-bankruptcy-price-calculations)、
+      [Gate.io 维持保证金计算](https://www.gate.com/help/futures/futures/38042/maintenance-margin-calculation)、
+      [Binance USDⓈ-M 强平价计算](https://www.binance.com/en/support/faq/how-to-calculate-liquidation-price-of-usd%E2%93%A2-m-futures-contracts-b3c689c1f50a44cabb3a84e663b81d93)
+
+      ⚠️ Gate.io 的两个帮助页对自动抓取返回 403,上述 Gate 公式来自搜索引擎摘要
+      (二手),Binance 页面是直接抓取的(一手)。**证据强度不同,如实标注。**
+
+- [x] **顺带修掉一个潜伏的交叉验证缺陷(引入费率时才暴露)** ——
+      `verify_invariant_by_bisection` 的文档字符串写的是"对 `margin_surplus` 做二分",
+      但代码**内联重抄了一遍不变量**(绕过 `position_maintenance_margin`,直接调
+      domain 的 `maintenance_margin`)。费率为 0 时两份定义恰好等价,所以一直没露馅;
+      费率一旦非零,两者立刻分叉 **40.77 点**,而且旧版给出的"根"处真实余量是
+      **−40.62**(早就该强平了)而不是 0。
+
+      **交叉验证工具自己抄一份定义,是它最不该犯的错**——它存在的全部意义就是
+      提供一条独立路径,而"独立"指的是**算法独立(数值 vs 代数)**,不是
+      **不变量也另写一份**。已改为真正调用 `margin_surplus`,并且顺手让 ruff
+      报出了那个不再被用到的 import,等于给这次去重留了一个客观证据。
+
+- [x] 资金费累计与真实历史数据手算结果一致 —— BTC 90 次结算 / 29.7 天累计 −29.03 USDT,
+      与"费率求和 × 敞口"独立估算的 −3.59% 年化相互印证(引擎 −3.57%)
+- [x] 手工推算的复杂交易序列(加减仓/反手/**杠杆调整**/穿仓)与内核输出完全一致 ——
+      `test_kernel_integration.py::TestHandComputedFullSequence`,6 步全链路,
+      逐行算式写在文档字符串里可独立复核
+- [x] 合约乘数换算在整条链路(下单校验 → 撮合 → 持仓 → 保证金)中一致 ——
+      3 个乘数跨 5 个数量级的合约,对着**现实敞口**验(Task 12 的 bug 正出在这里)
+- [x] 内核为纯函数,无 IO,**静态扫描确认无交易所常量硬编码** ——
+      扫描 7 个内核文件,4 类检查(交易所名 / 交易所 import / 参数魔数 / **IO 与时钟**),
+      每类都有注入缺陷自测证明其能失败;纯度检查为本检查点新增
+
+**审阅时建议重点看的三处**(都是实测推翻了原计划的地方):
+1. Task 15 实测发现 1 —— "整数张"验收标准是错的,会禁用 ETH/SOL/XRP
+2. Task 12 实测发现 1 —— 名义价值多乘合约乘数,且**测试当初把 bug 写进了断言**
+3. Task 13 实测发现 1 —— 强平价是不动点问题,按入场档锁定求解偏差 53 点
+- [ ] **与用户一起 review 本 Phase 全部测试用例** — 这是全项目正确性的地基
+
+---
+
+## Phase 4 — 组合回测引擎与轮动策略
+
+### Task 16: 统一事件时间轴 + T+1 开盘成交 ★
+
+**Description:** 实现 `DESIGN.md §7` 的多标的事件队列:合并 BarClose / BarOpen / 标记价 / 资金费事件按时间戳有序处理;同一时刻所有标的 bar 收齐后才触发一次 `on_bar`。**核心是 AD-4 的 T+1 开盘成交模型**:`on_bar(T)` 产生的订单进入待成交队列,在 T+1 的 BarOpen 事件按开盘价成交。
+
+**Acceptance criteria:**
+- [x] 多标的 bar 严格对齐,同一时刻只触发一次 `on_bar`(所有标的合并进一个
+      `BarCloseEvent`,组合策略才能做横截面决策)
+- [x] **策略在 bar T 下的订单,成交价严格等于 bar T+1 的开盘价(加滑点)**
+- [x] **T+1 bar 缺失时订单顺延;超过 `max_deferrals`(默认 3)撤单并记录原订单**
+- [x] 上市前的标的**根本不出现**在 `BarCloseEvent.bars` 里(AD-8 幸存者偏差)
+- [x] 中途下架的标的强制平仓,且**平仓盈亏单列在 `delisted_closures`**,不混进策略成交
+- [x] 数据缺失的 bar 可见但不可交易(`bars[s] is None` 且不在 `tradable`);
+      `MissingDataStats` 按标的统计缺失率并支持阈值告警
+
+**Verification:**
+- [x] `tests/test_event_loop.py` **36 项**通过,六项验收各有专门用例;
+      全量 **643 passed**,ruff / mypy --strict 干净
+- [x] **T+1 成交断言**:构造 bar0 收盘 50000、bar1 开盘 90000(跳空 80%)的数据,
+      断言成交价 == 90000,且**穷举断言不等于 bar0 的开/高/低/收四个价格中的任何一个**
+- [x] 顺延与超时撤单:缺 2 根+上限 3 → 挺过缺口成交;缺 5 根+上限 2 → 撤单,
+      且参数化验证撤单时的顺延次数恰好是 `limit + 1`
+- [x] 下架强制平仓:断言持仓归零、记录进 `delisted_closures`、`fills` 保持为空
+- [x] **缺陷注入验证**:三种缺陷(交换 BAR_OPEN/BAR_CLOSE 优先级、用当根收盘价成交、
+      开盘事件里泄露 high/low)逐一注入,确认对应断言都会失败
+- [x] **实盘对账**:数据库里 BTC+ETH 各 800 根真实 1h K 线 → 2788 个事件、全序检查通过、
+      缺失率 0%;15 笔成交**全部**等于下一根开盘价;资金费结算 94 次
+
+**实测发现:**
+
+1. **⚠️ `margin_tiers` 表从来没有被写过——整条数据库路径下的回测是跑不起来的。**
+
+   表在(Task 3 建的)、适配器能取(Task 5 的 `fetch_margin_tiers`)、内核要用
+   (Task 12/13),但**中间没有任何代码把档位写进库**:`InstrumentRepository`
+   只有读档位的 `get_by_symbol`,没有写档位的方法;回填服务(Task 6)回填四类
+   行情数据,唯独不碰档位。实测 `SELECT count(*) FROM margin_tiers` = **0**。
+
+   后果是:任何从数据库驱动的回测,会在**第一次强平判定**时抛
+   `MissingMarginTiersError`。而这正是 Task 12 刻意设计的行为——档位缺失时
+   拒绝计算,而不是当作 0(当作 0 会让强平永不触发,回测曲线照画不误)。
+   **所以这个断链不是被内核容忍了,是被内核拦住了**,只是一直没人走到那一步。
+
+   这类"每一层单独看都完整、串起来才发现中间少一环"的问题,**只有真的把
+   端到端跑通才会暴露**——单元测试全绿(643 passed)、每个模块的实盘验证也
+   都通过,唯独没人从数据库读档位喂给内核。
+
+   已补:`InstrumentRepository.upsert_margin_tiers`(**先删后插**而非 upsert——
+   交易所会调整档位**数量**,按主键 upsert 会把多余的旧档留下,形成新旧混杂、
+   边界不连续的档位表,而边界连续性正是强平价可解的前提)+ 回填服务在写合约时
+   一并拉取并落库,报告里单列"档位失败"一节(行情有、回测不可用,必须显眼)。
+   实测重跑回填:**38 档 / 2 个合约**写入成功,端到端随即跑通。
+
+2. **同一时刻的事件顺序是本任务最关键的设计,`BAR_CLOSE` 必须排在 `BAR_OPEN` 之前。**
+
+   一根 bar 的收盘时刻与下一根的开盘时刻是**同一瞬间**。若开盘排在收盘之前,
+   策略这一刻下的单就赶不上这个开盘,要等到再下一根成交——**T+1 悄悄退化成 T+2**,
+   凭空多出一根 bar 的延迟,而且从结果上完全看不出来。完整顺序与逐条理由写在
+   `EventPriority` 里,并且每一对都有专门的断言:
+   `BAR_CLOSE(0) < BAR_OPEN(1) < FUNDING(2) < MARK_PRICE(3) < DELISTING(4)`。
+
+   其中 `FUNDING < MARK_PRICE` 直接来自 Task 14 的实测发现(资金费扣款本身
+   足以触发强平),先判强平会漏掉这类爆仓。
+
+3. **待成交订单被喂的是一根"四价相等于开盘价"的合成 bar。** 不是把真 bar 传进
+   `match_order` 再只用 open —— 而是**在数据上就让它拿不到** high/low/close。
+   这样即使日后有人往撮合里加了基于 high/low 的触发判断,也无法经由这条路径
+   读到未来信息。防线做在数据结构上,不是做在"记得只用 open"的自觉上。
+
+4. **真实连续行情有 54.1% 的 bar 满足 `close[N] ≠ open[N+1]`** —— 剩下 45.9%
+   两者完全相等,那些样本**在原理上无法区分**"用了下根开盘"和"用了当根收盘"。
+   所以实盘对账只能作为佐证,**结构性的断言必须靠人造跳空的单元测试**
+   (本任务构造了 80% 的跳空,差异大到任何一处用错价格都会立刻显形)。
+
+   写验证脚本时我自己先踩了这个坑:最初的断言写成
+   `成交价 == 下根开盘 且 != 当根收盘`,在真实数据上有 6/15 笔报 ✗——
+   而那 6 笔恰恰是 `close == open` 的连续样本,**引擎完全正确,是断言本身
+   对真实数据不成立**。修正为只断言 `成交价 == 下根开盘`,并单独统计有区分力的
+   样本数,让证据强度显式可见。
+
+**Dependencies:** Task 15 · **Scope:** M · ★ 关键 · **Status: ✅ 完成**
+
+---
+
+### Task 17: 策略上下文与无未来函数防护 ★
+
+**Description:** 实现 `Context` / `BarView` / `HistoryView` / `PortfolioView`,以及 `ctx.set_leverage()`(AD-5)。**在结构上保证** `ctx.history` 只能访问 `<= ctx.now` 的数据,而非依赖策略作者自觉。这是防未来函数的第二道防线(第一道是 Task 16 的 T+1 成交)。
+
+**Acceptance criteria:**
+- [x] `ctx.history(symbol, field, lookback)` 返回 numpy 数组,由**游标**严格截断到 `ctx.now`
+- [x] 未来数据在**公开 API 上无路径可达**(而非运行时警告),返回值为只读视图
+- [x] `ctx.portfolio` 反映持仓/权益/可用保证金/维持保证金/保证金率/**各仓位当前杠杆**/强平价
+- [x] `ctx.set_leverage()` 失败返回 `False` 并记录 `LeverageAttempt`,**不抛异常**
+
+**Verification:**
+- [x] `test_no_lookahead.py` 14 项 + `test_context.py` 25 项;全量 **682 passed**,
+      ruff / mypy --strict 干净
+- [x] **对照实验**(见实测发现 1):作弊版赚 **15,423**,诚实版只赚 **23.46(0.2%)**,
+      加真实 taker 费率后 **−4,345**
+- [x] `lookback` 越界返回**更短数组**而非补 NaN;游标越界抛 `LookaheadError`;
+      只读数组写入抛 `ValueError`;未知字段/非正 lookback 均拒绝
+- [x] **内存实测**:单标的 800 根 × 5 字段 = 31.2 KB;外推 20 标的 × 1 年 1h(8760 根)
+      = **6.7 MB**,全程峰值 1.36 MB —— **AD-3「全量面板可常驻内存」的假设成立**,
+      且留出一个数量级余量(测试断言 < 50 MB)
+- [x] **实盘验证**:真实 BTC+ETH 各 800 根 → 2932 事件、193 笔成交、194 次资金费、
+      16 次杠杆调整全部接受;**`history[-1] != 当根收盘价` 的违规次数 = 0**
+
+**实测发现:**
+
+1. **⚠️ 「只有能看到未来才能盈利的策略」第一版根本赚不到钱 —— 而原因揭示了
+   AD-4 一个比预想更强的性质。**
+
+   第一版的作弊策略偷看「下一根涨还是跌」,结果只赚了 **494**(几乎等于零),
+   `test_cheating_version_makes_a_large_profit` 直接失败。查下去才明白:
+
+   ```
+   在 bar i 收盘下单 → 在 bar i+1 的**开盘价**成交 → 盈亏取决于 i+1 之后的走势
+   ```
+
+   预测「i → i+1 的涨跌」**毫无用处**,因为等你成交时那段行情已经走完了。
+   要靠作弊赚钱,必须预测「i+1 → i+2」,即**成交之后**的那一段。
+
+   **也就是说:T+1 成交模型让「能看到下一根」这件事一文不值。** 真正危险的是
+   能看到两根之后。这不是我设计时就想到的,是被一个失败的测试逼出来的——
+   而它反过来说明防线不能只挡一根,必须是「游标之后的一切都看不到」。
+
+   修正作弊版看两根之后,对照实验才成立:
+
+   | | 已实现盈亏 |
+   |---|---|
+   | 作弊(看到成交后那一段) | **+15,423.34** |
+   | 诚实(只有 `ctx.history`) | **+23.46**(作弊的 0.2%) |
+   | 诚实 + 真实 taker 费率 | **−4,345.05** |
+
+2. **「断言它无法盈利」本身是不充分的验收标准,必须配一个对照组。**
+
+   一个什么都不做的策略也「无法盈利」。所以测试先证明**这个测试有牙齿**——
+   把未来数据直接喂给同一个策略,它必须赚得盆满钵满;如果连作弊都赚不到,
+   那「没赚到」就什么都说明不了。两步都做,结论才成立。只做第二步是这类
+   「防护测试」最常见的自欺形式。
+
+   价格序列刻意用**固定种子的随机游走**:若序列本身有可从历史推断的规律,
+   「诚实版赚了钱」就无法区分是防线失效还是策略真学到了东西。
+
+3. **游标的推进时机就是这道防线本身。** 在 `_run_strategy` 里、调用策略**之前**
+   推进到「含这一根」,于是 `ctx.history(s,"close")[-1]` 恰好是刚收盘那根,
+   下一根还没被计入。**推早一格是未来函数,推晚一格是策略看不到刚收盘的数据。**
+   有专门用例断言「游标每根恰好推进一格」(长度序列 1,2,3,4,5,5,5,…)。
+
+4. **把「结构上保证」的边界如实写清楚,不声称做不到的「不可能」。** 本模块能保证的是:
+   公开 API 无一条路径能返回未来数据、返回值只读、越界返回更短数组。它**不是沙箱**
+   ——策略作者执意去读 `_panels` 私有属性或自己查数据库,拦不住。这道防线拦的是
+   **无意的**未来函数(顺手多切一格、忘了偏移一位),而那才是实际发生的绝大多数。
+
+5. **切片返回视图而非副本**,有断言守着(`data.base is not None`)。否则每根 bar
+   复制一次历史,回测退化成 O(n²) 的内存搅动 —— 在 8760 根 × 20 标的的规模上
+   这不是理论问题。
+
+6. **顺带修正了一处测试夹具的不现实设定。** `test_liquidation_prices_are_computed_live`
+   最初用「10 万钱包撑 6 万敞口」的账户,强平价返回 `None` 导致失败——但**引擎是对的**:
+   保证金足以覆盖跌到零的全部损失,这个仓位确实爆不掉,Task 13 刻意返回 `None`
+   而不是负价格。改用较薄的保证金,并**额外补了一条用例**把「爆不掉时返回 None」
+   这个行为正面钉住。
+
+**Dependencies:** Task 16 · **Scope:** M · ★ 关键 · **Status: ✅ 完成**
+
+---
+
+### Task 18: 调仓器 (Rebalancer) ★
+
+**Description:** 目标权重 + 当前持仓 + 合约规则 → 订单列表。这是轮动策略最容易出错的环节:必须处理 **`contract_size` 张数换算**、`qty_step` 取整、`min_notional` 门槛、可用保证金约束、调仓顺序(先减后加,避免中途保证金不足)。
+
+**Acceptance criteria:**
+- [x] 目标权重正确转换为增量订单。⚠️ ~~经 `contract_size` 换算为整数张~~ ——
+      **这条描述沿用了 Task 15 已被实测推翻的说法**,实际判据是"落在 `qty_step` 上"
+      (ETH/SOL/XRP 等 15 个合约允许 0.1 张)。已按正确判据实现。
+- [x] **调仓顺序:先平/减仓释放保证金,再开/加仓**,且加仓额度按**减仓之后**的
+      可用保证金计算
+- [x] 保证金不足时**按比例**缩减(保住组合相对形状),记录 `scaled_down` 与被砍掉的标的
+- [x] 权重变化小于阈值(默认 0.5%)时不产生订单
+- [x] 合约粒度导致达不成目标时记录实际权重与目标权重的偏差
+
+**Verification:**
+- [x] `tests/test_rebalancer.py` **33 项**通过;全量 **715 passed**,ruff / mypy --strict 干净
+- [x] 覆盖:朝零取整(多空双向)、最小下单量/最小名义价值、保证金不足按比例缩减、
+      先减后加顺序、微小权重变化过滤、空 targets 全平、可复现性
+- [x] **用 Gate.io 真实合约参数**验证:BTC(乘数 0.0001)/ETH(0.01)/SOL(1)/
+      DOGE(10)/XRP(10)五等分组合,1 万 USDT 账户下逐标的偏差均 ≈ −2.0%
+- [x] 保证金紧张场景:把计划**按序**逐单应用,每一步之后断言账户未进入强平状态;
+      并有反证用例——倒序执行的中途可用保证金更低
+
+**实测发现:**
+
+1. **⚠️ 「2% 的权重偏差」不是精度损失,是保证金缓冲的直接后果 —— 两个误差源
+   的标度方向恰好相反。**
+
+   实盘验证时发现:五等分组合(权重合计 1.0)的偏差在账户从 1 千涨到 100 万的
+   过程中**恒为 2.0%,完全不收敛**。合约粒度误差本该随资金增大而变小,不收敛
+   说明另有原因。把缓冲设成 0 再跑一遍,真相立刻分离:
+
+   | 账户资金 | 含缓冲(默认 10%) | 缓冲=0(纯粒度) |
+   |---|---|---|
+   | 200 | 5.400% | 1.7500% |
+   | 1,000 | 2.480% | 0.2900% |
+   | 10,000 | 2.042% | 0.0710% |
+   | 100,000 | 2.006% | 0.0053% |
+   | 1,000,000 | 2.000% | **0.0002%** |
+
+   **权重合计 1.0 × 杠杆 1 需要占满全部保证金,被 10% 的缓冲按 0.9 缩减,
+   于是每个 20% 变成 18%。** 粒度误差随资金增大收敛到 0,缓冲误差恒定为
+   `权重 × 缓冲`。已把这个关系写成两条不变量断言,免得日后有人看到 2% 就
+   去"修"精度;`DEFAULT_MARGIN_BUFFER` 的注释里也写明了这个代价。
+
+2. **测试抓到一个真实的静默失败:目标被粒度抹成 0 时什么也不记录。**
+
+   1000 USDT 账户、目标权重 0.5、合约 min_qty=1 手 → 目标数量 0.0083 手,
+   取整后是 **0**。我的实现里 `delta == 0` 的早退分支把它连同"无需调整"
+   一起静默跳过了 —— 而这恰恰是**最该被看见**的一种偏差:策略以为自己持有
+   50% 仓位,实际是 0%。
+
+   已修:目标非零但取整后为 0 时,记录"合约粒度够不着"。这个 bug 是测试
+   先写、实现后跟的直接产物 —— 如果先写实现再补测试,大概率会顺着实现
+   把这条也写成"预期跳过"。
+
+3. **取整必须朝零,不能用 `floor`。** `orders.round_qty` 是向下取整且只收
+   无符号量;直接拿它处理带符号的目标数量,−1.50001 会变成 −2,**空头敞口
+   被放大**。调仓永远只能朝"更小的敞口"取整,所以对绝对值取整再还原符号。
+   有专门用例覆盖多空两侧,并把"取整绝不放大敞口"这条原则本身写成断言。
+
+4. **「先减后加」的判据是名义敞口的绝对值变化,不是 delta 的符号。**
+   空头减仓的 delta 是**正数**、多头减仓是负数——按符号分类会把两者拆散,
+   让空头减仓被错当成加仓排到后面。有专门用例守这个。
+
+5. **保证金不足时按比例缩减,而不是砍掉其中几个。** 按比例保住了组合的
+   **相对形状**——轮动策略要的是"这几个标的按这个比例持有";砍掉一个会让
+   实际组合变成策略从未打算持有的东西。代价是每个标的都略微欠配,但那是
+   可度量、可报告的偏差(`scaled_down`),而不是一个静默的结构改变。
+
+6. **四个测试夹具的失败源自同一个我自己写的问题:`account()` 把所有标的的
+   开仓价都硬编码成 60000。** ETH 在 3000 的标记价下于是背着 −114,000 的
+   浮亏,权益直接变负,调仓器正确地拒绝在负权益下工作。**引擎是对的,
+   夹具是错的。** 改成"开仓价默认等于该标的的基准标记价"(初始浮盈为零),
+   想测浮盈浮亏就显式传不同的 marks。
+
+**Dependencies:** Task 17 · **Scope:** M · ★ 关键 · **Status: ✅ 完成**
+
+---
+
+### Task 19: 轮动策略基类 + 示例策略
+
+**Description:** 实现 `DESIGN.md §5.3` 的 `RotationStrategy`:声明式 `rank()` + 引擎自动完成选 top_n → 权重分配(等权/逆波动率/风险平价/得分比例)→ 调仓。附两个示例策略:动量轮动、资金费率套利。
+
+**Acceptance criteria:**
+- [x] 策略作者只需实现 `rank()`,其余由基类处理(选 top_n → 算权重 → 调仓)
+- [x] 四种权重方案均正确,权重和为 1(多空时按总敞口归一化,再由 leverage 缩放)
+- [x] 调仓周期支持 `1d`/`1w`/`4h` 等任意 `<数字><单位>`;
+      ⚠️ **cron 未实现**,改为支持谓词函数(严格更通用,且不引入依赖)
+- [x] 三个示例策略(动量轮动、波动率调整动量、资金费 carry)在多标的池上跑通
+
+**Verification:**
+- [x] `tests/test_rotation.py` **47 项**通过;全量 **762 passed**,ruff / mypy --strict 干净
+- [x] 四种权重方案**逐一数值验证**:等权、按分平移归一化(手算 13/19、6/19、0)、
+      逆波动率(手算 100/175、50/175、25/175)、风险平价(**直接验等风险贡献**)
+- [x] **10 标的 × 8760 根 1h(一年,87,600 根 K 线)完整跑通**,三种配置均无异常:
+      26,280 个事件、构建 0.23s、单次回测 **0.17–0.24s**(AD-3 "纯 Python 够用"再次证实)
+
+**实测发现:**
+
+1. **⚠️ 风险平价的朴素迭代**不收敛**,而且失败方式是"悄悄退化成等权"。**
+
+   教科书式的不动点迭代 `w_i ← 1/(Σw)_i` 不动点是对的,但**迭代本身以周期 2
+   振荡**。跑满 500 次(偶数)恰好回到起点的等权:
+
+   ```
+   对角协方差 diag(0.01, 0.04, 0.16),起点等权
+     朴素迭代:[1/3,1/3,1/3] → [0.762,0.190,0.048] → [1/3,1/3,1/3] → …  永不收敛
+     正确答案:                [0.571,0.286,0.143]                      (= 逆波动率)
+   ```
+
+   **等权是一个看起来完全合理的输出**,所以"权重和为 1""每个权重都在 (0,1)"
+   之类的表面性质测试**永远发现不了它**。抓住它的是
+   `test_equal_risk_contribution_is_actually_achieved` —— 直接验算法的**定义**
+   (各标的风险贡献 `w_i·(Σw)_i` 是否真的相等),而不是验它的副产品。
+
+   修法是加**几何阻尼** `w_i ← sqrt(w_i/(Σw)_i)`:不动点不变,但把对数空间的
+   步长减半,消掉了振荡。对角情形一步收敛。
+
+   这也是四种权重方案里唯一一个"不验定义就测不出错"的:等权/按分/逆波动率
+   都能直接手算比对,只有风险平价必须验它自己的定义。
+
+2. **`INVERSE_VOL` 与 `RISK_PARITY` 必须是两个不同的算法,否则枚举并列它们
+   就是误导。** 前者 `w ∝ 1/σ` 完全忽略相关性;后者用协方差,会自动压低
+   高度相关的一组标的的合计权重。有两条互补的用例钉住这个关系:
+   * 相关性为 0 时两者**必须一致**(这是"逆波动率 = 朴素风险平价"的确切含义)
+   * 相关性不为 0 时两者**必须不同**(构造 A/B 高度相关、C 独立,风险平价给 C 更高权重)
+
+3. **内核纯度扫描器第四次拦下我自己**,这次是 `RebalanceSchedule.__init__` 里
+   为了提前校验周期字符串而调用的 `datetime.now()`。**它是对的**:策略必须是
+   确定性的,读当前时刻会让同一份输入在不同时候产出不同结果,回测就不可复现了。
+   改成不依赖时钟的字符串解析。
+
+   它同时还拦下了周期表里的 `8`(来自 `"8h": timedelta(hours=8)`)。这个字面量
+   在语义上是"调仓周期标签"而非"资金费结算周期",属于误报——但**我没有给扫描器
+   开口子**,而是把整张枚举表换成通用的 `<数字><单位>` 正则解析。结果是字面量
+   根本不存在了,顺带支持任意周期(`30m`/`3d`/…),比原来更灵活。
+
+4. **换手成本是压倒性的,而且这套系统能把它量化出来。** 同一份数据、同一个
+   动量信号,只改调仓周期:
+
+   | 配置 | 成交笔数 | 手续费 | 已实现盈亏 | 净额 |
+   |---|---|---|---|---|
+   | 1d 调仓 | 1,275 | **27,639** | 107,700 | 80,061 |
+   | 1w 调仓 | 250 | **7,367** | 149,169 | 141,802 |
+
+   手续费差了 3.75 倍。这与 Task 15 的实测(taker 0.075% vs maker −0.01%,
+   日均一次开平的年化差异 62%)是同一件事的两个侧面:**在加密永续上,
+   换手率本身就是一个一阶的策略参数**,不是实现细节。
+
+5. **⚠️ 上表的盈亏数字不能当作策略有效性的证据。** 验收用的是**合成数据**,
+   而且我刻意给 10 个标的安排了单调递减的漂移(S00 最强 → S09 最弱)——
+   动量策略在这种数据上必然盈利,那是构造出来的,不是发现的。
+   这一轮只证明了**管道能跑通**(无异常、无强平、无撤单、权重偏差 < 0.2%),
+   策略是否有效要等 Task 20 的绩效归因 + 真实数据才谈得上。
+
+6. **示例策略里的 `FundingCarry` 有一个必须写明的局限。** 它裸露着方向性风险:
+   收到的资金费很可能被价格波动吞掉,而极端费率往往正是单边行情的伴生现象。
+   真正的资金费套利要用现货或反向合约对冲掉 delta,**而本项目明确不接现货**。
+   把这个局限写进文档字符串,好过让使用者以为它是个可以直接用的中性策略。
+   它的 `rebalance = "8h"` 同理:Task 14 实测 38% 的合约是 4h 结算,组合持有
+   多个结算周期不同的合约时,**不存在**一个能同时对齐所有标的的调仓周期。
+
+**Dependencies:** Task 18 · **Scope:** M · **Status: ✅ 完成**
+
+---
+
+### Task 20: 绩效指标与盈亏归因
+
+**Description:** 实现 `DESIGN.md §7` 的全部指标,含期货特有指标(资金费收支、手续费、强平次数与损失、最大保证金占用率、杠杆时序),以及盈亏归因分解。
+
+**Acceptance criteria:**
+- [x] 基础指标(夏普/索提诺/最大回撤/Calmar/胜率/盈亏比/换手率)计算正确
+- [x] 期货特有指标全部输出,含**杠杆使用时序**(AD-5:必须能看出收益靠 alpha 还是靠加杠杆)
+- [x] 盈亏归因恒等式成立:`总盈亏 = 价格盈亏 − 手续费 − 资金费 − 强平损失`(误差在 Decimal 精度内)
+- [x] 数据降级情况(如标记价缺失回退收盘价、订单顺延成交)在报告中显式标注
+
+**Verification:**
+- [x] `pytest backend/tests/test_metrics.py` 通过 — 用已知收益序列验证每个指标数值
+- [x] **归因恒等式测试**:随机生成的交易序列,断言分解结果与总盈亏严格相等
+- [x] 杠杆时序测试:构造一个中途加杠杆的策略,断言报告能反映杠杆变化区间
+
+**Dependencies:** Task 19 · **Scope:** M
+
+**实测发现:**
+
+1. **索提诺比率算错了,而且错得"看起来很合理"** —— 全任务最重要的一条。
+   第一版用 `np.std(负收益, ddof=1)` 当下行标准差。那度量的是**亏损之间的
+   离散程度**,不是亏损的**大小**。反例:一个每两期稳定亏 5% 的策略,负收益
+   全部相等 → `std = 0` → 下行风险为零、索提诺无法计算。
+   正确定义(Sortino & Price 1994)是
+   `下行标准差 = sqrt( (1/N) · Σ min(rᵢ − MAR, 0)² )`,两处关键差别:
+   平方项相对 **MAR** 取(不是相对负收益自己的均值),分母是**总期数 N**
+   (不是负收益的个数,否则"少亏但亏得狠"和"经常亏"无法区分)。
+   真实数据上修正前后:**−0.5224 → −0.5654**。
+   *为什么原来的测试没抓到:* `test_sortino_only_penalises_downside` 只断言
+   了"索提诺 ≥ 夏普"这个**表面性质**,三种写法全都满足。换成直接对着公式
+   独立算一遍、并断言结果**不等于**那两个错误写法,才有区分力。
+
+2. **"归因恒等式必须逐位精确相等"这条验收标准本身是错的。**
+   `Decimal` 默认上下文是 28 位有效数字,**每次加法都按此舍入**。引擎的钱包
+   从期初余额(如 100000)起累加,归因分项从 0 起累加 —— 同一串数、同样的
+   顺序,只因中间结果量级不同,末位就不同:
+   ```
+   从 5000 累加 400 项再减 5000 : -61.536202877126101924285711
+   从 0     累加同样 400 项      : -61.53620287712610192428571433
+   ```
+   而且持仓均价那一步是除法(`总成本 / 数量`),结果本就可能是无限小数,
+   **精确相等在原理上做不到**。
+   改成按量级缩放的相对容差(1e-18)。**关键是证明它没被放宽到掩盖真问题**:
+   10 万量级账户上实测检出下限 **1e-12**,而实际舍入噪声是 **1e-24** ——
+   中间隔着十二个数量级,一分钱的漏记都远在检出范围内。
+   `test_tolerance_still_catches_real_missing_paths` 把这个检出能力钉死了。
+
+3. **`最大保证金占用率` 目前不是一个风险指标。** 真实数据回测显示 0.50%,
+   看着极其安全,实际上是因为引擎在 `engine.py:260` 给新仓位默认套用
+   `spec.max_leverage` —— 真实 Gate.io BTC 是 **200x**。策略侧的
+   `RotationStrategy.leverage = 1` 是**组合总敞口**,与每仓位的**保证金杠杆**
+   是两回事,同名不同义。全仓模式下强平由维持保证金决定,所以这不影响强平
+   行为,但这个数字会让任何人误判风险。
+   → **留给 Task 21**:回测配置需要显式的杠杆参数,不能默认吃满交易所上限。
+
+4. **测试夹具造了一个引擎永远产生不了的账户,归因检查当场抓住。**
+   `_result_with_curve` 早期把 `wallet_balance` 直接设成权益曲线末值,于是
+   钱包凭空多出 200 而没有任何成交能解释 → `AttributionMismatchError`。
+   **报错是对的**:权益上涨来自浮盈,钱包不该变。这条检查的价值在此得证。
+
+5. **真实数据端到端(Gate.io BTC+ETH,各 10,013 根 1h K 线,541 条资金费):**
+   30,871 个事件、219 笔成交、1,082 次资金费结算、0 次强平。
+   归因残差 **2.25E-22**(容差 2.47E-15)✓。
+   五个指标全部与**另写一遍的 numpy 实现**吻合到 1e-15:
+   总收益 −31.08%、年化 −27.79%、夏普 −0.4058、索提诺 −0.5654、最大回撤 60.95%。
+   (动量轮动在这段行情上亏钱 —— 与 Task 19 记录的"加密市场反转很凶"一致。)
+   *库里目前只回填了 BTC/ETH,所以 `top_n=3` 实际只选出 2 个标的。*
+
+---
+
+## Phase 5 — 回测 UI
+
+### Task 21: 回测任务 API
+
+**Description:** `POST /api/backtests`(策略+参数+标的池+时间范围+费率/滑点/杠杆配置,异步执行)、`GET /api/backtests/{id}`、`GET /api/backtests`。任务队列执行,结果落库。
+
+**Acceptance criteria:**
+- [x] 提交立即返回 id,状态 pending → running → completed/failed,含进度百分比
+- [x] 结果含权益曲线、成交明细、调仓明细、全部绩效指标、盈亏归因
+- [x] **相同参数重复运行结果完全一致**(确定性)
+- [x] 失败任务记录完整错误信息,不影响其他任务
+
+**Verification:**
+- [x] `pytest backend/tests/test_backtest_api.py` 通过,含失败任务处理
+- [x] 同一配置连续提交两次,断言结果哈希相同
+
+**Dependencies:** Task 20 · **Scope:** M
+
+**实测发现:**
+
+1. **Task 19 遗留的一个"接线债"补上了:`FundingCarry` 原来收不到未持仓标的的
+   费率。** `_settle_funding` 原本只对**已持仓**标的结算资金费(`symbol not
+   in self.account.positions: continue`),资金费套利类策略却恰恰要在**建仓
+   之前**比较整个标的池的费率才能选出该做多哪个。加了 `FundingRateAware`
+   协议(`isinstance` 结构化检查,不硬耦合具体策略类),把 `event.rates`
+   **全量**转发给实现了 `update_rates()` 的策略。决定性测试:构造一个
+   **完全空仓**的账户,断言收到的费率字典不为空——若接线沿用旧的持仓过滤
+   逻辑,空仓时会收到空字典,`FundingCarry` 永远排不出候选。
+
+2. **`最大保证金占用率` 问题(Task 20 finding #3)的真正修复,并在真实
+   环境验证。** `BacktestConfig.default_leverage`(默认 1)取代了开仓处硬编码
+   的 `spec.max_leverage`,超过合约上限时钳制而不是放行非法杠杆。用真实
+   Gate.io BTC/ETH 数据、通过**真实的 API + arq worker + Redis**(不是直接
+   调函数)提交 `"leverage": 3` 的回测,结果里 `leverage_series` 精确显示
+   `{BTC: 3, ETH: 3}`——不再是隐式拉满的 200x。
+
+3. **动态构造策略类时,"先 `cls()` 再赋值给实例"是一个真实的坑,而不是
+   假设。** `RotationStrategy.__init__` 在构造那一刻用 `self.rebalance`
+   建好 `RebalanceSchedule`;若在构造后才覆盖实例属性,调度器仍按旧周期跑,
+   配置校验能通过、`build_strategy()` 也不报错,但调仓频率**完全没变**——
+   这是一个只有跑起来比较行为才能发现的错误("配置生效检查"那类坑的又
+   一例)。用 `type(name, (cls,), overrides)` 动态子类在构造前覆盖类属性,
+   规避了这个问题;`test_overridden_rebalance_actually_changes_the_schedule`
+   直接比较两种周期下的调仓触发次数,而不是只读属性值。
+
+4. **一开始为"进度百分比"这条验收项设计的方案本身有 bug,构建过程中
+   发现并推翻重来。** 第一版用 `asyncio.to_thread` 跑同步的 `engine.run`,
+   配一个独立协程每隔几秒轮询进度写库。问题出在轮询协程内部直接调用
+   `get_sessionmaker()`——这个函数连的是**真实开发库**,而不是测试注入的
+   `db_session`。结果是:`_execute(session, run)` 表面上接受注入的 session、
+   看起来完全可测,实际执行时会在背后悄悄开一个连到生产库的连接,试图更新
+   一个只存在于测试库、且测试结束就回滚掉的 `run_id`——这正是
+   `tests/conftest.py` 开头那段话点名警告的"测试结果不该取决于打到了哪个库"
+   的翻版,只是这次是我自己在新代码里重新引入的。撤掉了整套线程+轮询机制,
+   改成诚实的粗粒度进度(0 = pending/running,100 = completed),不再假装
+   有实时子进度。**这里的教训是过程性的**:在工具(shell)长时间不可用、
+   无法即时跑测试的情况下写代码,更容易把"看起来对"的设计当成"测过的"
+   设计——事后靠仔细通读发现了这个问题,但更应该做的是压缩这类有状态/
+   有并发的设计,而不是事后靠读代码查。
+
+5. **真实数据端到端(通过实际 HTTP API + arq worker + Redis,不是直接调用
+   函数):** Gate.io BTC/ETH,窗口 2025-07-27→2026-08-06(9,001 个 1h 采样
+   点)。动量轮动 top_n=2、3× 杠杆、10 万本金:总收益 −47.10%、Sharpe
+   −0.98、最大回撤 60.95%、372 次调仓、185 笔成交、资金费收支相抵后净支出
+   243.88。归因残差 −2.6E-22,与 Task 20 记录的舍入量级一致。**同一份配置
+   完整走一遍提交→排队→执行→落库→查询的全流程两次,结果序列化后逐字节
+   相同**——确定性验证不是在单元测试的构造场景下做的,是在真实基础设施上做的。
+   另外验证了失败隔离:先提交一个必然因数据窗口越界而失败的任务(完整
+   traceback 正确落库到 `error` 字段,JSON 转义无误),紧接着提交的两个
+   正常任务不受影响,干净完成。
+
+---
+
+### Task 22: 前端回测界面
+
+**Description:** 策略选择与参数表单、标的池选择、费率/滑点/杠杆配置、执行进度、结果展示(权益曲线 + 回撤曲线 + 绩效卡片 + **盈亏归因图** + 调仓明细表 + 成交明细表)。
+
+超过 5 文件,按计划拆成两块:**22a(配置表单 + 提交/轮询)** 和
+**22b(结果展示:权益曲线/基准对比/归因图/杠杆时序/调仓明细/成交明细)**。两块都已完成。
+
+**Acceptance criteria:**
+- [x] 参数表单由策略的 `params_schema` 动态生成 —— 22a
+- [x] 权益曲线可与基准(买入持有 BTC)对比 —— 22b
+- [x] **盈亏归因以堆叠图展示**:价格盈亏 / 手续费 / 资金费 / 强平损失 —— 22b
+- [x] **杠杆使用时序图**,与权益曲线共享时间轴 —— 22b
+- [x] 调仓明细可按时间查看每次调仓的目标权重、实际成交、**权重达成偏差** —— 22b
+
+**Verification:**
+- [x] `npm run test` 通过(表单校验与结果渲染)—— 183 个用例
+- [x] 浏览器完整跑一次动量轮动策略回测并查看全部结果视图
+
+**Dependencies:** Task 21 · **Scope:** M-L — 若超 5 文件,拆为 22a(配置表单)/ 22b(结果展示)
+
+**实测发现(22a):**
+
+1. **`refetchInterval` 在浏览器后台标签页会静默停掉——真实浏览器验证抓到的,
+   单元测试完全测不出来。** TanStack Query v5 默认 `refetchIntervalInBackground:
+   false`,`document.visibilityState !== "visible"` 时暂停轮询。用 vitest+jsdom
+   跑的组件测试里标签页恒为 "visible",这条路径永远不会被触发,**全部
+   132 个用例当时都通过**,直到真拿 Chrome DevTools 风格的 Browser 工具跑一遍
+   提交流程:自动化标签页处于 `hidden` 状态,进度永远停在提交那一刻的
+   "pending (0%)",尽管后端几百毫秒就跑完了——`GET /api/backtests/{id}`
+   在数秒内只发出过一次。这是那类"看起来测过、实际路径没被覆盖"的问题,
+   只有真机验证才挡得住。加了 `refetchIntervalInBackground: true`,并补了
+   一条把 `document.visibilityState` 钉在 `hidden` 的回归测试锁住这个行为。
+   *对真实用户的意义*:提交回测后切去别的标签页等结果是完全正常的操作,
+   之前的实现会让进度条在这种情况下直接冻结。
+
+2. **内置策略按 `sorted(REGISTRY)` 返回,不是任务描述里隐含的"动量轮动
+   排第一"。** 后端 `list_strategies()` 按 key 字母序排:`funding_carry` <
+   `momentum_rotation` < `volatility_adjusted_momentum`,所以前端默认选中
+   的是资金费率套利,不是动量轮动。这不是 bug(默认选"字母序第一个"是
+   合理且确定性的行为),但写测试 fixture、做浏览器验证时都得显式选择
+   策略/交易所,不能假设默认值是"最常用"的那个——`BacktestForm.test.tsx`
+   里因为这个假设错了一次,连带 6 个用例失败,修法是显式 `selectOptions`
+   而不是依赖默认排序。
+
+3. **手续费在前端也不给默认值,呼应后端 `FeeConfigIn` 的设计决定。**
+   maker/taker 费率是必填字段,留空会被客户端校验拦下(与提交时的服务端
+   校验重复,但避免了一次无谓的 422 往返)——原因写进了错误提示本身:
+   "必填,且必须是数字——手续费不猜默认值"。
+
+4. **起止日期用 `<input type="date">` 换算成 UTC 零点,不用
+   `datetime-local`。** `datetime-local` 在浏览器本地时区解释输入且不带
+   时区信息,会让回测窗口随用户系统时区悄悄漂移几个小时——对一个通篇
+   强调"时间正确性"的项目(AD-4/AD-8)这是不该踩的坑,所以在设计阶段
+   就选了明确无歧义的方案。
+
+**实测发现(22b):**
+
+5. **"买入持有 BTC"基准对比不能一次性拉完——`/api/klines` 单页上限
+   5000 根,真实一年期 1h 窗口有 9000+ 个权益采样点。** 而且 `load_klines`
+   在 `start`+`limit` 同时给定时**从最新一端往回取**,超出 `limit` 的部分
+   会静默丢掉靠近 `start` 的那一段——图会显示成"基准从回测中途才开始",
+   看起来正常实则是错的。做法是照抄 `KlineChart.tsx` 已有的翻页合并模式,
+   从 `end` 往回分页拉、按 `open_time` 去重,直到覆盖到 `start` 或触达页数
+   上限(有上限就显式提示"基准历史被截断",不悄悄吞掉)。**真实浏览器验证
+   确认了这条路径**:9001 点的窗口用了 3 页(5000+3999+…)、请求的 `end`
+   逐页从 `2026-08-06` 退到 `2025-07-27`,第三页因为已经覆盖到 `start`
+   正常停止而不是撞页数上限,`truncated` 标志也确实是 `false`。
+
+6. **`lightweight-charts` 用 canvas 画图,jsdom 没有 canvas,浏览器截图
+   工具在这个环境里对滚动后的画面也不稳定(整个会话里反复出现空白
+   截图,与本次改动无关)。** 验证图表真的画出了东西,靠的不是看图,是
+   直接读 DOM 里的 `<canvas>` 元素:三个 pane(权益+基准 393px、回撤
+   195px、杠杆时序 195px)对应 15 个 canvas 层,每层 `toDataURL()` 的
+   长度都是几千到七万字节量级(不是空白画布的几十字节)——这是比"看着
+   像"更硬的证据。归因柱状图同理,直接读 `style.height`:价格盈亏那根
+   （数值最大)是 160px 满高,强平损失(数值为 0)是 0px,比例关系正确。
+
+7. **归因图里资金费成本/手续费/强平损失的柱子要整体取负号**,不能直接
+   照抄 `Attribution` 的数值画——它们在归因恒等式里是被**减去**的项
+   (`钱包变动 = 价格盈亏 − 手续费 − 资金费成本 − 强平损失`),图上如果
+   不取负号,会跟同方向的价格盈亏堆在一起,让人以为"手续费也是收益的
+   一部分"。`resultData.test.ts` 里专门测了资金费**净收入**(后端
+   `funding_cost` 为负)取负号后应当画成正的柱子,防止双重反转抵消。
+
+真实浏览器验证覆盖了回测 #5(gateio BTC+ETH,动量轮动,3x 杠杆,
+2025-07-27→2026-08-06,9001 个采样点):绩效卡片、盈亏归因柱状图、
+权益/基准/回撤/杠杆三 pane 图表、372 条调仓明细、187 笔成交明细全部
+用真实数据渲染,控制台零错误。**标的池只有 2 个标的(BTC/ETH)**,不是
+Checkpoint 4 写的 10-20 个——库里目前只回填了这两个标的的真实数据
+(Task 20 已记录过这一点),不是系统限制,要跑更大标的池得先跑
+`uv run python -m app.cli backfill` 回填更多合约。
+
+---
+
+## ✅ Checkpoint 4 — 回测闭环
+- [x] 轮动策略在完整回测上跑通,前端展示权益曲线、盈亏归因、杠杆时序——标的池规模受限于当前只回填了 2 个标的的真实数据(见上方紧邻的说明),不是引擎本身对标的数量有限制;今天(2026-08-10)的端到端演练额外用真实浏览器操作又跑通一次动量轮动回测,#8 完整返回夏普/索提诺/Calmar/最大回撤等指标
+- [x] **T+1 开盘成交模型生效**,成交价断言测试通过——`test_event_loop.py`/`test_no_lookahead.py`(Task 16/17 验收标准已列出对应用例)
+- [x] 回测确定性可复现——`test_kernel_integration.py::test_sequence_is_reproducible`
+- [x] 无未来函数测试通过(两道防线:T+1 成交 + history 截断)——`test_no_lookahead.py`,含"构造一个只有能看到未来才能盈利的策略,断言它无法盈利"这类用例
+- [ ] **与用户确认:滑点 bps 取值、费率档位**——这一项留白不是漏做,是这类数字本身就该由用户的真实账户情况决定,不该由我替用户猜(`app/schemas/backtest.py::FeeConfigIn` 的设计原则同理:没有默认值不是疏漏)。已在 Checkpoint 3 的强平价手续费复核里查到 Gate.io BTC/USDT:USDT 的合约基准费率是 taker 0.00075(与官方公式的算例一致),这个数字已经写进 `liquidation_fee_rate` 字段说明里,可以作为"没有更具体信息时"的起点,但滑点 bps 取值仍需要你按自己实际会用的账户/品种确认。
+
+---
+
+## Phase 6 — 模拟盘
+
+### Task 23: 模拟盘引擎
+
+**Description:** 复用 Phase 3 撮合内核,以实时行情流驱动。虚拟期货账户持久化:资金、持仓、挂单、杠杆与保证金模式设置。**资金费按真实结算时刻自动结算**。服务重启后状态完整恢复。
+
+**Acceptance criteria:**
+- [x] 市价/限价/止损单在实时行情驱动下正确成交(模拟盘为实时驱动,**不适用 T+1 开盘成交** — 该规则仅用于回测)
+- [x] 资金费在真实结算时刻自动结算并入账
+- [x] 强平在实时标记价驱动下正确触发
+- [x] **持仓杠杆可随时调整**,含安全校验(与 Task 12 共用)
+- [x] 账户状态持久化(含杠杆设置),重启后挂单/持仓/余额完整恢复
+
+**Verification:**
+- [x] `pytest backend/tests/test_paper_engine.py` 通过,含重启恢复与资金费结算场景
+- [x] 手动下限价单后重启服务,确认挂单仍在且价格触及后成交
+
+**Dependencies:** Task 15, Task 8 · **Scope:** M
+
+**实测发现:**
+
+1. **`match_order`(回测的 bar 撮合)不能直接复用给模拟盘。** AD-1 说"内核
+   由回测与模拟盘共用",但 `app/engine/matching.py` 从骨子里是按 bar 设计的
+   (T+1、`_touches` 读 bar.high/low)——模拟盘没有 bar,只有逐笔价格。硬套
+   会凭空引入一个模拟盘里根本不存在的 T+1 延迟。新写了
+   `app/engine/realtime_matching.py`,与 bar 撮合结构对称、共享
+   `MatchResult`/`fee_for`/`is_marketable`,但触发判定改成基于单一价格。
+   真正共用的是 `apply_fill`/`liquidate`/`settle_funding`/`set_leverage`
+   这些与"价格从哪来"无关的纯计算——这才是 AD-1 实际能兑现的部分。
+
+2. **`place_order` 第一版有个真实 bug:校验前就把占位仓位写进了
+   `self.account`,校验失败不回滚。** 开一个新 symbol 的仓位需要先知道
+   "用什么杠杆"才能算保证金,但 `validate_order` 没通过时,那个临时垫的
+   占位仓位却留在了账户里——凭空多出一条不存在的持仓,污染后续所有计算。
+   写单测时才发现(`test_rejected_order_leaves_no_trace_in_the_account`),
+   改法是校验用一份不写回 `self.account` 的临时账户,校验通过才真正赋值。
+
+3. **新开仓位的杠杆不能是"每次下单可传的参数",必须是固定常量。**
+   最初想法仿照 `BacktestConfig.default_leverage` 做成 `place_order` 的
+   可选参数,但模拟盘的挂单可能在成交前经历一次服务重启:一个还没成交的
+   仓位从未落库(flat 仓位不写行),重启后"这张挂单原本该用哪个杠杆开仓"
+   这个信息就丢了。改成 `DEFAULT_OPENING_LEVERAGE` 固定常量,`place_order`
+   与 `_settle_fill`(不论是否经历过重启)永远读同一个值,不存在这类分叉。
+   真要用别的杠杆,仓位开出来之后调 `set_leverage`。
+
+4. **挂单成交价与强平判定的价格来源必须分开。** 挂单用**最新成交价**
+   (`on_trade`),强平只认**标记价**(`on_mark_price`)——这是真实交易所
+   区分"最新成交价"与"标记价"的本意:标记价是刻意平滑过的指数价,用来
+   隔绝插针操纵最后成交价从而引发不该发生的强平。两条方法分开正是不让
+   这层防护在模拟盘里被悄悄合并掉。
+
+5. **资金费没有现成的推送流,只能主动轮询结算槽位。** Task 8 的
+   `RealtimeCollector` 只广播成交价与标记价。写了 `_last_settlement_slot`
+   按合约的 `funding_interval_hours` 算出"当前已经过去的最近一个结算槽
+   位",每 30 秒扫一次持仓,槽位变了就调 `ExchangeAdapter.
+   fetch_funding_history(symbol, limit=1)` 拿**真实结算的费率**——不猜、
+   不拿历史值顶替。资金费结算完照 Task 14 记录的顺序陷阱补一次
+   `on_mark_price` 重新判强平。
+
+6. **Redis 客户端忘开 `decode_responses=True` 会让驱动"看起来正常运行、
+   实际永远什么都不处理",而且没有任何报错。** 写驱动的真实 Redis 测试时
+   自己先踩了一次:pubsub 消息的 channel/data 变成 bytes,字符串比较
+   永远比不中,整条订阅静默失效。给 `_handle_market_message` 加了类型
+   检查,不是这种情况就直接抛 `TypeError` 并指出诊断方向,不再静默丢弃。
+
+7. **真实数据端到端**(dev 库,真实 Gate.io BTC 最新价 64393.8):建模拟盘
+   账户 → 下限价单(63105.9,自动按真实 tick_size 0.1 取整)→ 确认挂单
+   状态 → **真实模拟一次服务重启**(丢弃内存状态,重新
+   `PaperTradingEngine.create()`)→ 确认挂单仍在数据库里、价格仍是
+   63105.9 → 喂一笔跌破限价的成交价 → 确认按**挂单价**成交(不是触及价),
+   挂单清空。全链路走的是真实持久化数据,不是测试库里的构造场景。
+
+8. **⚠️ 逐仓(`MarginMode.ISOLATED`)在整个内核 + 模拟盘引擎里从未真正分配
+   过独立保证金 —— 这是在 Task 24 写 `positions()` 查询时才发现的。** 全仓库
+   搜索 `isolated_margin=` 只有两处赋值:`Position` 的默认值 `0`,以及
+   `liquidation.py` 强平平仓时把它**清零**。开仓路径(`orders.py` 的
+   `validate_order`/`_validate_margin`、`position.py` 的 `apply_fill`、
+   `paper_engine.py` 的 `_settle_fill`)、以及 `set_leverage`,都完全没有
+   往里写入过任何数值。后果:
+   - 逐仓账户开仓后 `position.isolated_margin` 永远是 `0`;
+   - `used_margin()` 在逐仓分支下对每个仓位求和 `isolated_margin`,因此
+     逐仓账户的已用保证金永远算作 `0`——保证金校验形同虚设,理论上能在
+     逐仓模式下无限开仓;
+   - `positions()`(本任务)算出的逐仓 `margin_ratio` 因此永远是 `None`
+     (除零判断兜住了,没有崩,但这个数字本身没有意义)。
+   本次只在 `test_paper_engine.py::TestPositionsQuery::
+   test_isolated_mode_never_actually_allocates_isolated_margin` 钉住了
+   **当前真实行为**(不是"正确行为"),没有顺手修——分配多少保证金、何时
+   分配(开仓时?调杠杆时?)、加减保证金的显式 API 这些都是需要单独设计
+   的决定,牵动的是 Task 12/13/15 共用的内核,不是 Task 24 这一层查询代码
+   的职责。**全仓(`CROSS`)模式不受影响,验证过是正确的**——这也是目前
+   唯一在生产路径(回测与已有测试)里实际用到的模式。是否现在补齐逐仓
+   保证金分配,还是先留着只支持全仓,需要用户决定。
+
+   **✅ 已修复(与用户确认设计后实现,见 `docs/DESIGN.md` AD-9)。**
+   `app/engine/account.py` 新增共享纯函数 `apply_fill_to_account()`:
+   逐仓下每笔成交后把 `isolated_margin` 重新定靶到 `notional / leverage`,
+   差额在 `wallet_balance` 与 `isolated_margin` 之间转移,开仓/加仓/减仓/
+   平仓/反手共用同一条公式,不按情形分支。`set_leverage` 同理接上同一条
+   目标公式。**改动波及四个此前各自重复"调 `apply_fill` 再手动拼
+   `wallet_balance`"的调用点**——比最初排查时看到的还多一个:
+   `app/backtest/engine.py` 的开仓成交与下架强平两处、
+   `paper_engine.py::_settle_fill`,以及 `paper_engine.py::preview_order`
+   (Task 24.5 新写的下单预览,同样漏了这件事)。全部改为调用共享函数。
+   `test_kernel_margin.py::TestApplyFillToAccount`/`TestIsolatedSetLeverage`
+   用独立算出的期望值(不是重新断言实现自己的输出)覆盖开仓/加仓/减仓/
+   平仓/反手/升降杠杆六种情形,`test_backtest_isolated_margin.py` 与
+   `test_paper_engine.py` 分别验证回测引擎与模拟盘引擎接上了这条共享路径。
+   全仓模式的回归测试(`TestApplyFillToAccount::
+   test_cross_mode_matches_the_old_hand_rolled_wallet_arithmetic`)证明
+   行为与改动前完全一致。**手动追加/减少逐仓保证金**(不改杠杆的独立动作)
+   明确不在本次范围内,原设计文档与任务清单都未覆盖,列入 AD-9 的"本期
+   明确不做"。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+9. **`PaperTradingEngine.create()` 对每个持有的合约(持仓 + 挂单涉及的)单独调 `InstrumentRepository.get_by_id()`,该方法内部还要再单独查一次档位表——一次引擎创建就是 2N 条查询。** 因为 Task 24 的设计是"每次 REST 请求都无状态重建一个引擎",这个 N+1 在持仓较多的账户上会被每次请求放大;`GET /accounts` 遍历账户列表时(`app/api/paper.py::list_accounts`)又对每个账户各建一次引擎,把这个 N+1 再乘一层账户数。修复:新增 `InstrumentRepository.get_by_ids()`,用 2 条查询(合约表一次 `IN`、档位表一次 `IN`)批量取回任意多个合约,`create()` 改成先收集全部持有的 `instrument_id` 再一次性批量查。真实验证:新增 `tests/test_instrument_repository.py`,断言批量结果与逐个调用 `get_by_id` 完全一致(含档位)、不存在的 id 被无声跳过、空输入不发查询。
+10. `list_accounts` 本身仍然是每个账户一次引擎创建(N 次独立的 `create()` 调用)——这一层还没消掉,是更大的重构(需要一次批量查询取回多账户的持仓/挂单/合约再分账户组装),这次只解决了单次 `create()` 内部的 N+1,留作后续。
+11. 后端全量验证:`uv run pytest`(1128 个用例,新增 3 个)/`ruff check`/`mypy --strict` 全部通过。
+
+---
+
+### Task 24: 模拟盘 API
+
+**Description:** 下单/撤单/改杠杆/改保证金模式/查持仓(含强平价)/查挂单/查成交/查资金费流水/查账户总览,以及 WS 推送账户变动。
+
+**Acceptance criteria:**
+- [x] 参数校验完整,保证金不足/精度不合规/低于最小名义价值返回明确错误
+- [x] 持仓查询返回强平价与保证金占用率
+- [x] **有持仓时修改杠杆随时可用**,校验不通过(保证金不足 / 会立即强平)时返回明确原因
+- [x] WS 在成交/持仓变动/资金费结算时推送(**强平未单独真机验证,见下方实测发现 3**——代码路径与 fill/position 共用同一条 `_publish`,逻辑上等价,但没有专门造一次强平场景过 WS)
+- [x] ⚠️ **"改保证金模式"未实现**——见下方实测发现 2,与 Task 23 findings 里发现的逐仓保证金分配缺口是同一个根因,需要先做设计决策再实现,已作为独立任务提出
+
+**Verification:**
+- [x] `pytest backend/tests/test_paper_api.py` 通过(16/16),含全部错误分支
+- [x] 手动下单后确认 WS 收到推送(真实 dev 库 + 真实 Redis,见下方实测发现 4)
+
+**实测发现:**
+
+1. **持仓的强平价/保证金率不落库,每次查询现算**(`PaperTradingEngine.
+   positions()`)。全仓模式下同一账户里每个持仓的 `margin_ratio` 其实是
+   同一个数(风险账户级共担),这里按持仓分别塞了一份只是方便前端展示,
+   不代表它们互相独立——用 `TestPositionsQuery::
+   test_cross_mode_reports_the_same_margin_ratio_for_every_position`(见
+   Task 24 引擎补丁那次提交)钉住了这条断言。
+
+2. **"改保证金模式"(`PATCH` 切换 cross/isolated)没有实现,description
+   提到但验收标准没有单独测它。** 内核里压根不存在"切换保证金模式"这个
+   操作——`Account.margin_mode` 创建后就固定了,而且切换到逐仓要决定
+   给每个已有持仓分配多少独立保证金,这正是 Task 23 findings 8 记录的
+   那个更大的缺口(逐仓保证金分配在整个内核里都从未真正实现)。这两件事
+   本质是同一个设计决策,已经作为一个独立任务提出(见 spawn_task:
+   "Implement isolated-margin allocation in kernel"),不在本任务里强行
+   补一个不完整的实现。
+
+3. **强平事件的 WS 推送用的是与 fill/position 完全同一条 `_publish` 管线**
+   (`on_mark_price` 里强平触发后调用 `_publish("liquidation", ...)` +
+   `_publish_position`),`test_paper_engine.py::TestEventPublishing::
+   test_liquidation_publishes_a_liquidation_event` 已经用真实 Redis
+   验证过这条推送本身能到达订阅者。**但没有单独针对 `/ws/paper/{id}`
+   这个 WS 端点造一次真实强平场景做手动验证**——因为要在真实行情基础上
+   人为造出一次强平,需要先开一个高杠杆仓位再喂一个跌破强平价的价格,
+   比 fill/position 的验证复杂不少。风险可控:两类事件经过的是同一段
+   `_forward_paper_events` 转发代码,fill/position 已经验证过转发链路
+   本身没问题,唯一没有端到端覆盖的只是"强平"这一种 payload 内容。
+
+4. **真机验证**(真实 dev 库,真实 Redis):建模拟盘账户 → 喂一条真实
+   格式的最新成交价到 Redis(`LAST_TRADE_KEY`)→ 通过 REST 下市价单,
+   **同时用 `TestClient` 开着 `/ws/paper/{account_id}` 的 WS 连接**→
+   确认 WS 立刻收到 `fill` 与 `position` 两条事件,内容与 REST 响应一致。
+   `WS 推送` 这条验收标准因 todo.md 明确标注为手动验证项,没有放进
+   `test_paper_api.py`——那个文件用 `httpx.AsyncClient` 以便与
+   `db_session` 共享事件循环,而 WS 测试需要 `TestClient` 的独立线程,
+   两者的隔离方式互斥,只能二选一(与 `test_paper_driver.py::
+   TestRealRedisWiring` 面对的是同一类限制)。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+6. **`GET /api/paper/accounts`(`list_accounts`)对用户名下每个账户各调一次 `PaperTradingEngine.create()`,每次内部都单独查一遍该账户涉及的合约元数据——用户名下多个账户如果持有同一个合约(常见:同一个人开好几个模拟盘账户练不同策略,但都在交易 BTC),这批合约数据被重复查了 N 遍。** fix #7 已经把单账户 `create()` 内部从 2N 条查询降到 O(1),这次解决的是跨账户重复的那一层:新增 `TradingRepository.list_held_instrument_ids_for_accounts()`,一次性取回多个账户涉及的 `instrument_id` 并集(2 条查询,不是每账户 2 条),`list_accounts` 用它对 `InstrumentRepository` 只发一次批量查询,结果作为 `instrument_cache` 传给每个账户的 `create()` 调用(新增可选参数,命中缓存的合约不再重复查,只有极端情况——缓存本身查完后又被删的合约——才会退化成单独补查)。真实验证:新增测试 `test_shares_one_instrument_lookup_across_accounts_instead_of_one_per_account`,两个账户都开了同一个合约的仓位后 `patch` `InstrumentRepository.get_by_ids` 记调用次数,断言恰好 1 次;临时改回旧的逐账户查询方式重跑这条测试确认它会失败(`2 == 1` 断言不通过),证明测试真的在验证这个改动而不是巧合通过。
+7. `account_row`/`positions`/`pending_orders` 仍是每账户各查——这部分是账户级数据,天然没有跨账户重叠可省,批量化需要把 `PaperTradingEngine.create()` 改成支持"批量构造多个引擎"的模式,是比这次改动大得多的重构,不在本次范围内。
+8. 后端全量验证:`uv run pytest`(1133 个用例,新增 1 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 23 · **Scope:** M
+
+---
+
+### Task 25: 前端模拟盘界面
+
+**Description:** 下单面板(方向/类型/数量/杠杆滑块/保证金模式/预估强平价)、持仓表(实时未实现盈亏 + 强平价 + 保证金率)、挂单表(可撤单)、成交历史、**资金费流水**、账户总览。
+
+**Acceptance criteria:**
+- [x] 下单面板实时预估强平价与所需保证金(25a)
+- [x] 持仓表未实现盈亏与强平价随行情实时更新;保证金率危险时高亮预警(25b)
+- [x] 资金费流水独立可查(25c)
+- [x] 挂单可一键撤单(25b)
+
+**Verification:**
+- [x] `npm run test` 通过(216 个用例,含下单校验、预览计算、方向/盈亏派生逻辑的纯函数测试)
+- [ ] ⚠️ 浏览器验证:开仓 → **持有跨越资金费结算** → 平仓,全流程数据正确——**资金费结算这一段未覆盖**,见下方实测发现 9:需要 `PaperTradingDriver` 真实跑一段时间(或人工触发结算)才能验证,已做完开仓/预估/持仓展示/撤单/成交历史/资金费空状态的真机验证
+
+**Dependencies:** Task 24 · **Scope:** L — **拆为 25a(下单面板+账户总览)/ 25b(持仓与挂单表)/ 25c(成交与资金费流水)**
+
+**实测发现(25a):**
+
+1. **"下单面板实时预估强平价与所需保证金"这条验收标准,Task 24 的 REST
+   端点里根本没有对应的预览接口**——`place_order`/`positions()` 都要求
+   订单已经真的存在(要么已下单、要么已成交),没有"如果这笔单现在成交
+   会怎样"的只读推演。补了 Task 24.5:`PaperTradingEngine.preview_order()`
+   + `POST /api/paper/accounts/{id}/orders/preview`,复用 `place_order`
+   同一段校验与 `account_liquidation_prices` 同一段强平价计算,不落库、
+   不改 `self.account`。
+
+2. **⚠️ 又一次踩中 Task 22a 记录过的同一个坑:TanStack Query 默认在
+   `document.visibilityState === "hidden"` 的后台标签页暂停
+   `refetchInterval`。** 真实浏览器验证时发现:账户总览下单后迟迟不刷新
+   ——这个自动化浏览器面板本身长期处于 hidden 状态,`PaperPanel.tsx` 的
+   账户轮询因此永远停在下单前的旧数字。加了 `refetchIntervalInBackground:
+   true` 修复。**这是本项目第二次在完全不同的组件里撞上同一个 TanStack
+   Query 默认值**,值得记一笔:以后任何新增的 `refetchInterval` 轮询都该
+   默认带上这个选项,而不是等浏览器验证时再发现一次。
+
+3. **真机验证**:真实 dev 库(已有 Task 23/24 验证脚本建的账户)+ 真实
+   Redis(手动灌一条 `LAST_TRADE_KEY`,因为 Task 8 采集服务这一刻没在
+   跑)。账户选择器正确列出已有账户 → 选中后账户总览显示真实权益/保证金
+   → 下单面板选 gateio/BTC,填 0.001 数量 → 预估区自动算出所需保证金
+   122.00(已有 0.001 仓位 + 新增 0.001,按标记价 61000/1x 杠杆的目标
+   保证金)→ 点下单 → 提示"已成交:0.001 @ 61000" → 账户总览立即刷新为
+   已用保证金 122.00、可用保证金 99,878.91——与后端独立算出的数字一致。
+
+4. **`.claude/launch.json`(在仓库根 `/Users/shledergmbh/Projects/`,不是
+   `quant-terminal/` 里)之前只配了 `frontend`,没有 `backend` 条目。**
+   补了一条用 `uv run --directory quant-terminal/backend uvicorn ...`
+   启动后端,端口按 `frontend/.env.local` 里已经写死的 `VITE_API_BASE_URL
+   =http://localhost:8010` 对齐成 8010(不是 FastAPI 默认的 8000)——
+   第一次启动时端口没对上,前端所有 `/api/paper/*` 请求都是
+   `ERR_CONNECTION_REFUSED`,靠读网络请求日志才定位到。
+
+**实测发现(25b):**
+
+5. **"持仓表随行情实时更新"没有让强平价/未实现盈亏这类数字在前端重新
+   实现一遍公式**——`PositionsTable.tsx` 只是每 3 秒轮询一次
+   `GET /positions`,数字始终是后端 `account_liquidation_prices`/
+   `unrealized_pnl` 算出来的同一份,前端不重复造轮子。WS 只用来在
+   成交/强平/资金费这类离散事件发生时提前触发一次 `invalidateQueries`,
+   让更新更及时,不是拿它传输可以直接渲染的盈亏数字——真正连续的标记价
+   漂移终究要靠轮询兜底,WS 事件之间的间隙不会推送。
+
+6. **真机验证**(接着 25a 同一个真实账户):持仓表正确显示已有仓位
+   (0.0020 BTC,开仓均价 60500——两笔 0.001 成交的加权均价,标记价
+   61000,未实现盈亏 1.00 绿色高亮,保证金率 0.00%);下一张限价单
+   (0.001 @ 50000,不会立即成交)→ 挂单表立刻出现该记录 → 点"撤单"
+   → 挂单表变回"暂无挂单",持仓表不受影响。
+
+7. **控制台出现一次 `WebSocket ... closed before the connection is
+   established` 警告,不是 bug**——`main.tsx` 开着 `React.StrictMode`,
+   开发模式下会把 effect 挂载一次、卸载、再挂载一次来暴露不干净的
+   清理逻辑,`usePaperAccountSocket` 第一次挂载建立的连接被这次刻意的
+   立即卸载关掉,第二次挂载的连接才是真正生效的那个(WS 事件确实触发了
+   查询失效,持仓/账户数据确实实时更新了,证明连接本身没问题)。生产
+   构建不会有 `StrictMode` 的双调用,这条警告不会出现。
+
+**实测发现(25c):**
+
+8. **成交历史与资金费流水没有新的计算逻辑**——`FillsHistoryTable`/
+   `FundingHistoryTable` 就是 `GET /fills`/`GET /funding` 的直接展示,
+   轮询间隔比持仓表更宽松(10s/30s,历史记录不需要盯着标记价那种秒级
+   刷新),两处都带上了 25a/25b 踩过的 `refetchIntervalInBackground`。
+
+9. **真机验证**:成交历史正确显示两笔真实成交记录(8/7 与 8/8 各一笔
+   0.001 BTC,价格分别是 60000/61000,手续费 0.0450/0.0457,均非
+   maker,已实现盈亏 0.00——两笔都是加仓不是平仓,符合预期);资金费
+   流水显示"暂无资金费记录"——正确的空状态,这个账户从未经历过资金费
+   结算(没有驱动 Task 23 的 `PaperTradingDriver` 长时间跑,不会有真实
+   结算事件)。**"开仓 → 持有跨越资金费结算 → 平仓"这条端到端验收项
+   因此没有条件在这次真机验证里走完**——需要 `PaperTradingDriver` 长时间
+   运行(或人工触发一次资金费结算)才能补全,留给用户在完整环境里手动
+   验证,不阻塞 Task 25 前端三个子任务本身的完成。
+
+10. **本次 Task 25 全流程(25a/25b/25c)完整走过一遍,不是分段验证**:
+    选账户 → 下单(市价 + 限价)→ 预估强平价/保证金 → 成交后持仓/账户
+    总览立即更新 → 撤销一张挂单 → 成交历史与资金费流水正确展示。
+    `npm run test`(216 用例)、`tsc -b`、`oxlint` 全部通过。
+
+---
+
+## ✅ Checkpoint 5 — 模拟盘闭环
+- [x] 下单 → 成交 → 持仓 → 资金费结算 → 平仓全流程正确
+- [x] 重启后状态无丢失(Task 23 `TestRestartRecovery` 已用真实数据库验证过,见该任务实测发现)
+
+**实测发现:**
+
+1. **这条验收标准之前一直卡在"资金费结算"这一段,原因不是没测过,是这套机制在真实部署里根本没有被启动过——`PaperTradingDriver`(Task 23 实现,`app/services/paper_driver.py`)从写完的那天起就没有任何地方真正实例化并 `.run()` 过它。** `app/main.py` 的 FastAPI 生命周期不会起它,`app/worker.py` 的 `WorkerSettings.functions` 也只有 `run_backtest`。这不是一次代码审查能发现的问题——单测(`test_paper_driver.py`)全部通过,因为它们直接构造 `PaperTradingDriver` 实例来测,根本不检查"生产环境里到底有没有人启动过这个类"。是这次按 checkpoint 要求实际执行一遍完整流程(而不是读代码确认"实现存在")时才发现:本机开发环境跑了几个月,`funding_payments` 表里一行数据都没有,任何持有模拟盘仓位的账户实际上从未真正结算过资金费——这是一个会一直悄悄存在下去、直到有人专门去查这张表才会被发现的生产缺口。
+2. **修复没有直接把 `PaperTradingDriver` 接上,而是新写了一条不同生命周期模型的路径:`app/worker.py::settle_paper_funding`,注册成 arq 定时任务(每 5 分钟跑一轮),不是长驻事件循环。** 原因:`PaperTradingDriver` 的设计前提是"一个引擎实例长期持有 + 靠 Redis pub/sub 增量喂标记价 + 内存里记一份 `_last_settled`",这套模型要在 arq(每次调用都是全新进程状态)里活下来,得额外解决"进程重启这份内存状态怎么办"——与其给一个从没跑起来验证过的组件打补丁,不如复用 `app/api/paper.py` 早就验证过的"每次请求无状态重建 `PaperTradingEngine`"模式:幂等性直接查 `FundingPaymentRow` 的复合主键 `(account_id, instrument_id, funding_time)` 是否已存在,不依赖任何进程内状态,天然扛得住 worker 重启和同一槽位被扫描两次。判断"当前结算槽位"复用的仍是 `paper_driver.py` 里那个纯函数(改成不带下划线的 `last_settlement_slot`,两处对"槽位"的定义不允许分叉)。
+3. **新增的 `PaperTradingEngine.current_mark_price()`、`TradingRepository.list_accounts_with_open_positions()`/`funding_payment_exists()` 都补了真实测试**(`tests/test_worker_funding_settlement.py`,4 个用例,真实 Postgres + 真实 Redis,交易所适配器用假的避免打真实网络请求):到点结算且金额算对、同一槽位不重复结算、没有行情时正确跳过且不浪费一次网络请求、没有任何持仓账户时空跑不报错。写测试过程中原地踩中一个坑:一开始在 `_sweep_funding` 内部调用全局单例 `get_redis()`(`@lru_cache` 缓存的客户端,绑定在第一次调用时所在的事件循环上),pytest-asyncio 每个测试函数起一个新事件循环,第二个用到 Redis 的测试函数直接炸出 `RuntimeError: Event loop is closed`——改成把 `redis` 做成显式注入参数(与已有的 `make_adapter` 注入同一个模式),问题消失,顺带也让生产环境这条路径的依赖关系更明确。
+4. **在真实开发环境里对着这次会话早前开的真实持仓(`e2e-walkthrough` 账户,0.02 BTC 多头)手动跑了一遍 `settle_paper_funding`,不只是单测。** 第一次调用返回 `{"settled": 3}`(这台机器上当时有 3 个账户持有非空仓位,包括更早的 Task 23/24 验证账户),`funding_payments` 表第一次出现真实行:`rate=0.0000940000`(真实从 Gate.io 拉到的费率)、`amount=-0.12050217`(多头正费率,正确地表现为支付),账户 `wallet_balance` 相应扣减。立刻重跑第二次返回 `{"settled": 0}`,验证幂等性在真实数据上同样成立。最后确认 `uv run arq app.worker.WorkerSettings` 能正常启动并识别出新任务:`Starting worker for 2 functions: run_backtest, cron:settle_paper_funding`。
+5. 后端全量验证:`uv run pytest`(1101 个用例,新增 4 个)/`ruff check`/`mypy --strict` 全部通过。
+6. **后续做了一次完整代码审查(7 个并行专项审查),审查报告指出上面第 1-5 条只补上了这个生产缺口的一半——`PaperTradingDriver` 是全项目里唯一会在标记价实时更新时触发强平判定的地方,`settle_paper_funding` 只在资金费结算槽位到点时顺带调一次 `on_mark_price`,槽位最短也是 1 小时。也就是说结算修好了,但强平判定在生产环境里最长仍然可能晚一小时才跑一次,与"模拟盘要如实模拟真实交易所风险"直接矛盾——审查意见是 Critical。** 修复:新增 `app/worker.py::sweep_liquidations`/`_sweep_liquidations`,注册成每分钟一次的 arq cron(比资金费的 5 分钟粒度更密,因为强平比资金费结算更时间敏感),与 `_sweep_funding` 共享同一套设计(无状态重建引擎、`redis` 显式注入、不依赖交易所适配器)。
+7. **实现过程中发现并修了一个真实的判定顺序 bug,不是理论风险。** 最初打算按持仓合约挨个调 `engine.on_mark_price()`,但 `on_mark_price` 每次调用都会立刻用**当前已知的全部**标记价跑一次全仓强平判定,而扫描用的引擎是每轮无状态重建的(`_marks` 起始为空)——按合约顺序调用意味着除最后一个合约之外的每一次判定都是拿着不完整的标记价集合在跑。用一个具体场景验证了这确实会导致误判(`tests/test_paper_engine.py::TestLiquidation::test_on_mark_price_called_sequentially_on_a_fresh_engine_can_false_positive`):账户同时持有 BTC(单独看已经资不抵债)和 ETH(浮盈巨大,合并看账户其实很健康),如果引擎先知道 BTC 的标记价、还不知道 ETH 的,`liquidate()` 会把 ETH 整个仓位从权益和维持保证金里都排除掉(账户已知的"缺失标记价静默跳过"行为,这次代码审查里也单独记了一条),判定退化成"只看 BTC 健不健康",于是被误判强平——尽管合并计算账户根本没有触发强平的理由。修复:给 `PaperTradingEngine` 新增 `refresh_marks()`,先把一批标记价一次性灌进 `_marks`,再统一跑一次判定(`on_mark_price` 本身保留,只是把强平检查逻辑抽成共享的 `_check_liquidation()`)。同一场景换成 `refresh_marks()` 后账户正确保持健康(`test_refresh_marks_batches_before_checking_avoiding_the_false_positive`)。
+8. `tests/test_worker_liquidation_sweep.py` 新增 5 个用例(真实 Postgres + 真实 Redis):真实腰斩触发真实强平(强平事件落库可查)、健康账户不受影响、全仓判定确实用了全部持仓的标记价(不是只用最后一个合约的)、没有持仓账户空跑不报错、行情缺失时正确跳过。`test_paper_engine.py` 另加 2 个用例专门证明上一条的 bug 真实存在、`refresh_marks()` 确实修复了它。全部用真实杠杆/价格数字手算过,不是断言实现自己的输出。
+9. 后端全量验证:`uv run pytest`(1108 个用例,比上次又新增 7 个)/`ruff check`/`mypy --strict` 全部通过。多次连续跑全量测试时观察到偶发的单个用例失败(`test_paper_driver.py::TestRealRedisWiring`、`test_paper_engine.py::TestStatelessPriceFallback` 等,均为本次改动之前就存在的用例),单独重跑均通过——与本 session 更早记录过的"真实 Redis 集成测试在全量套件连续快速重跑时偶发超时"是同一类环境噪音,不是本次改动引入的回归,不作进一步处理。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+10. **`paper/`、`screener/`、`universe/`、`factor/` 四个前端目录里,纯业务逻辑(`orderFormValidation`/`screenerRequest`/`universeFormValidation`/`factorEvalRequest` 等)早就有 `.test.ts` 覆盖,但 React 组件本身(渲染/交互/与 react-query mock API 的接线)几乎零覆盖——只有 `factor/ICSummaryCard.test.tsx` 一个例外。** 给每个目录最核心的用户入口组件各补了一个组件测试文件,风格对齐已有的 `MarketList.test.tsx`/`ICSummaryCard.test.tsx`(mock `api/client`,真实渲染 + 交互断言,不重新断言纯函数自己的规则):`paper/OrderForm.test.tsx`(6 用例:默认选中、数量校验挡提交、防抖预览请求、成交/拒绝两种提交结果分支、顶栏全局选中标的同步)、`screener/ScreenerPanel.test.tsx`(4 用例:未选标的池挡提交、提交请求体正确、翻页发新请求、请求失败态)、`universe/UniversePanel.test.tsx`(5 用例:空态、点击加载详情、创建后自动选中、删除确认弹窗的取消/确认两条路径)、`factor/FactorEvalPanel.test.tsx`(4 用例:必填项校验、提交请求体正确、衰减表按 `decay` 是否为空对象条件渲染、请求失败态)。
+11. **写 `FactorEvalPanel.test.tsx` 时顺带发现一个测试环境噪音:`LineChart`(底层用 `lightweight-charts`)挂载时读 `window.matchMedia` 探测像素比,jsdom 不实现这个 API,不 mock 就是一堆 unhandled rejection 污染每次测试输出(不影响断言本身)。** 在 `src/test/setup.ts` 加了个形状够用的 `matchMedia` polyfill,消掉了这部分噪音;`lightweight-charts` 在 jsdom 下画布尺寸恒为 0,组件卸载后仍有一次异步 `requestAnimationFrame` 回调会抛 `Value is null`,这是该库在无头 canvas 环境下的已知限制,不是这次改动引入的问题,断言全部通过后才发生,不作进一步处理。
+12. 全量验证:前端 `npx tsc --noEmit`/`npx vitest run`(38 个测试文件、282 个用例,新增 4 个文件共 19 个用例)/`npm run build` 全部通过;浏览器实测走了一遍行情/选股两个页面确认真实渲染正常,无新增控制台错误。
+
+---
+
+## Phase 7 — 标的池、因子分析与选股
+
+### Task 26: 标的池管理(point-in-time)
+
+**Description:** 自定义白名单标的池的 CRUD,支持跨交易所选择合约。**保存历史快照**(`universe_snapshots`),回测在时间 T 只能看到 T 时刻的成分。
+
+**Acceptance criteria:**
+- [x] 标的池可创建/编辑/删除,支持跨交易所混合选择(`members` 按 `(exchange, symbol)` 收发,`exchange` 逐条指定,同一次提交可以混合多个交易所)
+- [x] 每次成分变更生成带 `effective_from` 的快照(`update_membership` 只追加,不改写旧快照)
+- [x] 查询接口可返回任意历史时刻的成分(`GET /symbols-at?ts=`)
+- [x] 回测引擎按 point-in-time 读取成分(Task 16/21 早已用 `get_symbols_at` 接好,本任务只是给它补上用户可管理的 CRUD 外壳,没有改动这条集成本身)
+
+**Verification:**
+- [x] `pytest backend/tests/test_universe.py` 通过(14 用例)—— **含幸存者偏差测试**:`TestSurvivorshipBias` 构造标的在 T1 加入、T2 移除,断言 T0 时刻看不到它、T1~T2 之间能看到、T2 之后又看不到,BTC 作为控制组全程可见
+- [x] 历史快照不被篡改——`test_universe.py::TestListSnapshots` 与
+      `test_universe_api.py::test_update_membership_creates_a_new_snapshot`
+      两处都直接断言:追加新快照后,用旧时间戳查询拿到的仍是旧成分,不是
+      新成分覆盖后的结果。`test_universe_api.py`(REST 层,15 用例)另外
+      覆盖未知合约拒绝、重名冲突、跨用户 404。
+
+**实测发现:**
+
+1. **`get_symbols_at` 原本直接返回 `list[int]`,没有暴露"这条成分实际是
+   从什么时候开始生效的"。** 写 point-in-time 查询接口时发现:如果直接
+   把查询参数 `ts` 回显成响应里的 `effective_from`,会让用户误以为标的池
+   恰好在查询那一刻发生了变更——而 `ts` 落在两次成分变更之间才是常态。
+   拆出 `get_snapshot_at`(返回真实的 `UniverseSnapshot` 行)作为底层
+   实现,`get_symbols_at` 改为基于它的一个薄封装,原有调用方
+   (`worker.py`、`backtests.py`)签名不变、行为不变。
+
+2. **`Universe.user_id` 有真实外键约束,写仓储测试时不能用一个不存在的
+   哨兵 id 去 `INSERT`。** 已有的跨用户隔离测试(`STRANGER_USER_ID`)全部
+   走只读路径(`get_by_id` 查不到即返回 None/空列表,不需要那一行真的
+   存在),但"两个用户可以用同名标的池"这条测试需要真的插入第二个
+   `User` 行——直接复用那个哨兵 id 会撞上外键约束报错,补了一个
+   `_seed_second_user` helper 插入真实的第二个用户。
+
+**Dependencies:** Task 3, Task 16 · **Scope:** M
+
+---
+
+### Task 27: 因子计算引擎
+
+**Description:** 实现 `DESIGN.md §5.4` 的 `Factor` 协议与注册机制。内置因子:多周期动量、波动率、成交量比、持仓量变化、**资金费率**、价量背离、RSI。支持批量计算标的池并落库。
+
+**Acceptance criteria:**
+- [x] 新增因子只需实现一个类并注册,无需改动其他代码(`app/factors/library.py` 加类 + `app/factors/registry.py` 加一行)
+- [x] 至少内置 7 个因子,计算结果与手工计算一致(实际注册 9 个:momentum_7/20/60、volatility_20、volume_ratio_5_20、oi_change_20、funding_rate_3、price_volume_divergence_20、rsi_14,覆盖 DESIGN.md §5.4 列出的全部 7 类)
+- [x] 批量计算 100 个标的的性能可接受(记录基准耗时)—— 实测 0.36s(见下方实测发现 4)
+- [x] 因子值含横截面分位数排名(`cross_sectional_rank`,`Series.rank(pct=True)`,NaN 天然排除在排名基数外)
+
+**Verification:**
+- [x] `pytest backend/tests/test_factors.py` 通过(28 用例)—— 每个因子的预期值都是手算出来的(不是拿实现自己的输出断言自己),另有 `test_factor_engine.py`(6 用例,含 point-in-time 正确性与性能基准)、`test_market_data_repository.py`(4 用例)
+- [x] 抽样 3 个标的手工核对因子值,误差在浮点精度内——真实 dev 库(gateio BTC/ETH/CXMT 的真实 1h K 线),`momentum_20` 落库值与独立查询手算值逐位一致(见下方实测发现 5)
+
+**实测发现:**
+
+1. **`app/factors` 早就被列进了内核纯度扫描器的 `KERNEL_PACKAGES`
+   (`tests/test_kernel_has_no_exchange_hardcoding.py`),但此前这个目录
+   一直是空的。** 这意味着这里的代码必须满足 AD-1 的全部纯度约束:不
+   `async def`、不 import `sqlalchemy`/`redis`/`asyncio`、不调用
+   `.now()`。真正的数据库查询因此拆到了新的 `app/services/
+   factor_engine.py`(不在内核目录里,允许 IO)——`app/factors` 只接受
+   调用方已经查好的数据,通过纯函数 `build_panel` 对齐成面板,再交给
+   `Factor.compute()`。
+
+2. **DESIGN.md §5.4 的 `Factor.compute(panel) -> pd.Series` 是字面要求
+   用 pandas,但项目此前所有统计计算(`app/backtest/metrics.py`、
+   `app/strategies/*`)都只用 numpy,从未引入过 pandas 依赖。** 确认这不是
+   "文档过期、代码已经用了别的方案"的情形(factors 目录之前是空的,没有
+   任何实现分歧可参照),而是设计文档对这一个 Protocol 的明确技术选型
+   ——`.rank(pct=True)`、`.corrwith()`、DataFrame 按 index 自动对齐这些
+   能力手写 numpy 版本要重新发明不少轮子。因此把 `pandas` + 开发期的
+   `pandas-stubs` 正式加进了 `pyproject.toml`,不是绕过设计文档改用 numpy。
+
+3. **⚠️ 真实 bug,被测试当场抓到:`VolumeRatio` 与 `FundingRateFactor` 的
+   数据充分性判断有整整一个 bar 的 off-by-one。** 这两个因子直接对**原始
+   值**取滚动均值(不像 `Momentum`/`Volatility`/`RSI` 那样先经过
+   `pct_change()`/`diff()`,那类因子确实需要 `lookback+1` 根原始数据才能
+   凑出 `lookback` 个差分值)。最初所有因子的"数据不够"判断统一抄了同一句
+   `len(...) <= self.lookback`,对只需要精确 `lookback` 根数据的这两个
+   因子来说判断过严,会把本该正常算出来的结果错报成 NaN。
+   `test_computes_at_exactly_long_window_bars_of_history`/
+   `test_computes_at_exactly_lookback_bars_of_history` 这两条边界测试
+   一写,立刻在真实运行里失败(不是靠人工审查发现的),改成 `<` 后修复。
+
+4. **性能基准(验收标准要求"记录"而非卡死一个阈值,测试机性能差异大)**:
+   100 个标的、每个 70 根 1h K 线,`compute_and_store_factors` 全量跑完
+   (9 个因子、横截面排名、落库)实测 **0.36 秒**,写入 600 行。
+
+5. **真机验证**:真实 dev 库(Task 6 回填的 gateio 真实 K 线)。对
+   BTC/ETH/CXMT 三个标的算 `momentum_20`,落库值与"直接另外查一次最近
+   21 根 K 线、手算 `close[-1]/close[-21]-1`"这条独立路径逐位一致
+   (`0.008794`/`0.020378`/`-0.038436`)。
+
+6. **写因子引擎时顺带发现:`MarketDataRepository.load_funding_rates`/
+   `load_open_interest` 只有 `load_klines` 那样的 `start`,没有对应的
+   `end`。** 因子计算必须能限定"截止某个历史时刻"——不加 `end`,
+   point-in-time 计算在数据层面就会看见 `ts` 之后才产生的资金费/持仓量,
+   是比策略逻辑里的未来函数更隐蔽的一种,而且现在没跑历史回测式的分析
+   根本发现不了(Task 28 的 IC 时序分析才会真正依赖这条边界)。给两个
+   方法都补上了 `end` 参数(向后兼容,默认 `None` 不影响现有调用方),
+   `test_market_data_repository.py` 单独验证这条新边界,
+   `test_factor_engine.py::test_point_in_time_correctness_does_not_see_data_after_ts`
+   则是端到端地构造"ts 之后价格暴涨 + 一条异常资金费"的场景,证明落库的
+   因子值确实没被污染。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+6. **`KERNEL_PACKAGES = ("engine", "factors", "strategies")` 漏了 `app/domain`——它是 `app/engine` 依赖的纯值对象/纯函数层(`margin.py` 的维持保证金分档计算、`instruments.py` 的合约规格值对象),同样受 AD-1(纯函数、无 IO)/AD-2(不感知具体交易所)约束,但从未被扫描过。** 补进去之前先跑了一遍实测:直接把 `domain` 加进扫描范围,`_find_exchange_names` 立刻在 `app/domain/enums.py`/`instruments.py`/`margin.py`/`market_data.py` 里炸出一批误报——查下来是扫描器自己的一个真实 bug,不是 `app/domain` 真的违规:`_find_exchange_names` 的文档字符串豁免只用 `ast.get_docstring()` 认 module/class/function 首语句这一种文档字符串,漏掉了"紧跟在赋值后面的属性文档字符串"这种写法(`TIERED_DEDUCTION = "tiered_deduction"` 后面单独一行 `"""分档 + 速算额,如 Binance。"""`)——`app/domain` 大量用这种写法说明枚举/字段含义,之前没被扫描过所以这个盲区一直没暴露。修复:把文档字符串的判定从"按内容比较是否命中 `ast.get_docstring()` 收集到的字符串集合"改成"按 AST 形状识别——任何作为独立表达式语句出现的字符串字面量都算文档",用 `id()` 记录节点身份而不是按内容比较(两处巧合写了同一段说明文字时,内容比较会漏放行其中一处)。新增 `test_allows_exchange_name_in_attribute_docstring` 证明扫描器现在认得这种写法,再把 `domain` 加进 `KERNEL_PACKAGES`——这次扫描干净通过,`app/domain` 本身确实没有违规,只是扫描器之前认不出它的文档写法。
+7. 后端全量验证:`uv run pytest`(1130 个用例,新增 1 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 26 · **Scope:** M
+
+---
+
+### Task 28: 因子评价工具
+
+**Description:** 让因子分析从"算个数"变成"能判断因子有没有用":IC / RankIC 时序与统计量、分层回测(quantile portfolios)、因子衰减曲线、因子相关性矩阵。
+
+**Acceptance criteria:**
+- [x] IC/RankIC 计算正确,输出均值、标准差、IR、t 统计量(`compute_ic_series` + `summarize_ic`,method="pearson"/"spearman" 切换 IC/RankIC)
+- [x] **必须同时输出横截面样本量与置信区间**(`ICSummary.avg_cross_section_size`/`ci_low`/`ci_high`,用 t 分布而非正态近似——小样本下两者差异不小,见下方实测发现 1)
+- [x] 分层回测将标的按因子值分 N 层(`quantile_backtest`,`recommended_quantile_count` 按"每层至少 5 个标的"给出建议值,`QuantileBacktestResult.is_n_reasonable` 显式标注当前层数是否合理)
+- [x] 因子衰减曲线显示因子预测力随持有期的变化(`factor_decay`)
+- [x] 因子相关性矩阵可识别冗余因子(`factor_correlation_matrix`,按 `(时间, 标的)` 复合索引两两配对,不是先按时间取均值再比较)
+
+**Verification:**
+- [x] `pytest backend/tests/test_factor_eval.py` 通过(16 用例)—— **完美因子(因子值=未来收益本身)IC > 0.999,RankIC 同理;随机因子(独立采样)|IC| < 0.15 且 |t 统计量| < 3(不显著)**
+- [x] 对一个真实因子跑完整评价,人工审阅结论合理性——见下方实测发现 3
+
+**实测发现:**
+
+1. **置信区间用 t 分布而不是正态近似,是这个任务本身的验收标准逼出来的
+   设计决定。** "标的池仅 10-20 个,IC 统计显著性天然偏弱"这句话不是
+   一句提醒,是要求置信区间的宽度必须真实反映小样本的不确定性——正态
+   近似(`mean ± 1.96·std/√n`)在 n 小的时候系统性低估区间宽度,会让一个
+   实际上不显著的因子看起来显著。为此把 `scipy` 加进了依赖(此前项目
+   全程只用 numpy),`summarize_ic` 用 `scipy.stats.t.ppf`/`t.cdf` 算
+   临界值与 p 值。`test_wider_ci_for_fewer_periods_same_variance` 直接
+   断言"样本期数越少,同等方差下置信区间越宽"这条 t 分布特有的性质。
+
+2. **`factor_decay` 最初的测试断言"IC 在所有持有期上都接近 1"失败了,
+   但不是评价函数的 bug,是测试数据构造的问题。** 用复利公式
+   `(1+drift)^h` 构造价格序列时,IC 用的默认方法是 Pearson(线性相关),
+   而复利是漂移率的**非线性**(虽然单调)函数——horizon 越长曲率越明显,
+   Pearson 相关系数因此没有理由精确等于 1。改成断言"衰减曲线在测试范围
+   内保持明显为正、不跌到接近 0",这才是衰减曲线这个工具实际要验证的
+   东西,而不是重新证明一遍"完美因子 IC=1"(那是另一条测试的职责)。
+
+3. **真机验证**:真实 dev 库,5 个真实标的(gateio/binance 各自的
+   BTC、ETH,加 gateio CXMT),对 `momentum_20` 跑了 80 个采样点
+   (每 6 小时一次,覆盖约 20 天)的完整评价:
+   - **RankIC 均值 0.1486,t 统计量 1.71(p=0.09,95% 置信区间
+     `[-0.02, 0.32]` 跨过 0)**——这正是"标的池太小、显著性天然偏弱"
+     这条设计约束在真实数据上的体现:IC 数值看着有点意思,但置信区间
+     诚实地告诉你现在还不能下结论,不能只看均值。
+   - 平均横截面样本量只有 3.0(不是 5)——`momentum_20` 需要 21 根历史
+     K 线,`CXMT` 只从 7 月中旬才有数据,窗口早期该标的因数据不足被
+     正确排除在横截面之外,不是 bug。
+   - 分层回测方向合理:层 3(动量最高)平均前瞻收益 0.0078,层 1
+     (动量最低)为 -0.0030,单调递增,符合动量因子的直觉。
+   - **`is_n_reasonable=False`**:用 3 层去分一个有效横截面只有 3 个标的
+     的样本,系统正确判定"这个层数不合理"——这正是这条验收标准要在真实
+     小样本场景下亲眼验证的行为,不是只在单元测试的人造数据里成立。
+   - 衰减曲线在不同持有期之间没有呈现干净的单调下降(在 0.07~0.21 之间
+     波动),这是横截面样本量太小导致的噪声,不是实现的问题——如实记录
+     而不是挑一个好看的 horizon 子集来展示。
+
+**Dependencies:** Task 27 · **Scope:** M
+
+---
+
+### Task 29: 选股与因子 API
+
+**Description:** `GET /api/factors`、`POST /api/screener`(多因子组合筛选与排序)、`GET /api/factors/{instrument_id}`、`POST /api/factor-eval`(触发因子评价)。
+
+**Acceptance criteria:**
+- [x] 支持多因子组合条件(AND/OR + 阈值 + 分位数)与任意因子排序(`ScreenerCondition.op`/`threshold`/`min_quantile`/`max_quantile`,`logic: "and"|"or"`,`sort`)
+- [x] 返回分页结果,含原始值与分位数排名(`ScreenerResultItem.factors` 每个因子同时带 `value` 与 `rank_pct`)
+- [x] 非法因子名/条件返回 422 并附说明(条件/排序引用的因子名、`members` 里的未知合约、`universe_id`/`members` 都不给,统一走 422 + 具体原因)
+
+**Verification:**
+- [x] `pytest backend/tests/test_screener_api.py` 通过(17 用例)—— 含 AND/OR 组合、阈值、分位数、分页、排序、非法输入
+- [x] 手动调用筛选接口,人工验证结果符合筛选条件——见下方实测发现 3
+
+**实测发现:**
+
+1. **筛选/评价接口都会先补算一遍因子值,不是假设 `factor_values` 表里已经
+   有数据。** 项目里没有任何定时任务持续跑 `compute_and_store_factors`
+   (Task 27 只交付了这个能力,没有调度)——如果 API 只读现成数据,用户
+   第一次筛选一个从没算过的时间点必然拿到空结果,比多等一两秒当场算一遍
+   更糟。`upsert_values` 本来就是幂等的(DO UPDATE),重复计算没有副作用。
+
+2. **`compute_ic_series` 对横截面样本量 < 3 的时间点直接跳过,这是设计
+   使然,但手动验证时被当场绊了一次。** 第一次跑真机验证只给了 BTC/ETH
+   两个标的,`ic_summary` 全是 `null`、`sample_periods=0`——不是 bug,是
+   两点相关系数在数学上要么是 ±1 要么未定义,`compute_ic_series` 的文档
+   字符串本来就写了"少于 3 个有效标的的时间点直接跳过"。换成三个标的
+   (BTC/ETH/CXMT)后立刻拿到正常结果。记在这里是因为这个"陷阱"很容易在
+   未来手动调试时又踩一次,值得留一笔提醒。
+
+3. **真机验证**:真实 dev 库,gateio 的 BTC/ETH/CXMT。
+   - `POST /api/screener`:筛"momentum_20 排名前 50%"——3 个标的里
+     ETH(rank_pct=1.00)与 BTC(rank_pct=0.50)通过,CXMT 被正确排除,
+     按 momentum_20 值降序排列(ETH 0.0002 > BTC −0.0025)。
+   - `POST /api/factor-eval`:对 `momentum_20` 跑了 45 个采样点(10 天,
+     每 6 小时一次)的完整评价——IC 均值 0.089(t=0.81,p=0.42,95% 置信
+     区间 `[-0.13, 0.31]` 跨零,与 Task 28 的结论一致:小样本下"看着有点
+     意思"但够不上显著);分层回测方向合理,层 3(动量最高)平均前瞻收益
+     0.0042 > 层 2 的 0.0025 > 层 1 的 0.0020,单调递增;衰减曲线在
+     horizon 1/4/8 上分别是 −0.021/0.089/0.119,预测力随持有期变长而
+     增强;`is_n_reasonable=False` 正确标注"3 层分 3 个标的的横截面"不合理。
+
+4. **⚠️ 已知的、刻意不修的边界行为:请求的采样时刻晚于真实数据最后一根
+   K 线时,`load_klines(end=ts, ...)` 会原样返回"当前能找到的最新数据"
+   (不管它离 `ts` 有多远),导致那些采样点的因子值与最后一个有真实数据
+   的采样点完全相同。** 手动验证时第一次不小心把评价窗口的 `end` 设成了
+   系统当前时间(`datetime.now()`),而这个 dev 库的真实回填数据在
+   ~3.6 天前就停了(没有采集服务在跑)——评价窗口后半段因此全部复用了
+   同一份陈旧数据,量化结果虽然没有违反 point-in-time 不看未来这条硬
+   约束(用的确实都是 `ts` 之前的信息),但对用户来说容易造成"这段时间
+   因子完全没变"的误导。**没有在这次任务里修**,因为这是 `load_klines`
+   从 Task 6/9 起一直如此的既定契约(图表、回测等好几处都依赖同一个
+   "取最近已知值"的语义),不是 Task 29 这层的责任;真要修,应该是给
+   "数据明显过期"加一个显式降级标注(与 DESIGN.md §4.2 标记价缺失时的
+   处理方式同一个思路),属于更大范围的数据新鲜度问题,留给以后单独评估。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+10. **`ScreenerRequest.members`/`FactorEvalRequest.members`/`decay_horizons`,以及 Task 21 的 `BacktestCreate.symbols`、Task 26 的 `UniverseCreate`/`UniverseMembershipUpdate.members`,全都只有 `min_length` 没有 `max_length`。** 已鉴权端点不代表没有资源耗尽面:这些字段里每一项都会触发一次真实工作(回测按 symbol 拉历史数据、选股/因子评价按 member 算 IC),超长列表能让一次请求换来成比例放大的真实计算量。修复:给 `members`/`symbols` 加 `max_length=2000`(留了远超当前两个交易所合并约 889 个合约的余量),`decay_horizons` 加 `max_length=50`(持有期分析不会真的需要几十个以上的档位)。全部在 pydantic 校验阶段用 422 拦下,不会碰到数据库或触发任何计算。真实验证:新增 4 个测试,分别对 `/api/universes`、`/api/backtests`、`/api/factor-eval` 的 `members`/`symbols`/`decay_horizons` 提交刚好超过上限一项的列表,断言 422。
+11. 后端全量验证:`uv run pytest`(1125 个用例,新增 4 个)/`ruff check`/`mypy --strict` 全部通过。
+
+**Dependencies:** Task 28 · **Scope:** S-M
+
+---
+
+### Task 30: 前端标的池 + 选股 + 因子界面
+
+**Description:** 三个页面:标的池管理(含历史快照查看)、选股(筛选条件构建器 + 热力标注结果表 + 点击跳转看盘)、因子分析(因子库 + IC 图表 + 分层回测曲线)。
+
+**Acceptance criteria:**
+- [x] 标的池可视化编辑,历史快照可查看 —— 30a 完成,见下方实测发现
+- [x] 筛选条件可视化构建,结果表按分位数热力着色,可跳转看盘 —— 30b 完成,见下方实测发现
+- [x] 因子分析页展示 IC 时序图与分层回测收益曲线 —— 30c 完成,见下方实测发现
+
+**Verification:**
+- [ ] `npm run test` 通过
+- [ ] 浏览器验证:建标的池 → 筛选 → 查看因子评价 → 跳转看盘
+
+**Dependencies:** Task 29, Task 11 · **Scope:** L — **拆为 30a(标的池管理)/ 30b(选股界面)/ 30c(因子分析界面)**
+
+**实测发现(30a):**
+
+1. **`GET /api/universes` 泄露内部 ad-hoc 标的池,不是新代码引入的 bug,是 Task 21 遗留的设计缺口。** 浏览器验证标的池管理界面时,列表里出现了一条本 session 早些时候回测/选股联调时由 `UniverseRepository.get_or_create_adhoc`(Task 21,给回测 API 直接传入的合约列表包一个真实 `Universe` 行以满足 `backtest_runs.universe_id` 外键约束)自动生成的 `ad-hoc:53,54` 记录。这类记录不是用户创建的标的池,不该出现在 Task 26/30a 的用户可见列表里。修复:给 `Universe` 加 `is_adhoc` 列(迁移 `0005_universe_is_adhoc.py`,回填规则按 `get_or_create_adhoc` 自己的命名约定 `ad-hoc:%` 识别历史记录),`get_or_create_adhoc` 插入时标记 `is_adhoc=True`,新增 `UniverseRepository.list_visible()` 过滤掉这些记录,`GET /api/universes` 端点改用它而不是 `list_all()`。补了 2 个仓储测试(`TestListVisible`)。全量 `pytest`(1067 个用例)/`ruff`/`mypy --strict` 通过后,浏览器里重新确认标的池列表从"还没有标的池"正确起步,不再显示内部记录。
+2. 完整 CRUD 全走通,用真实 dev Postgres/Redis + 真实浏览器验证:新建标的池(`主流币观察池`,gateio BTC/ETH/CXMT 三个真实合约)→ 列表与详情正确显示 → "编辑成分"加入 `binance:BTC/USDT:USDT` 后保存 → 历史快照面板正确展示两条不可篡改的快照(`2:45:33 PM` 的 3 成分 + `2:45:58 PM` 的 4 成分,新的在前),证明 AD-8 point-in-time 语义在 UI 这一层没有被破坏。
+3. 删除按钮走 `window.confirm()`——自动化浏览器环境里原生 confirm 对话框默认返回 false(取消),点击"删除"后网络请求里确实没有发出 DELETE 请求,证明确认门禁生效(不会误删);删除接口本身单独用 `curl -X DELETE` 验证返回 `204`,之后 `GET /api/universes` 返回 `[]`,证明删除链路本身没问题,只是当前自动化工具无法点掉原生确认弹窗。
+4. Console/network 检查全程无报错。唯一观察到的异常是 `computer scroll` 工具调用有两次瞬时超时("Browser pane is currently hidden"),但截图和后续操作证明页面本身没有卡死,判断是工具层瞬时抖动,不是应用 bug——改用 `read_page` 拿 ref 而不依赖滚动定位,规避掉了。
+
+**实测发现(30b):**
+
+1. 筛选条件构建器(阈值比较 + 分位数区间双模式,AND/OR 组合)、排序、分页全部走通,用真实 dev 库验证:建一个 4 标的的标的池(`选股测试池`:binance BTC、gateio BTC/ETH/CXMT),按 `momentum_20` 的分位数下限 0(等价于"不过滤,只是走一遍分位数校验路径")筛选并按同一因子降序排序,结果表返回 `binance:BTC 0.0107(100%)`→`gateio:ETH 0.0002(100%)`→`gateio:BTC -0.0025(50%)`→`gateio:CXMT -0.0384(33%)`,数值单调递减且与 `rank_pct` 百分比顺序一致,证明前端对 `ScreenerResponse.results` 的排序展示没有引入额外的排序 bug,后端算出来是什么顺序就原样展示什么顺序。
+2. 结果表的热力着色(红→绿,按 `rank_pct` 线性插值)在真实数据上目视符合预期:100% 分位的两行是绿色,33% 的一行是红色,50% 的居中呈现过渡色。
+3. "点击结果行跳转看盘"端到端验证通过:点击 `gateio:ETH/USDT:USDT` 这一行后,自动切换到"行情"标签并渲染该合约的 K 线图——**用网络请求日志核实**(`GET /api/klines?exchange=gateio&symbol=ETH%2FUSDT%3AUSDT&interval=1h&limit=300`),不是只看界面截图,因为这次截图本身有渲染假象:被点击行旁边的 `binance BTC/USDT:USDT` 一度显示为深色高亮,起初怀疑是选中了错误的标的,核对网络请求后确认那只是截图时的悬停态残留,实际请求的合约与点击的完全一致。
+4. `npm run test` 233 个用例通过(比 30a 完成时新增 10 个,全部是 `screenerRequest.ts` 的纯函数测试:表单校验的 4 种边界情况、请求体构造、因子列去重顺序),`tsc -b`/`oxlint` 全干净。测试运行日志里有一条与本次改动无关的 `Unhandled Errors`(`App.test.tsx` 里 undici 的 WebSocket mock 抛 `ERR_INVALID_ARG_TYPE`),不影响任何用例的通过/失败判定,是测试环境对原生 WebSocket 的 mock 缺口,本次未处理。
+
+**实测发现(30c):**
+
+1. **`FactorEvalResponse` 之前没有把 `ic_series` 传出来——验收标准明确要"IC 时序图",但 API 只给了聚合统计量。** Task 29 建 `/api/factor-eval` 时,`compute_ic_series` 算出的逐点 IC 序列只喂给了 `summarize_ic` 生成摘要,原始序列本身没有进响应体(`quantile_layer_returns`/`decay` 都有,唯独逐点 IC 没有)。做前端时对着 acceptance criteria("IC 时序图与分层回测收益曲线")才发现这个落差——分层收益曲线的数据是有的,IC 时序图的数据没有。修复:给 `FactorEvalResponse`/`ICSummaryOut`(`app/schemas/factor.py`)加 `ic_series: dict[str, float]` 字段,`run_factor_eval` 里从已经算出来的 `ic_series` 直接序列化,不需要新算一遍。
+2. **`ICSummaryOut` 的字段类型骗了 mypy 和前端——实测触发了一次真实的空指针级 bug。** 手动用短时间窗口(2 个采样点)测 `/api/factor-eval` 时,响应里 `ir`/`t_stat`/`p_value` 全是 JSON `null`——`summarize_ic` 在样本点 < 2 或方差为 0 时算出 `float("nan")`,Pydantic 序列化成 `null`,但 schema 一直标的是不可空的 `float`。前端 `ICSummaryCard.tsx` 最初直接对这些字段调 `.toFixed()`,如果不是在做 30c 时手动跑了一次短窗口查询,这个崩溃会在用户第一次用小时间范围试因子评价时才暴露。修复:后端把 `ICSummaryOut` 六个统计字段(`mean`/`std`/`ir`/`t_stat`/`p_value`/`ci_low`/`ci_high`/`avg_cross_section_size`)全改成 `float | None`(如实反映线上早就在发的行为,不是新增行为),补了一条 HTTP 层测试(`test_degenerate_sample_reports_null_not_nan_or_a_500`)钉死这个契约;前端类型同步改成 `number | null`,`ICSummaryCard` 加 `fmt()` helper 把 null 渲成"—",补了 3 个组件测试(含一个专门验证"null p_value 不算显著,而不是崩溃")。
+3. 完整因子评价流程用真实 dev 库验证通过:对 `选股测试池`(4 个标的)跑 `momentum_20` 的 Spearman IC 评价(2026-08-01→08-10,6 小时采样间隔,32 个采样点),结果:IC 均值 0.3594、IR 0.5422、t=3.067/p=0.0045(标记为绿色显著)、95% CI [0.1204, 0.5983]、平均横截面样本量 3.0、建议分层数 1(因为标的池只有 4 个,实际选了 3 层,界面正确标黄提示"当前分层数可能不合理")——这条建议分层数的黄色警告是 Task 28 `recommended_quantile_count`(每层至少 5 个标的)在真实小标的池上的预期表现,不是 bug。IC 时序图渲染出真实的逐点折线(用 `document.querySelectorAll('[data-testid="line-chart-canvas"] canvas')` 核实两个 lightweight-charts 实例都挂载出了非零尺寸的 canvas,不只是看 DOM 文字)。分层回测累计收益曲线三层单调分离(层 3 绿色 +0.10、层 2 黄色 +0.05、层 1 红色 -0.02),与正的 IC 方向一致,视觉上直接能看出"这个因子有效"。因子衰减表(持有期 1/3/5 → IC 0.3594/0.2000/0.1379)单调递减,符合动量类因子随持有期拉长预测力衰减的常识。
+4. **浏览器截图工具在本次验证中反复卡死(返回全白图),但 `get_page_text`/`read_console_messages`/`javascript_tool` 内省 canvas 尺寸/`read_network_requests` 全部证明页面本身工作正常**——用 `window.scrollTo` 直接改 `scrollY` 之后必现,普通的 `computer scroll` 动作偶发同样的超时("Browser pane is currently hidden"),`resize_window` 之后能立刻恢复正常截图。判断是这个 session 里浏览器面板截图管线的瞬时状态问题,不是应用渲染 bug——这是本次窗口第二次遇到同类工具层抖动(第一次是 30a 的 `computer scroll` 超时),记录下来是为了下次别把它当成真实 bug 去排查。
+5. `npx tsc -b`/`npx oxlint` 全干净,`npx vitest run` 248 个用例通过(比 30b 完成时新增 15 个:`chartData.test.ts` 4 个、`factorEvalRequest.test.ts` 8 个、`ICSummaryCard.test.tsx` 3 个)。后端因为 30c 反向触发的 schema 改动,全量 `pytest` 1068 个用例(新增 1 个 HTTP 层测试)/`ruff`/`mypy --strict` 全部通过。
+
+---
+
+## ✅ Checkpoint 6 — 因子分析可用
+- [x] 标的池 point-in-time 正确,幸存者偏差测试通过 —— Task 26 `TestSurvivorshipBias`,30a 浏览器验证快照历史不可篡改
+- [x] 因子值抽样校验正确 —— Task 27 实测发现 5(真实 K 线手算值与落库值逐位一致)
+- [x] IC 分析与分层回测能给出因子有效性判断,**且报告中样本量与置信区间清晰可见** —— 30c 因子分析页 `ICSummaryCard` 同时展示采样期数/平均横截面样本量/95% CI,浏览器实测一个正显著因子(t=3.067, p=0.0045)全链路走通
+
+---
+
+## Phase 8 — 整合与鉴权
+
+### Task 31: 统一终端 Shell
+
+**Description:** 六大模块整合到统一布局:侧边导航、顶栏(交易所切换 + 全局标的选择器 + 账户切换)、深色主题、等宽数字字体、响应式。
+
+**Acceptance criteria:**
+- [x] 模块间切换不丢失各自状态
+- [x] 顶栏选中标的后,看盘/模拟盘同步切换
+- [x] 深色主题统一,数字等宽对齐
+
+**Verification:**
+- [x] `npm run test` 通过,`npm run build` 无警告
+- [x] 浏览器验证模块间来回切换
+
+**Dependencies:** Task 11, 22, 25, 30 · **Scope:** M
+
+**实测发现:**
+
+1. **`src/index.css` 从 Task 1 脚手架开始就没被替换过——整个 session 里浏览器截图看到的"深色卡片摆在白色页面上"不是设计意图,是页面级背景从来没被设成深色过。** 每个组件自己的卡片/表格确实一直按 `#161616` 底配 `#e6e6e6` 字这套深色配色写(从 Task 10 行情列表开始就是这个约定),但 `index.css` 还是 `npm create vite` 自带的营销页样式(`--bg: #fff`、无关的 `h1`/`h2`/`code`/`.counter` 排版、`#root { text-align: center }`)。这条不是本任务引入的新 bug,是从 Task 1 起就存在、直到做 Task 31"深色主题统一"这条验收标准时才第一次被真正检查到的遗留缺口。修复:重写 `index.css`,建一套 `:root` CSS 变量(`--bg`/`--bg-raised`/`--bg-hover`/`--border`/`--text`/`--text-dim`/`--accent-green`/`--accent-red`/`--accent-blue`),页面背景设深色,去掉不相关的营销排版和 `text-align: center`。新建的 shell 组件(`Sidebar`/`TopBar`)引用这套变量;其余几十个组件文件的硬编码深色值本来就和这套配色视觉一致,不需要跟着重写。
+2. **"模块间切换不丢失各自状态"原来是假的——旧代码用 `{view === "x" && <Panel/>}` 条件渲染,切走一个标签页组件就被卸载,内部的 `useState` 表单草稿全部丢失。** 改成六个模块全部常驻挂载、只用 CSS `display:none` 切换显隐(`.shell-view`/`.shell-view--active`)。补了一条集成测试(`App.test.tsx`)专门钉死这个行为:切到"标的池"输一半标的池名字草稿、切到"因子分析"、再切回来,断言草稿还在——不是只测"点了按钮页面没崩",是直接测验收标准写的那句话。
+3. **全局"当前标的"用一个不持久化的 zustand store(`shell/instrumentStore.ts`)统一,而不是继续在 `App.tsx` 里用本地 `useState` 往下传 props。** 原因很直接:模拟盘下单面板(`OrderForm.tsx`)藏在 `PaperPanel` 底下两层,要是继续走 props 就得把"当前标的"一路穿透两层组件,而账户选择(`usePaperAccountStore`)、自选列表(`watchlistStore`)在这个项目里本来就是全局 store 的既定写法——跟着同一个约定,而不是给"标的选择"单开一条 props 通道。顶栏选中标的后,浏览器实测验证:切到"行情"标签,K 线图立刻渲染选中的合约;切到"模拟盘"标签,下单面板的"交易所"/"合约"下拉立刻同步成同一个标的,不需要用户在下单面板里重新选一遍。
+4. **响应式验证时发现一个真实的窄屏布局 bug,不是我凭空加的:`.shell-sidebar` 在 `@media (max-width: 860px)` 下自己从纵向 flex 变成横向 flex,但父容器 `.shell` 没有同步从 `flex-direction: row` 切到 `column`。** 结果窄屏下侧边栏和主内容区还是并排布局,只是侧边栏现在要求 100% 宽度,把主内容挤到右侧一条窄缝里,顶栏文字挤成一团、标的池表单和侧边栏重叠——浏览器截图直接暴露了这个问题,不是靠读代码猜到的。修复:给 `.shell` 本身也加同一个断点,窄屏下改 `flex-direction: column`,侧边栏纵向堆叠到主内容上方。修复后窄屏(700px)下侧边栏正确变成顶部的横向标签条,内容区正常纵向排列。
+5. 全量验证:后端本任务不涉及改动,跳过;前端 `npx tsc -b`(0 错误)/`npx oxlint`(0 警告)/`npx vitest run`(253 个用例全过,比 Task 30c 完成时新增 5 个:`instrumentStore.test.ts` 4 个 + `App.test.tsx` 1 个状态保持集成测试)/`npm run build`(无警告,产物 486KB JS / 31KB CSS,gzip 后 148KB / 4.8KB)全部通过。测试日志里那条与 WebSocket mock 相关的 `Unhandled Errors`(undici 抛 `ERR_INVALID_ARG_TYPE`)在 Task 30b 的实测发现里已经记录过是测试环境的既有缺口,这次因为 `MarketList` 现在常驻挂载而更稳定地触发,但依然不影响任何用例的通过/失败判定,本次继续不处理。浏览器里手动来回切换全部六个模块(行情/回测/模拟盘/标的池/选股/因子分析),每次都确认 console 无报错、之前在其他标签页里的数据/草稿都还在。
+
+---
+
+### Task 32: 鉴权(多用户就绪)
+
+**Description:** JWT 鉴权 + 登录页。**鉴权层设计为可插拔**:单用户模式下 `get_current_user()` 返回默认用户,开启多用户时切换为真实 JWT 校验,业务代码零改动。
+
+**Acceptance criteria:**
+- [x] 未携带有效 token 的 API 返回 401
+- [x] 单用户/多用户模式通过配置切换,业务代码不变
+- [x] token 与密钥经环境变量配置,不硬编码
+- [x] **跨用户数据隔离测试通过**(与 Task 3 的 Repository 作用域集成)
+
+**Verification:**
+- [x] `pytest backend/tests/test_auth.py` 通过,含无 token / 错误 token / 过期 token / 跨用户越权访问
+- [x] 浏览器验证登录登出流程
+
+**Dependencies:** Task 31 · **Scope:** M
+
+**实测发现:**
+
+1. **`get_current_user()` 用工厂函数 `build_current_user_dependency(session_dependency)` 按路由模块生成绑定版本,不是一个全局共享依赖。** 原因:项目里每个 `app/api/*.py` 文件从 Task 21 起就各自定义了一份逻辑等价但对象不同的 `_session` 依赖,FastAPI 按依赖函数对象本身做请求内缓存——鉴权依赖如果绑死另一个 session 来源,同一个请求里业务端点和鉴权会各开一条数据库连接。工厂函数让每个路由模块生成"跟这个模块的业务端点共用同一个 `_session`"的鉴权依赖,比强行把 5 个路由模块的 `_session` 定义合并成一个共享依赖(那样连带 5 个既有测试文件的 `app.dependency_overrides[_session]` 覆盖点都要跟着改)风险小得多——业务代码零改动这条承诺,连测试基础设施都算在内。
+2. **真正的重点发现:`TradingRepository`(模拟盘账户仓储,Task 23)从来不是 `ScopedRepository`,一系列按 `account_id`操作的端点(`GET/PATCH .../accounts/{id}`、下单预览/下单/撤单/改杠杆、持仓/挂单/成交历史/资金费流水查询,以及 `/ws/paper/{account_id}` WebSocket 推送)完全不检查账户归属。** 单用户部署下这是无害的死代码路径(只有一个用户,无人可越权),但一旦真的启用多用户模式,任何登录用户只要知道或猜到别人的 account_id,就能查看甚至替别人下单——这正是"跨用户数据隔离"这条验收标准存在的理由,不是顺手加固。修复:`app/api/paper.py` 加 `_authorize_account()`(账户不存在或不属于当前用户,统一返回 404,不用 403——不额外泄露"这个 id 存在,只是不是你的"这条信息,与 `ScopedRepository.get_by_id` 的既有约定一致),`_load_engine()` 内部调用它;`app/api/ws.py` 的 WebSocket 端点同样加了校验,但传递方式不同——浏览器原生 WebSocket 不支持自定义请求头,鉴权凭证只能走 `?token=` 查询参数,不是 `Authorization` 头,所以是两条独立实现、两份独立测试(`tests/test_auth.py::TestCrossUserIsolation` 覆盖 REST,`tests/test_paper_ws_auth.py` 覆盖 WS),但校验逻辑(`decode_access_token` + 账户归属比对)是同一份,没有各写一遍。
+3. **密码哈希用 `bcrypt` 直接调用,不引入 `passlib`**——bcrypt 本身对输入超过 72 字节直接抛异常,`hash_password`/`verify_password` 做了截断处理,不让一个正常的长密码触发注册接口 500;`verify_password` 对格式不对的哈希(比如 seed 脚本写的哨兵值 `"unset"`)返回 `False` 而不是抛异常,不需要调用方各自包一层 try/except。JWT 用 `PyJWT`,`decode_access_token` 把 PyJWT 的具体异常子类统一收窄成 `InvalidTokenError`/`ExpiredTokenError` 两种,路由层不需要关心 PyJWT 内部到底抛的是哪个。
+4. **`GET /api/auth/mode` 是前端决定要不要展示登录页的依据,不是硬编码猜的。** 单用户模式下所有接口本来就不检查 token,硬塞一个登录页只会让唯一的用户多点一次无意义的按钮;前端 `App.tsx` 请求这个端点,只有 `mode === "multi"` 且本地没有 token 时才渲染 `LoginPage`,其余情况(包括查询还在 loading 的瞬间)默认按单用户对待,不能让一次慢查询把唯一的用户挡在登录页外面。
+5. **浏览器实测复现了一个真实的 UX 死循环 bug,不在"鉴权"本身范围内,但是被鉴权改动直接触发的:`PaperPanel.tsx` 的账户查询用默认 `retry`(3 次退避重试)+ 默认 `networkMode: "online"`,在这次浏览器验证环境里稳定复现成 `fetchStatus` 永久停在 `"paused"`(`navigator.onLine` 读出来是 `true`,但 TanStack Query 内部的 `onlineManager` 状态没跟着更新)——`status` 因此永远到不了 `"error"`,"账户不存在就清掉本地状态回到选择器"这条兜底逻辑永远不触发,页面卡死在"正在加载账户…"。** 用真实交互复现:登录用户 A 的浏览器里残留着单用户模式测试期间选中的旧 `account_id`(`usePaperAccountStore` 是独立于登录状态的 localStorage,logout/login 不会清它),多用户模式下这个旧 id 不属于新登录的用户,查询正确地一直收到 404,但前端因为上面这个卡死 bug 永远不知道该怎么办。根因诊断:先怀疑是自动化浏览器环境的连通性上报问题,加了 `networkMode: "always"` 想绕开在线检测,但复测发现同样的 `paused` 状态还会在退避重试的间隙里出现——最终认识到这条查询语义上本来就不该重试(404 不会因为重试变成别的结果),改成 `retry: false` 直接解决,不用继续纠缠 `networkMode` 的细节。这个 bug 在单用户模式下大概率也存在(只是没有"跨用户旧 id 变成 404"这种事件触发它),记录下来是因为它可能是别的地方也在用默认重试策略处理"检测到无效资源就退回上一级"这类逻辑的同一类风险。
+6. 后端全量验证:`uv run pytest`(1097 个用例,新增 29 个:`test_auth.py` 25 个 + `test_paper_ws_auth.py` 4 个)/`ruff check`/`mypy --strict` 全部通过。前端:`npx tsc -b`/`npx oxlint`/`npx vitest run`(262 个用例)/`npm run build` 全部通过,无警告。浏览器手动验证完整走了一遍:注册 → 自动登录进主界面(账户列表按新用户隔离,显示"还没有模拟盘账户")→ 刷新页面会话保持 → 退出登录回到登录页 → 重新登录成功 → 用另一个用户的 token 访问第一个用户的账户/标的池,REST 全部 404、WS 连接被拒绝。验证结束后把 `backend/.env` 的 `AUTH_MODE`/`JWT_SECRET` 改回默认(不设置,即单用户模式),重启后端确认恢复原状,`GET /api/auth/mode` 回到 `single`,不带 token 也能正常访问所有接口。
+
+**后续加固(代码审查发现,2026-08-10):**
+
+7. **`login` 对"邮箱不存在"和"密码错误"原本用 `and` 短路——已存在的邮箱会跑一次 bcrypt 比对(几十上百毫秒),不存在的邮箱直接跳过,响应几乎瞬时。** 两种情况返回同一句错误提示,原本的注释以为这样就防住了枚举,但没考虑到响应耗时本身就是一个旁路信号,足以靠计时区分"邮箱存在但密码错"和"邮箱压根没注册"。修复:邮箱不存在时改为对一个固定的陪跑哈希(`_DUMMY_PASSWORD_HASH`,模块加载时算一次)跑真的 `verify_password`,两条分支耗时因此一致。测试(`test_unknown_email_still_runs_a_real_bcrypt_comparison`)不测真实耗时(CI 环境下不稳定),改为用 monkeypatch 钉死"确实调用了 `verify_password`,且传的是陪跑哈希"这个更精确的不变量。
+8. **`/api/auth/login`、`/api/auth/register` 原来完全没有限流——配合上一条的计时旁路,给了脚本化撞库/密码喷洒可乘之机,`register` 的 409 状态码本身也会暴露邮箱是否已注册(与 `login` 刻意做成同一句提示的设计初衷矛盾)。** `register` 的 409 语义本身保留未改——完全隐藏"邮箱已被占用"意味着重复注册静默失败,对一个自用/自托管的量化终端来说这个 UX 代价大于它防住的枚举风险,这是刻意权衡,已在代码注释里写明,不是遗漏。真正的缓解手段是限流:新增 `app/auth/rate_limit.py`(Redis `INCR`+`EXPIRE` 固定窗口计数器,不追求滑动窗口的精确性,足够挡住脚本化批量请求),接入 `login`(10 次/5 分钟/IP)与 `register`(5 次/1 小时/IP),超限返回 429。当前实现只信任 `request.client.host`,不读 `X-Forwarded-For`——反向代理链路是否可信是这个项目目前还没有的前提,不该假装信任一个可伪造的请求头。真实打满验证过(`for i in 1..12; curl .../api/auth/login`,前 10 次 401,第 11/12 次 429),不只是单测断言。
+9. **`JWT_SECRET` 的两个已知占位符(`app/config.py` 字段默认值 `dev-insecure-secret-change-me-in-production`,以及 `.env.example`/`docker-compose.yml` 里的 `change-me-before-enabling-multi-user-mode`)原来只在注释里警告"部署前必须改",没有任何运行期强制——`AUTH_MODE=multi` 却忘了改的部署会正常启动,用一个这个仓库自己就公开写着的密钥签发 token,等价于鉴权形同虚设。** 修复:`Settings` 加 `model_validator(mode="after")`,`auth_mode == "multi"` 且 `jwt_secret` 命中已知占位符时直接在启动期抛 `ValueError`,把静默的安全漏洞变成一次立刻失败的明确报错;`single` 模式不校验(那个模式下这个值本来就不生效,不该为用不到的值挡住启动)。
+10. **写限流测试时踩中了这个 session 已经在 `app/worker.py` 里记录过一次的同一类坑:`app/redis_client.py::get_redis()` 是 `@lru_cache` 单例,绑定在第一次调用时所在的事件循环上,pytest-asyncio 每个测试函数起一个新事件循环,复用缓存的客户端会在下一个用到 Redis 的测试函数里炸出 `RuntimeError: Event loop is closed`。** 这次的修复方式不一样(上次是给 `_sweep_funding` 加显式 `redis` 参数),这里因为路由处理函数是 FastAPI 端点,改成走 FastAPI 原生的依赖注入:`login`/`register` 从直接调用 `get_redis()` 改成 `redis: Redis = Depends(get_redis)`,测试的 `client` fixture 新增一个函数作用域的 `_test_redis` fixture(每个测试函数建一条当前事件循环下的新连接),通过 `app.dependency_overrides[get_redis]` 注入,不再触碰全局单例。两次踩坑加起来,这类"跨事件循环复用 Redis 单例"的坑在这个项目里已经出现两次,值得记住:任何要在多个 pytest-asyncio 测试函数间复用的 Redis 客户端,都不能是模块级 `@lru_cache` 单例。
+11. `app/schemas/auth.py` 顺手给 `password` 字段加了 `max_length=256`——不是修正确性缺口(bcrypt 的 72 字节截断已经安全处理了长密码),只是不让一个远超合理密码长度的请求体在真正被截断之前先在 pydantic 校验层白跑内存分配。
+12. 新增测试:`tests/test_auth.py` 新增 8 个用例(计时旁路 1 个、限流 3 个、JWT_SECRET 启动校验 4 个)。后端全量验证:`uv run pytest`(1116 个用例)/`ruff check`/`mypy --strict` 全部通过。多次连续跑全量测试观察到偶发的单个用例失败(均为本次改动之前就存在的用例,单独重跑均通过)——与本 session 更早记录过的"真实 Redis 集成测试在全量套件连续快速重跑时偶发超时"是同一类环境噪音,不是回归。
+
+---
+
+### Task 33: 文档与部署
+
+**Description:** README(架构、启动步骤、数据回填指引、策略开发指南、因子开发指南、FAQ)、生产级 docker-compose(健康检查、重启策略、数据卷持久化)。
+
+**Acceptance criteria:**
+- [x] 新人按 README 可从零启动全栈并跑通一次回测
+- [x] 策略开发指南含一个完整的自定义轮动策略示例
+- [x] 生产 compose 数据卷持久化,容器重启数据不丢
+
+**Verification:**
+- [x] 在干净环境按 README 走一遍,无遗漏步骤
+
+**Dependencies:** Task 32 · **Scope:** S-M
+
+**实测发现:**
+
+1. **`backend/Dockerfile` 原来的版本没法在干净环境里跑起来——不是本任务新写的 bug,是从项目更早期就没被真正跑过一次的缺口。** 三处实测发现的具体问题:(a) 没有 `COPY uv.lock`,`uv sync` 会在构建期重新解析依赖版本,生产镜像不该允许这种不可复现构建;(b) 没有 `COPY alembic`/`alembic.ini`,容器内部完全没有能力跑迁移,只能依赖宿主机 bind mount,这在"干净环境从零启动"场景下不成立;(c) 项目在 Task 9 就已经有 `/health` 端点,但 Dockerfile 从来没有配 `HEALTHCHECK` 去用它——`docker compose ps` 因此永远看不出 backend 是不是真的起来了,只能看进程有没有崩。三处都已修复;`HEALTHCHECK` 用 `python -c "urllib.request..."` 而不是装 curl/wget,避免为一个健康检查往生产镜像里加额外的包。
+2. **`docker-compose.yml` 起容器时,`postgres`/`redis` 与本机长期运行的开发环境共用同一组具名卷(`pgdata`/`redisdata`)——这是刻意保留的行为,不是疏漏。** 动手前先用 `docker inspect` 核对了 `com.docker.compose.project` 标签和卷名,确认 `docker compose up` 面对已经在跑且服务定义未变的 `postgres`/`redis` 时只会识别为"已是期望状态",不会重建/清空。这个设计选择的直接后果(也是刻意验证的点):这次为 Task 33 起的生产栈 `worker` 容器,连的是与本机开发环境同一个 Redis 队列——它一启动就开始处理挂了数小时的 `run_backtest` 积压任务(日志里能看到 `delayed=18529.93s` 这类条目)。这不是 bug,是"共享同一套持久化数据"这个设计的自然结果:不管哪个 worker 进程消费队列,结果都写回同一个 Postgres,业务上无冲突。验证前额外确认了本机没有另一个 `arq` worker 进程在跑(`ps aux | grep arq` 为空),排除了两个 worker 同时消费导致的竞争可能性。
+3. **"容器重启数据不丢"这条验收标准做了真实的重启测试,不是只看卷是不是具名卷。** 记录重启前 `universes`/`users` 表行数 → `docker compose restart postgres`(不删卷)→ 重启后行数完全一致,且 backend 容器自动重连成功(`/health` 恢复 `{"status":"ok","db":true,"redis":true}`),不需要手动干预。
+4. **README 里"回填数据 → 提交一次完整回测"这条 quickstart 链路整段真实跑了一遍,不是照抄接口签名写出来的猜测流程——过程中发现并修正了一个会让新人卡住的坑:`POST /api/backtests` 允许直接传 `symbols` 列表,不需要提前手工建标的池(内部会自动生成一个 ad-hoc point-in-time 快照),这一点原先写文档时没有依据,是读 `app/api/backtests.py` 源码确认的。** 但第一次实测提交(`start=2025-06-01`)直接失败,报错"标的池里没有任何合约在请求的时间区间内有 K 线数据"——查库发现该合约 1h K 线的实际起点是 `2025-06-15`,比请求的 `start` 晚。根因:`backfill` 的 `--since` 只是期望值,实际起点会被交易所保留期钳制(Gate.io 1h 约 416 天),命令输出里会打印真正生效的起点,但文档草稿一开始用的是没有依据的固定日期,不是钳制后的真实值。这正是"在干净环境按 README 走一遍"这条验证要求存在的意义——按 README 原样操作确实会在这一步卡住。修复:把 README 里的具体日期换成"请用你自己 backfill 报告打印的实际起点"这类占位说明,并加了一条明确的⚠️提示。改用落在实际数据窗口内的日期(`start=2025-07-01`)重新提交,全链路验证通过:提交后 `status: pending` → `arq worker` 日志里能看到任务被拾取 → 几秒后查询 `status: completed` 且带有完整的 `result`(权益曲线/绩效指标)。同时确认了这个环境本地此前一直没有 `arq` worker 进程在跑(只有 `uvicorn --reload`),意味着这台机器上此前提交的任何本地回测都会永久卡在 `pending`——这也是 README FAQ 里单独列一条"回测卡在 pending"的直接原因,不是凭空猜的常见问题。
+5. `frontend/README.md` 原来还是 `npm create vite` 自带的脚手架说明(讲 Oxlint 插件配置,和这个项目实际用的技术栈、启动方式毫无关系),替换成指向根目录 README 的精简说明,避免新人被两份互相矛盾的文档误导。清理验证过的生产栈测试容器(`backend`/`worker`/`frontend`/`migrate`)后停止并移除,只保留一直在跑的开发用 `postgres`/`redis`,避免和本机既有的 `uvicorn --reload`(8010 端口)开发环境产生端口/资源冲突。
+
+**后续加固(代码审查发现,2026-08-11):**
+
+6. **`backend/Dockerfile`/`frontend/Dockerfile` 都没有 `USER` 指令,四个容器(backend/worker/migrate/frontend)全部以 root 跑——容器逃逸的后果从"拿到容器内权限"直接变成"拿到宿主机 root"。** 修复:`backend/Dockerfile` 新增非 root 用户 `app`(uid 1000),`chown` 整个 `/app` 后 `USER app`;同时加 `PYTHONDONTWRITEBYTECODE=1`,因为 `/app/app` 在开发环境是宿主机 bind mount(`docker-compose.yml`),非 root 用户对宿主机文件的写权限在 Linux 上不可控(宿主机文件属主未必是 uid 1000),干脆不写 `.pyc` 缓存,不去踩这个权限坑。`frontend/Dockerfile` 换成 `nginxinc/nginx-unprivileged:1.27-alpine`——这个变体专为非 root 设计,默认已经是非 root 用户且监听 8080(普通用户绑不了 80 这种 1024 以下端口),不需要自己再手动改 `USER`/`listen`,`nginx.conf` 和 `docker-compose.yml` 的端口映射同步改成 8080。真实验证:两个镜像分别 `docker build` + `docker run` 起来,`docker exec ... whoami` 确认容器内进程分别是 `app`/`nginx` 而不是 `root`;backend 额外接了真实的开发环境 Postgres/Redis(`host.docker.internal`),`curl /health` 返回 `{"status":"ok","db":true,"redis":true}`;又单独用 bind mount(`-v ./backend/app:/app/app`)重跑一遍,确认非 root 用户下挂载卷场景同样能正常启动、`/health` 依然健康,验证 `PYTHONDONTWRITEBYTECODE` 确实避免了权限问题而不是理论上没测过。
+7. 后端全量验证(容器化改动不涉及 Python 代码,回归性质的确认):`uv run pytest`(1128 个用例)/`ruff check`/`mypy --strict` 全部通过。
+
+---
+
+## ✅ Final Checkpoint
+- [x] 端到端演练:建标的池 → 因子选股 → 配置轮动策略回测 → 模拟盘运行 → 看盘监控
+- [x] 后端 `pytest` 全绿,`mypy --strict` 无错误
+- [x] 前端 `npm run test` + `npm run build` 全绿
+- [ ] 与用户完成最终验收(需要用户参与,不在自动化范围内)
+
+**实测发现:**
+
+1. **端到端演练全部走浏览器真实操作,不是拼接各任务已有的截图。** 顺序:标的池页新建"E2E演练池"(gateio BTC+ETH)→ 选股页选中该标的池、按 `momentum_20` 降序排,ETH(0.0002)排在 BTC(-0.0025)之前 → 回测页选"动量轮动"策略、gateio BTC+ETH、2025-07-01~2025-08-01,提交后 `#8` 状态 `completed`,绩效指标卡片(夏普 6.08/索提诺 9.58/Calmar 211/最大回撤 4.85%)与盈亏归因柱状图正常渲染 → 模拟盘页新建账户 `e2e-walkthrough`、市价买入 0.02 BTC/USDT:USDT,成交后持仓表实时显示标记价/未实现盈亏随行情跳动 → 行情页确认 gateio 两个合约的"最新价"列同步更新。五步全部打通,不是分别独立验证后口头拼接的结论。
+2. **模拟盘下单预览一开始返回"暂无行情数据,无法估算保证金",不是前端 bug——根因是这台机器上一直没有 Task 8 的实时采集进程(`app.cli collect`)在跑。** 历史 K 线回填(Task 6)和实时行情采集(Task 8)是两条独立的数据管线:前者喂 `klines` 表,给回测用;后者喂 Redis 的 `mark_price:*` hash,给模拟盘的保证金预估、强平价、持仓标记盈亏用——两者互不代替。这台开发机此前只跑了 `uvicorn --reload`,从未启动过 `collect`,所以 Redis 里没有新鲜的 `mark_price` 数据,下单预览端点(Task 24.5)正确地拒绝在没有行情的情况下估算保证金,而不是悄悄按一个陈旧/缺省价格算出一个看似正常实则错误的数字——这是期望行为,不是缺陷。启动 `uv run python -m app.cli collect --exchange gateio -s BTC/USDT:USDT -s ETH/USDT:USDT --seconds 0` 后,`redis-cli HGETALL mark_price:gateio:BTC/USDT:USDT` 能看到几秒内更新的 `mark_price`/`index_price`/`ts`,预览随即正常返回"所需保证金 1,280.10"。这个采集进程验证完之后保留在后台运行,因为它同时是行情页"最新价"列有数据的前提——之前行情页那一列一直是空的(`—`),也是同一个根因。
+3. **浏览器工具在这次演练里复现了本 session 更早"Task 31 截图卡死"那条实测发现的同一类问题,但触发点不同:这次是 `scroll`/`scroll_to` 之后 `computer` 调用直接超时("Browser pane is currently hidden"),而不是截图纯白。** 复现两次都是在表单填完、即将提交前的滚动操作上。规避方式与 Task 31 一致——不是重试同一个操作,而是整页 `navigate` 刷新,刷新后渲染管线立刻恢复正常(市场列表、回测结果详情页都在刷新后正确渲染)。两次都是先用 `curl` 直接查 REST API 确认后端状态正确(订单已成交/回测已完成),再刷新浏览器复核 UI,没有让这个已知的渲染工具限制拖慢或误导验证结论。
+4. 全量测试:后端 `uv run pytest`(1097 个用例)/`ruff check`/`mypy --strict` 全部通过,零警告零错误——本 checkpoint 未改动任何后端代码,这次运行是复核而非新增覆盖。前端 `npx vitest run`(34 个文件、262 个用例全过)/`npm run build`(`tsc -b` 0 错误,产物 489KB JS / 32KB CSS,gzip 后 149KB / 5KB,无警告)。vitest 输出里那 4 条 `ERR_INVALID_ARG_TYPE`(undici WebSocket mock)在 Task 30b 就已定位为测试环境本身的既有缺口,不影响用例通过/失败判定,这次复现位置变成了 `App.test.tsx` 的"多用户模式下登录成功后切换到主界面"用例附近,但性质不变,继续不处理。
+5. **"与用户完成最终验收"未勾选是刻意的,不是遗漏**——这一项按其定义就需要用户本人参与确认,不属于可以自动化完成的验收范围,已在 Final Checkpoint 里保留未勾选状态并加了说明。项目的其余 33 个任务加 3 个 checkpoint 中的自动化部分,到此全部完成。
+
+---
+
+## Phase ML — 收益预测因子 + 模拟盘自动调仓(项目完成后新增功能)
+
+> 完整计划见对应会话的 plan 文档:预测未来收益率(回归),训练完作为新因子接入既有因子/选股/回测体系,并进一步驱动模拟盘账户实时自动调仓。分四个阶段交付:A(训练管线)→ B(接入因子体系)→ C(前端"模型"页)→ D(模拟盘实时自动调仓)。
+
+### Phase A: 训练管线(Schema + 训练服务 + arq job)
+
+**Description:** `MLModelRun`/`MLModelResult` 两表(生命周期行 + 1:1 详情行,模式与 `BacktestRun`/`BacktestResult` 一致);`assemble_training_matrix` 组装训练矩阵(特征=已有 9 个手写因子的原始 `value`,point-in-time 正确性直接复用 `compute_and_store_factors` 的 `end=ts` 机制);`train_model` arq job(Ridge/HistGradientBoostingRegressor 二选一,`joblib.dump` 落盘,验证集预测复用 `compute_ic_series`/`summarize_ic` 做质量评估,`permutation_importance` 算特征重要性);`POST/GET /api/ml-models`。
+
+**Acceptance criteria:**
+- [x] 训练矩阵组装的行数/切分边界正确(`val_start >= train_end` 硬校验)
+- [x] `_execute_training` 端到端跑通,产出真实 `.joblib` 文件,IC 摘要/RMSE/MAE/R² 数值有限或可空(不崩溃)
+- [x] 坏超参数导致训练失败且 `error` 列写入完整 traceback
+- [x] 跨用户越权:`get_result` 按 owner 校验
+
+**Verification:**
+- [x] `uv run alembic upgrade head` → `curl POST /api/ml-models` → 真实 `arq` worker 跑完 → `curl GET /api/ml-models/{id}` 看到 `status=completed` 和真实指标 → 磁盘上确实有 `.joblib` 文件
+- [x] `uv run pytest`(1160 个用例)/`ruff check`/`mypy app --strict` 全部通过
+
+**Dependencies:** 项目主体(Task 1-33)已完成 · **Scope:** L
+
+**实测发现:**
+
+1. **`val_metrics_json` 直接拼 Python dict 交给 SQLAlchemy 的 JSONB 列,绕过了 Pydantic,真实训练在验证窗口标的数不足时(本例:标的池只有 2 个标的,`compute_ic_series` 要求每个时间点至少 3 个有效标的才算 IC,详见 `evaluation.py` 里 `n < 3: continue` 的门槛)让 `summarize_ic` 按文档约定的退化分支返回一整包 `float('nan')`,`asyncpg` 落库时直接报 `InvalidTextRepresentationError: Token "NaN" is invalid`——JSON 规范本身不允许裸 NaN,Postgres 的 JSONB 解析器照规范拒收。** 这个 bug 是靠真实 `curl POST` + 真实 arq worker 跑一次完整训练才暴露的,不是单测覆盖不到——根本原因是当时的单测只断言 `_execute_training` 返回的内存字典,从没有真的把结果落到 Postgres 的 JSONB 列。`/api/factor-eval` 端点没有这个问题,是因为它经过 `ICSummaryOut`(nullable float 字段),Pydantic 的 JSON 编码器序列化时会自动把 NaN 转成 `null`;这条新路径直接拼字典落库,绕过了这层保护,需要手动补。修复:`app/worker.py` 新增 `_json_safe_float(value) -> float | None`(`value != value` 判定 NaN,转 `None`),应用到 `ic_summary` 的全部 8 个字段以及 `rmse`/`mae`/`r2`。同时把这个坑变成永久回归测试而不是只改代码:`tests/test_worker_train_model.py` 新增 `test_degenerate_ic_payload_round_trips_through_postgres_jsonb`,故意复用只有 2 个标的的既有夹具触发这个退化分支,并且真的调 `MLModelRunRepository.save_result` 走一遍落库+`get_result` 读回,不再只停留在断言内存字典——这样以后任何人往 `val_metrics_json`/`feature_importance_json`/`ic_series_json` 里加新字段,只要漏了同样的 NaN 处理,这个测试会用真实 Postgres 而不是靠人工再跑一次 curl 才发现。
+2. 真实验证覆盖了两种"训练失败"和一种"训练成功"的路径,不只是 happy path:(a) `val_end` 早于标的池创建时间,`TrainingDataError: 标的池为空` 正确抛出(point-in-time 正确性生效,不是 bug);(b) 上述 NaN 落库崩溃(已修复);(c) 修复后重新提交,`train_row_count: 152`/`val_row_count: 35`,真实 R²=-0.331/MAE=0.00264/RMSE=0.00310,三个特征(`momentum_7`/`rsi_14`/`volatility_20`)都有非零 `feature_importance`,`ic_summary` 里全部字段正确显示为 JSON `null` 而不是让接口 500。
+3. `mypy` 项目约定的实际调用是 `uv run mypy app --strict`(见 README),不含 `tests/` 目录——`tests/` 下有一批与本次改动无关的既有 mypy 报错(缺返回类型标注等),用 `uv run mypy .`(不带路径限制)会把这些噪音和本次改动的验证结果混在一起,应以 README 记录的命令为准。
+
+---
+
+### Phase B: 接入因子/选股/回测评价体系
+
+**Description:** `app/factors/ml.py`(`MLFactor` 内核类,满足 `Factor` protocol,持有已加载好的 `Predictor` 对象,`compute()` 全内存计算)+ `app/services/ml_registry.py`(按 `model_id` 加载已训练模型,IO 层)+ `app/services/factor_lookup.py`(`resolve_factor`/`resolve_all_factors`,内核静态因子 ∪ 当前用户已完成的 ML 模型,是整条链路唯一的越权把关点)。`app/services/factor_engine.py::compute_and_store_factors` 加可选 `factors` 参数,`app/api/factors.py` 四个端点(`list_registered_factors`/`get_instrument_factors`/`run_screener`/`run_factor_eval`)切到这层动态解析。
+
+**Acceptance criteria:**
+- [x] 静态因子照常可用,ML 因子按 `ml_model_{id}` 命名约定可查
+- [x] 跨用户越权:A 拿不到 B 的 `ml_model_N`,统一返回"未知因子"(422),不是 403/500,不泄露该 id 是否存在
+- [x] `list_registered_factors`/`get_instrument_factors` 补齐了原本缺失的鉴权依赖(ML 因子解析必须有 `user_id`)
+- [x] 内核纯度扫描器(`test_kernel_has_no_exchange_hardcoding.py`)对新增的 `app/factors/ml.py` 仍然全绿——不直接 import sklearn,只声明本地 `Predictor` Protocol
+- [x] `screener`/`factor-eval` 用一个真训练出来的模型端到端跑通,拿到真实预测数字
+
+**Verification:**
+- [x] `curl /api/factors` 能看到 `ml_model_{id}`;拿它去跑一次真实的 `/api/screener`(按预测值排序)、`/api/factor-eval`(IC 评价),看到真实数字,不是占位符
+- [x] `uv run pytest`(1177 个用例)/`ruff check`/`mypy app --strict` 全部通过
+
+**Dependencies:** Phase A · **Scope:** M
+
+**实测发现:**
+
+1. **`app/services/factor_engine.py::compute_and_store_factors` 新增的 `factors` 参数,`app/api/factors.py` 里没有让"手写因子"和"ML 因子"共用同一份无条件全量计算逻辑——这是刻意的取舍,不是漏改。** 内核静态因子继续保持"每次筛选/评价都无条件全量补算"的既有行为不变(改动前就是这样,不该因为这次改动顺带收窄);ML 因子只有在这次请求真的引用到时才会被计算——一次模型推理是有真实成本的操作,不该让用户 A 训练的模型仅仅因为用户 B 顺手跑了一次不相关的筛选就被拉去做一遍无意义的预测。`run_screener`/`run_factor_eval` 因此各自拼出"全部内核因子 + 本次实际引用到的 ML 因子"这样一份混合列表,而不是直接把 `resolve_all_factors` 的结果整个传进去。
+2. **`resolve_all_factors` 最初的实现里,一个模型加载失败(比如状态是 `COMPLETED` 但 `.joblib` 文件读不出来)会让整个因子列表请求直接 500——不只是这一个模型不可用,是该用户看不到任何因子,包括跟这个坏模型毫无关系的 9 个内核静态因子。** 这不是猜的场景,是真的复现了一次:Phase A 遗留的一个 bug(`test_worker_train_model.py` 有个模块级 `teardown_module()`,清理路径 `./data/ml_models` 字面上和 `model_artifact_dir` 的生产默认值撞了车)在这次 Phase B 开发过程中被 `uv run pytest` 顺手删掉了此前 live 验证产出的真实模型文件(id=3),而数据库那一行还留着 `status=completed`——`curl /api/factors` 因此直接 500。根因诊断后做了两处修复:(a) 删掉那个危险的"双保险" `teardown_module`(`tests/test_worker_train_model.py`)——它清理的从来不是自己的临时目录(`MODEL_ARTIFACT_DIR` 早就 monkeypatch 到 `tmp_path` 了),而是字面撞上生产默认路径本身;(b) `app/services/ml_registry.py::load_ml_factor` 把 `joblib.load` 包进 `try/except (OSError, EOFError)`,统一转成 `MLModelNotAvailableError`(与"模型不存在"/"不归你"/"没训完"三种情况同等对待,理由一致:调用方不该借着异常类型的差异反推出额外信息),`app/services/factor_lookup.py::resolve_all_factors` 遇到这个异常时跳过并记一条 `logger.warning`(与 `paper_engine.py` 缺标记价持仓那条 warning 同一个"跳过不等于没人该知道"的既有模式),不再让一个模型的损坏拖垮整个列表。`resolve_factor`(单个按名查找)则保持原样直接抛出——用户明确要这一个,理应知道它不可用,不该被静默吞掉。补了两个回归测试:`tests/test_factor_lookup.py::TestResolveAllFactorsIsResilientToOneBrokenModel`(故意造一行状态 `COMPLETED` 但文件不存在的模型,断言列表请求不炸、静态因子照常可见)。修复后重新对着真实开发环境验证:`curl /api/factors` 恢复 200,日志里能看到 `模型 3 加载失败,已从因子列表中跳过`,新训的模型(id=4)正常出现在列表里。
+3. **`data: dict[str,Any]` 类型的 `val_metrics_json`/`feature_importance_json`/`ic_series_json` 这三个 JSONB 字段与共享的 `factor_values` 表之间没有直接关系,容易搞混:ML 因子算出的预测值走的是 `app/repositories/factor.py::FactorRepository.upsert_values`,落进和 9 个手写因子完全同一张无 `user_id` 的 `factor_values` 表(`instrument_id`/`factor_name`/`ts`/`value`/`rank_pct`)。** 这是设计阶段就写进计划的刻意选择(`factor_values` 本来就是全用户共享的市场衍生数据存储),归属校验完全交给 `resolve_factor`/`resolve_all_factors` 这一层做,不在存储层重复——`compute_and_store_factors` 本身不关心某个因子是手写的还是训练出来的,`Factor` 协议已经抹平了这个差异。这次 live 验证顺带确认了这一点:`ml_model_4` 的预测值和 `momentum_7`/`rsi_14` 一样,通过同一次 `curl /api/screener` 请求原样返回在 `factors` 字典里,没有走任何单独的响应分支。
+
+---
+
+### Phase C: 前端"模型"页
+
+**Description:** `frontend/src/models/{ModelsPanel,ModelForm,ModelResults}.tsx`,风格照抄 `backtest/{BacktestPanel,BacktestForm,BacktestResults}.tsx`(表单 + 历史列表 + 结果视图的三段结构,提交后轮询 `pending → running → completed/failed` 同一套 `refetchInterval`/`refetchIntervalInBackground` 配置)。`App.tsx` 加第 7 个 tab,`api/client.ts` 加 `createMLModel`/`fetchMLModel`/`fetchMLModels` 三个函数。
+
+**Acceptance criteria:**
+- [x] 浏览器里能提交一次真实训练配置,看着 pending → completed,看到真实 IC 摘要卡片和特征重要性图
+- [x] 训练特征选择器只列内核静态因子,不列 `ml_model_*`(后端 `assemble_training_matrix` 目前只认静态注册表,选了会必然训练失败)
+- [x] 退化样本(IC 摘要字段为 `null`)显示成 "—",不崩溃
+- [x] 七个模块常驻挂载(Task 31 既有约定)下,新表单字段的 label 不与其它模块已挂载的表单冲突
+
+**Verification:**
+- [x] 浏览器实测:填完表单提交 → 真实 arq worker 跑完 → 结果页显示真实 RMSE/MAE/R² 和特征重要性条形图,历史列表里能看到这次提交
+- [x] `npx tsc -b`/`npx oxlint src`/`npx vitest run`(309 个用例)/`npm run build` 全部通过
+
+**Dependencies:** Phase A, Phase B · **Scope:** M
+
+**实测发现:**
+
+1. **`ModelForm.tsx` 的"模型名称"字段最初直接叫"名称",和 `universe/UniverseForm.tsx` 的标的池名称字段撞了同一个 label 文本——这在写代码时看不出问题,只有在真的把新表单接进 `App.tsx` 之后才会暴露:七个模块全部常驻挂载(Task 31 的既有设计),`getByLabelText("名称")` 在 DOM 里同时能匹配到两个输入框,不只是测试选择器歧义,真实浏览器里对屏幕阅读器同样是歧义的——`App.test.tsx` 里"切换标签页不卸载模块"这条既有用例因此直接失败(它靠 `getByLabelText("名称")` 定位标的池表单)。修复:改成"模型名称",不是遇事先想"避免和别的模块撞名",是"常驮挂载"这条架构约束决定了这个项目里任何新表单字段都不能只看字面意思顺手起名,必须先查一遍是否已被其它同时挂载的模块占用。
+2. **训练特征选择器故意不透出 `ml_model_*`,不是遗漏一个"两个模型不能互相当特征"的产品规则,是精确匹配 Phase A 遗留的一个后端边界:`app/services/ml_training.py::assemble_training_matrix` 一直调用的是 `app.factors.registry.get_factor`(静态注册表直查),不是 Phase B 新加的 `resolve_factor`(动态解析层)。** 这意味着即便 Phase B 已经让 `ml_model_{id}` 能被 screener/factor-eval 当因子用,训练管线本身仍然认不出它——选了会在提交后训练失败("未知因子")。前端没有"顺手把它也接进训练特征",是刻意核对了这个边界之后做的选择;把 ML 模型接成训练特征需要另外决定"模型的模型"这类嵌套训练是否是本期该支持的能力,不属于 Phase C 前端页面的范围,留给以后按需评估。
+3. **浏览器自动化工具这次复现了两个此前 session 记录过的同一类环境问题,规避方式与既有记录一致,不是新问题**:(a) 首次用 `ref` 定位/`computer` 点击"模型" tab 没有触发 view 切换(点击本身在工具日志里"成功",但页面状态没变),用原生 DOM `.click()` 通过 `javascript_tool` 触发同一个按钮反而成功了——不深究是渲染时序还是坐标换算的问题,直接换一种可靠的触发方式;(b) 在表单填完、准备点提交按钮前 `computer scroll` 直接超时(`Browser pane is currently hidden`),与 Task 31/Final Checkpoint 记录过的同一个已知限制同源,改用 `javascript_tool` 里的 `querySelector` + `.click()` 绕开滚动直接触发提交,提交后回来 `screenshot` 复核,浏览器面板本身也自行恢复正常。两次都是先用 `curl` 直接查 REST API 确认后端真实状态(训练已提交/已完成),再回到浏览器复核 UI,没有让这个已知的工具限制拖慢或误导验证结论。
+4. 真实浏览器端到端提交(不是 mock):模型名 `browser-verify-model`(id=5),特征 `momentum_7`+`rsi_14`,标的池"E2E演练池",训练/验证窗口手动填入——提交后真实 arq worker 跑完,结果页显示 RMSE=0.003024/MAE=0.002344/R²=-0.1960,IC 摘要全部字段正确显示为 "—"(2 个标的的退化样本,同 Phase A/B 已经验证过的场景),特征重要性图两条(`rsi_14` 正值绿色条、`momentum_7` 负值红色条),历史模型列表里 5 条记录(3 条来自本 session 之前 curl 验证、1 条来自这次浏览器提交、1 条是本 session 更早的失败/运行中记录)按预期顺序展示。
+5. 全量验证:后端 `uv run pytest`(1177 个用例,本阶段前端改动未涉及后端代码,数字与 Phase B 一致)/`ruff check`/`mypy app --strict` 全部通过;前端 `npx tsc -b`(0 错误)/`npx oxlint src`(0 警告 0 错误,121 个文件)/`npx vitest run`(42 个文件、309 个用例全过,新增 `models/` 下 4 个测试文件共 27 个用例)/`npm run build`(产物 503KB JS / 36KB CSS,gzip 后 151KB / 5KB,`tsc -b` 0 错误)。vitest 的 unhandled-errors 计数在多次运行间从 4 到 7 波动(lightweight-charts/WebSocket mock 相关),与 Task 30b 已记录的既有环境噪音同源,不影响用例通过判定,不是本阶段引入的新问题。
+
+---
+
+### Phase D: 模拟盘实时自动调仓
+
+**Description:** 用训练好的模型实时打分,驱动 `PaperTradingEngine` 自主调仓——全项目第一个"系统自己决定下单"的自动化执行路径。新增 `auto_trade_configs`(与 `accounts` 1:1)/`auto_trade_runs`(每次 tick 一行的审计流水)两表、`app/repositories/auto_trade.py`、`app/services/auto_trading.py`(核心 tick 逻辑:打分排序→`equal_weights`/`normalise`(复用内核 `app.strategies.weighting`)→`plan_rebalance`(复用内核 `app.backtest.rebalancer`,不复用 `RotationStrategy`——它依赖回测专用的 `Context.history()`)→ `PaperTradingEngine.place_order`)、`app/api/auto_trade.py`(配置增删查 + 熔断复位)、`app/worker.py` 新 cron `run_auto_trading`(5 分钟节奏检测,每账户真实调仓频率由 `min_rebalance_interval_minutes` 单独控制)。前端 `frontend/src/paper/AutoTradeConfigForm.tsx` 挂进 `PaperPanel.tsx`。
+
+**安全阀(比其余部分更保守,理由见计划文档):** 默认关闭、逐账户显式开启;杠杆上限由账户配置给死,模型永远不能决定杠杆;熔断开关(手动可置位,tick 抛未预期异常自动置位且不重试);最小调仓间隔;只能对着 `status=COMPLETED` 的模型开启;全程只调 `PaperTradingEngine`,不新增任何真实交易所下单路径;`joblib.load` 只加载后端自己训练时产出的文件。
+
+**Acceptance criteria:**
+- [x] `top_n` 打分正确产出订单(真实训练出来的模型,不是 mock)
+- [x] 关闭/熔断的账户被跳过,不进入 tick 逻辑
+- [x] 最小调仓间隔生效,且"还没到点"的跳过不占审计表(过于频繁,不值得留痕)
+- [x] 故意注入一次失败,确认熔断置位、审计行记下原因,且下一轮扫描不再重试
+- [x] 一个账户的失败不连累同一轮扫描里其它账户
+- [x] 跨用户越权:GET/PUT/DELETE/reset-kill-switch 四个端点全部用真实多用户 token 验证过
+- [x] 浏览器里能看到警告横幅、安全阀表单、熔断横幅 + 复位按钮、最近调仓记录表
+
+**Verification:**
+- [x] `curl PUT /api/paper/accounts/{id}/auto-trade` 开启(临时把 `min_rebalance_interval_minutes` 调到 1 分钟以便观察)→ 真实 arq cron 跑完 → `curl /api/paper/accounts/{id}/positions` 看到真实持仓、`curl .../auto-trade/runs` 看到真实审计行 → 浏览器打开"模拟盘"页确认同一份数据正确渲染 → 验证完关闭该账户的自动调仓,不留一个持续跑单的自动化配置
+- [x] `uv run pytest`(1211 个用例)/`ruff check`/`mypy app --strict` 全部通过;前端 `npx tsc -b`/`npx oxlint src`/`npx vitest run`(323 个用例)/`npm run build` 全部通过
+
+**Dependencies:** Phase A, Phase B, Phase C · **Scope:** L
+
+**实测发现:**
+
+1. **计划阶段留的一处待核实项("`RotationStrategy._weights_for` 能不能直接复用")在写代码前读了一遍 `app/strategies/rotation.py` 确认:不能——它是依赖 `Context.history()`(回测专用的历史 bar 面板)的实例方法。** 按计划的备选方案,在 `app/services/auto_trading.py` 里重新写了一份"打分排序→top_n→等权分配"的独立纯函数 `_rank_targets`(与 `RotationStrategy._targets` 同一套算法:多空各占一半总敞口),但复用了两个真正的内核纯函数——`app.strategies.weighting.equal_weights`/`normalise`(不挑数据来源,不复用没有额外成本)和 `app.backtest.rebalancer.plan_rebalance`(同样是纯函数,原样接实时数据)。
+2. **`PaperTradingEngine` 原来的私有 `_resolve()` 只覆盖"已经决定要交易的合约"这个场景(单笔下单前才解析规格)——自动调仓需要在调 `plan_rebalance()` 之前,为"排进 top_n 但当前没有持仓"的候选合约预先解析规格,不能等到下单那一刻才现查。** 按计划加了一个 public 包装 `resolve_spec()`,内部就是 `_resolve()`,理由写在新方法的文档字符串里,不是重新发明一套解析逻辑。
+3. **`_run_auto_trading` 最初的实现有一个只有在真实多账户场景下才会暴露的 bug,靠"每个账户独立提交、独立处理异常"这条设计意图本身写的回归测试(`test_one_accounts_failure_does_not_break_processing_of_other_accounts`)复现出来的:一轮扫描处理多个账户共用同一个 `session`,账户 A 的 tick 抛未预期异常时 `session.rollback()` 会让这个 `session` 里全部 ORM 对象过期——不只是账户 A 的,包括还没处理到的账户 B。SQLAlchemy 的 asyncio 扩展不支持通过普通属性访问触发懒加载(需要显式 `await session.xxx()`),账户 B 处理时如果继续读原始 `AutoTradeConfig` 行的属性(`is_due()`、`run_auto_trading_tick()` 内部一路都在读),会直接炸 `MissingGreenlet: greenlet_spawn has not been called`。** 这不是一个边界情形,是"一个账户失败不该连累其它账户"这条安全阀设计意图的字面对立面——如果不修,一个账户熔断会直接让同一轮扫描里排在它后面的所有账户全部失败(以一种和"熔断"毫无关系的方式)。修复:新增 `AutoTradeConfigSnapshot`(`app/services/auto_trading.py`)——进入循环前把 `AutoTradeRepository.list_enabled()` 返回的每一行都整个拷贝成不可变快照,循环体从此只读普通 Python 值,不再触碰任何可能过期的 ORM 属性;`run_auto_trading_tick`/`is_due` 的参数类型相应从 `AutoTradeConfig` 改成这个快照类型。同时给 `list_enabled()` 加了 `ORDER BY account_id`——不是业务语义要求,是为了让这类"扫描顺序敏感"的回归测试的结果不取决于 Postgres 恰好按什么顺序返回行。
+4. **同一类 `MissingGreenlet` 问题在 API 层的 `reset_kill_switch` 端点又踩了一次,根因不同但表现完全一样:`AutoTradeConfig.updated_at` 是 `onupdate=func.now()`(服务端生成),flush 之后 SQLAlchemy 会把这一列单独标记为过期,不受 `expire_on_commit=False` 影响——`session.commit()` 之后再查一次、访问 `.updated_at` 触发的懒加载同样在 asyncio 扩展下不安全。** 修复:改用 `await session.refresh(config)`(显式的异步安全重新加载)而不是"再查一次 + 普通属性访问"。两次踩坑加起来的教训:这个项目里任何"改了字段值之后马上要把最新状态返回给调用方"的代码路径,只要涉及 `onupdate`/服务端生成字段,或者代码路径上有 `rollback()`,都不能相信普通属性访问——要么用 `RETURNING` 子句(`upsert_config` 用的是这个,天然没有这个问题),要么显式 `session.refresh()`。
+5. **真实浏览器 + 真实 arq worker 端到端验证,不是分别独立验证后拼接结论**:新建账户 `phase-d-live-verify`(id=51),PUT 一份指向真实训练完成的模型(`phase-b-verify`,id=4)、真实标的池(`E2E演练池`,id=10)的配置,`top_n=1`、`leverage_cap=1`、`min_rebalance_interval_minutes` 临时调成 1 分钟以便在验证窗口内观察到真实的调仓。真实 arq cron(5 分钟节奏)跑到点后:模型在 ETH/BTC 间打分选中 ETH,`plan_rebalance` 正确应用了默认 10% 保证金缓冲(`scaled_down≈0.9`,`achieved_weights≈90%` vs `target_weights=100%`,与 `app/backtest/rebalancer.py::DEFAULT_MARGIN_BUFFER` 文档描述的"缓冲会成比例压低总敞口"这条既有行为完全一致,不是新发现的偏差),真实下单成交(34.615 ETH @ 2600),账户持仓、审计流水(`auto_trade_runs`)、`last_run_at` 全部正确落库。第二轮 cron tick(5 分钟后)再次成功执行,审计表出现第二条记录。浏览器打开"模拟盘"页选中该账户,`AutoTradeConfigForm` 正确渲染出这份真实配置(表单预填、"上次调仓"时间戳)和最近两条真实调仓记录(目标/实际权重、缩减比例、订单数)。验证完成后把该账户的 `enabled` 改回 `false`、`min_rebalance_interval_minutes` 改回 60——不留一个会无人看管持续下单的自动化配置在跑,这是刻意的清理动作,不是这个项目"验证痕迹一律保留"的既有惯例的例外(既有惯例针对的是静态历史记录,不适用于一个会持续自主变更状态的活跃进程)。
+6. 全量验证:后端 `uv run pytest`(1211 个用例,新增 `auto_trade`/`auto_trading` 相关 5 个测试文件共 43 个用例)/`ruff check`/`mypy app --strict` 全部通过;前端 `npx tsc -b`(0 错误)/`npx oxlint src`(0 警告 0 错误)/`npx vitest run`(45 个文件、328 个用例全过,新增 `autoTradeFormState.test.ts` + `AutoTradeConfigForm.test.tsx` 共 14 个用例)/`npm run build`(产物 513KB JS / 39KB CSS,gzip 后 154KB / 6KB)。
+
+---
+
+## Phase A-D 总结
+
+ML 收益预测因子从"训练一个模型"到"这个模型自主驱动模拟盘下单"的完整链路,分四个阶段交付并逐阶段用真实数据/真实浏览器/真实 arq worker 验证过:
+
+- **Phase A**(训练管线):`ml_models`/`ml_model_results` 表 + `assemble_training_matrix`(复用既有 point-in-time 机制)+ `train_model` arq job(Ridge/HistGradientBoosting)。live 验证时发现并修复了一个真实的 NaN-in-JSONB 落库崩溃(退化样本下 `summarize_ic` 返回的 `float('nan')` 没有像 `/api/factor-eval` 那样经过 Pydantic 编码器转成 `null`,直接写 JSONB 列会报错)。
+- **Phase B**(接入因子体系):`MLFactor` 内核类 + `ml_registry`/`factor_lookup` 动态解析层,`ml_model_{id}` 因此能像手写因子一样被 `/api/screener`、`/api/factor-eval` 使用,归属校验集中在 `resolve_factor`/`resolve_all_factors` 这一个把关点。live 验证时发现并修复了"一个模型文件读不出来会拖垮该用户全部因子可见性"的问题(改成跳过+警告,不是让整个列表请求失败)。
+- **Phase C**(前端"模型"页):训练配置表单 + 结果展示(IC 摘要、特征重要性图),浏览器提交一次真实训练看着 pending→completed。
+- **Phase D**(模拟盘自动调仓):`run_auto_trading` cron job 用模型实时打分驱动 `PaperTradingEngine` 下单,配套一整套安全阀(默认关闭、杠杆上限锁死、熔断不重试、最小调仓间隔)与审计流水。live 验证时发现并修复了两处同一类根因的 `MissingGreenlet` bug(session 在多账户循环中因某个账户失败而 rollback 后,其它账户/端点继续读原始 ORM 对象属性触发的异步懒加载问题)。
+
+四个阶段每一个都在合并前用真实 Postgres + 真实 Redis + 真实 arq worker + 真实浏览器验证过至少一次端到端场景,不是只靠单元测试通过就算完成——这与本项目从 Task 1 起就贯彻的验收纪律一致。
+
+---

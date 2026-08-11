@@ -1,0 +1,132 @@
+.model-results {
+  width: 100%;
+  max-width: 900px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.model-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.model-results-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.model-results-header button {
+  background: none;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #ccc;
+  padding: 0.35rem 0.7rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.model-results-meta {
+  color: #888;
+  font-size: 0.82rem;
+  margin: -0.8rem 0 0;
+}
+
+.model-results section h3 {
+  font-size: 0.95rem;
+  color: #bbb;
+  margin: 0 0 0.6rem;
+}
+
+.model-results-status {
+  color: #888;
+  padding: 1rem;
+}
+
+.model-results-status--error {
+  color: #f87171;
+}
+
+.model-results-error {
+  color: #f87171;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow-y: auto;
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.5rem;
+}
+
+.model-results-metrics,
+.model-results-ic-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.6rem;
+}
+
+.model-results-metric {
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.5rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.model-results-metric span {
+  color: #888;
+  font-size: 0.75rem;
+}
+
+.model-results-metric strong {
+  font-size: 0.95rem;
+}
+
+.model-results-importance {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.model-results-importance li {
+  display: grid;
+  grid-template-columns: 10rem 1fr 5rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.model-results-importance-name {
+  color: #ccc;
+}
+
+.model-results-importance-bar-track {
+  background: #161616;
+  border-radius: 4px;
+  height: 0.7rem;
+  overflow: hidden;
+}
+
+.model-results-importance-bar {
+  display: block;
+  height: 100%;
+  background: #4ade80;
+}
+
+.model-results-importance-bar--negative {
+  background: #f87171;
+}
+
+.model-results-importance-value {
+  text-align: right;
+  color: #bbb;
+}

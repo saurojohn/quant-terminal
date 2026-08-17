@@ -118,3 +118,103 @@ class FundingCarry(RotationStrategy):
 
     def rank(self, ctx: Context) -> Mapping[str, float]:
         return {s: -rate for s, rate in self._rates.items() if s in ctx.universe}
+
+
+class MeanReversion(RotationStrategy):
+    """短期均值回归:做多**跌得最狠**的,赌反弹。
+
+    与 `MomentumRotation` 方向完全相反,这不是重复而是刻意的对照组。加密
+    永续市场在不同时间尺度上两种效应并存:日线以上偏动量,小时级别的急跌
+    往往伴随过度反应和随后的反弹。两个策略共存的意义在于**同一套回测/
+    实盘设施可以直接量化"到底哪种在当前市场生效"**,而不是靠感觉选边。
+
+    `lookback` 默认取得比动量短得多(24 根 vs 60 根)——均值回归吃的是
+    短期过度反应,窗口一长就变成了在做反向动量,那是另一回事。
+    """
+
+    rebalance = "4h"
+    top_n = 3
+    weighting = Weighting.EQUAL
+    leverage = Decimal(1)
+    lookback = 24
+
+    def rank(self, ctx: Context) -> Mapping[str, float]:
+        scores: dict[str, float] = {}
+        for symbol in ctx.universe:
+            closes = ctx.history(symbol, "close", lookback=self.lookback)
+            if len(closes) < self.lookback or closes[0] <= 0:
+                continue
+            # 取负号:跌得越多分越高,排序逻辑与其它策略保持一致
+            # (`RotationStrategy` 统一按"分高的做多")。
+            scores[symbol] = -float(closes[-1] / closes[0] - 1.0)
+        return scores
+
+
+class LowVolatility(RotationStrategy):
+    """低波动:做多波动率最低的几个。
+
+    股票市场上著名的"低波动异象"——低波动组合长期风险调整后收益反而更好。
+    这个策略把它搬到加密永续上做检验。
+
+    **它同时是一个有用的对照基准**:任何一个复杂策略如果跑不赢"无脑做多
+    最不波动的三个币",那它多出来的复杂度就没有产生价值。这类朴素基准
+    在策略研究里的作用不亚于策略本身。
+    """
+
+    rebalance = "1d"
+    top_n = 3
+    weighting = Weighting.INVERSE_VOL
+    leverage = Decimal(1)
+    lookback = 30
+
+    def rank(self, ctx: Context) -> Mapping[str, float]:
+        scores: dict[str, float] = {}
+        for symbol in ctx.universe:
+            closes = ctx.history(symbol, "close", lookback=self.lookback)
+            if len(closes) < self.lookback:
+                continue
+            returns = [
+                float(closes[i] / closes[i - 1] - 1.0)
+                for i in range(1, len(closes))
+                if closes[i - 1] > 0
+            ]
+            if len(returns) < 2:
+                continue
+            mean = sum(returns) / len(returns)
+            variance = sum((r - mean) ** 2 for r in returns) / (len(returns) - 1)
+            if variance <= 0:
+                # 价格完全没动过——通常是停牌/流动性枯竭,不是"低风险"。
+                # 跳过而不是给一个无穷大的分数。
+                continue
+            scores[symbol] = -(variance**0.5)  # 取负:波动越低分越高
+        return scores
+
+
+class BreakoutMomentum(RotationStrategy):
+    """突破动量:做多**离区间高点最近**的标的。
+
+    与 `MomentumRotation` 的区别是形状而非幅度。累计收益率只看首尾两点,
+    一个先涨 50% 又跌回原地的标的和一个一路横盘的标的得分相同;这个策略
+    看的是"现在离最近的高点还有多远",天然排除了那些冲高回落的标的,
+    留下的是仍在趋势中的。
+
+    打分用回撤的负值(离高点越近分越高),与 `Drawdown` 因子同一个量纲。
+    """
+
+    rebalance = "1d"
+    top_n = 3
+    weighting = Weighting.EQUAL
+    leverage = Decimal(1)
+    lookback = 20
+
+    def rank(self, ctx: Context) -> Mapping[str, float]:
+        scores: dict[str, float] = {}
+        for symbol in ctx.universe:
+            closes = ctx.history(symbol, "close", lookback=self.lookback)
+            if len(closes) < self.lookback:
+                continue
+            peak = max(closes)
+            if peak <= 0:
+                continue
+            scores[symbol] = float(closes[-1] / peak - 1.0)  # 回撤,负值,越接近 0 越好
+        return scores

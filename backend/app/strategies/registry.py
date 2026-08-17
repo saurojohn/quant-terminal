@@ -12,7 +12,14 @@ from dataclasses import dataclass, field
 from decimal import Decimal, DecimalException
 from typing import Any, cast
 
-from app.strategies.examples import FundingCarry, MomentumRotation, VolatilityAdjustedMomentum
+from app.strategies.examples import (
+    BreakoutMomentum,
+    FundingCarry,
+    LowVolatility,
+    MeanReversion,
+    MomentumRotation,
+    VolatilityAdjustedMomentum,
+)
 from app.strategies.rotation import RotationStrategy
 from app.strategies.schedule import period_to_timedelta
 from app.strategies.weighting import Weighting
@@ -92,6 +99,51 @@ REGISTRY: dict[str, StrategyDescriptor] = {
         ),
         cls=FundingCarry,
         params=_common_params(FundingCarry),
+    ),
+    # 实盘 Phase 5 扩充。前三个策略全是动量方向的变体,缺少两类对照:
+    # 反向效应(均值回归)和朴素基准(低波动)。有了它们,"我这个复杂策略
+    # 到底有没有价值"才是一个能被回测回答的问题,而不是只能自己跟自己比。
+    "mean_reversion": StrategyDescriptor(
+        key="mean_reversion",
+        display_name="短期均值回归",
+        description=(
+            "做多跌得最狠的几个,赌短期反弹。与动量轮动方向相反,"
+            "是检验当前市场到底是动量还是反转生效的对照组。"
+        ),
+        cls=MeanReversion,
+        params={
+            **_common_params(MeanReversion),
+            "lookback": ParamField(
+                "int", MeanReversion.lookback,
+                "打分窗口。取短(默认 24 根)——窗口一长就变成反向动量,那是另一回事",
+            ),
+        },
+    ),
+    "low_volatility": StrategyDescriptor(
+        key="low_volatility",
+        display_name="低波动",
+        description=(
+            "做多波动率最低的几个(低波动异象)。"
+            "同时是一个有用的朴素基准:复杂策略跑不赢它就说明复杂度没产生价值。"
+        ),
+        cls=LowVolatility,
+        params={
+            **_common_params(LowVolatility),
+            "lookback": ParamField("int", LowVolatility.lookback, "波动率估计所需的历史 bar 数"),
+        },
+    ),
+    "breakout_momentum": StrategyDescriptor(
+        key="breakout_momentum",
+        display_name="突破动量",
+        description=(
+            "做多离区间高点最近的几个。与动量轮动的区别是看形状不看幅度——"
+            "天然排除冲高回落的标的。"
+        ),
+        cls=BreakoutMomentum,
+        params={
+            **_common_params(BreakoutMomentum),
+            "lookback": ParamField("int", BreakoutMomentum.lookback, "区间高点的回看窗口"),
+        },
     ),
 }
 

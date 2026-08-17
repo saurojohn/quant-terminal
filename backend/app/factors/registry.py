@@ -8,11 +8,16 @@
 from app.factors.base import Factor
 from app.factors.library import (
     RSI,
+    CrossSectionalMomentum,
+    Drawdown,
+    FundingMomentum,
     FundingRateFactor,
     Momentum,
     OpenInterestChange,
+    OpenInterestPriceDivergence,
     PriceVolumeDivergence,
     Volatility,
+    VolatilityRegime,
     VolumeRatio,
 )
 
@@ -28,6 +33,15 @@ FACTORS: dict[str, Factor] = {
         FundingRateFactor(lookback=3),
         PriceVolumeDivergence(lookback=20),
         RSI(lookback=14),
+        # 横截面/结构类(实盘 Phase 5 扩充)——前面那批全是"这个标的自己
+        # 怎么样",这几个回答的是"它相对同期其他标的怎么样"和"它的波动/
+        # 持仓结构在起什么变化",对横截面选股是不同维度的信息。
+        CrossSectionalMomentum(lookback=20),
+        CrossSectionalMomentum(lookback=60),
+        VolatilityRegime(short_window=5, long_window=60),
+        Drawdown(lookback=20),
+        FundingMomentum(lookback=6),
+        OpenInterestPriceDivergence(lookback=20),
     )
 }
 

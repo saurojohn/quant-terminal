@@ -22,13 +22,14 @@ DOGE 上就是 1000 倍的仓位。`_to_exchange_amount` 覆盖成 `to_contracts
 """
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from app.domain.enums import InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument, MarginTier
 from app.exchanges.ccxt_adapter import CcxtAdapter, to_decimal
+from app.exchanges.retention import NO_LIMIT, DataKind, RetentionWindow
 from app.exchanges.retry import RetryPolicy, with_retry
 
 EXCHANGE_NAME = "okx"
@@ -42,6 +43,16 @@ DEFAULT_FUNDING_INTERVAL_HOURS = 8
 合约上市、端点尚未同步的窗口期。**它不是"OKX 是 8 小时"的意思**——真实
 分布是 313 个 8h、254 个 4h。
 """
+
+FUNDING_RETENTION_DAYS = 90
+"""资金费率的可回溯天数(2026-08-16 实测)。
+
+实测边界约 95 天,取 90 留一点余量——这个数字不该卡在观测值上,交易所
+随时可能把窗口收紧几天,而钳制发生时是**静默的**,没有报错可以提醒我们。"""
+
+OPEN_INTEREST_RETENTION_DAYS = 30
+"""持仓量的可回溯天数(实测)。45 天会被静默钳到 30 天,60 天硬报
+`Illegal time range`(code 50030)。与 Binance 的 30 天巧合地一致。"""
 
 _TRADABLE_STATES = frozenset({"live", "preopen"})
 """映射到 `TRADING` 的 OKX 合约状态。
@@ -186,6 +197,42 @@ class OkxAdapter(CcxtAdapter):
         ]
         self._margin_tiers[symbol] = tiers
         return tiers
+
+    # ------------------------------------------------------------------
+    # 数据保留期 —— 实测边界
+    # ------------------------------------------------------------------
+
+    def retention(self, kind: DataKind, interval: str | None = None) -> RetentionWindow:
+        """OKX 的保留期,2026-08-16 实测确认。
+
+        **两条都属于"不报错、只是少给"的类型**,这正是必须显式声明的理由:
+        不声明的话通用实现返回 `NO_LIMIT`,回填会照单全收地请求一年,拿回
+        三个月,然后报告"完成"——用户不会知道自己的回测少了四分之三的资金费。
+
+        - 资金费率:请求 200 天/400 天都只返回从 ~95 天前开始的同一段,
+          静默钳制,无任何错误。取 90 天作为安全边界。
+        - 持仓量:≤30 天正常;45 天静默钳到 30 天;≥60 天硬报
+          `Illegal time range`(code 50030)。
+
+        K 线未观察到限制(回溯 1500 天正常),走通用实现的 `NO_LIMIT`。
+        """
+        if kind is DataKind.FUNDING_RATE:
+            return RetentionWindow(
+                limit=timedelta(days=FUNDING_RETENTION_DAYS),
+                reason=(
+                    f"OKX 资金费率约 {FUNDING_RETENTION_DAYS} 天"
+                    "(超出部分被静默钳制,不报错)"
+                ),
+            )
+        if kind is DataKind.OPEN_INTEREST:
+            return RetentionWindow(
+                limit=timedelta(days=OPEN_INTEREST_RETENTION_DAYS),
+                reason=(
+                    f"OKX 持仓量约 {OPEN_INTEREST_RETENTION_DAYS} 天"
+                    "(再远报 Illegal time range)"
+                ),
+            )
+        return NO_LIMIT
 
     # ------------------------------------------------------------------
     # 下单

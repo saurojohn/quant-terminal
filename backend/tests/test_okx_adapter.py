@@ -8,7 +8,7 @@ Fixture 是 2026-08-16 从 OKX 公开端点抓下来的真实响应(经 CCXT 的
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from app.domain.enums import InstrumentStatus, MarginModel
 from app.domain.margin import maintenance_margin
 from app.exchanges.base import ExchangeAdapter
 from app.exchanges.okx import OkxAdapter
+from app.exchanges.retention import DataKind
 
 FIXTURES = Path(__file__).parent / "fixtures"
 BTC = "BTC/USDT:USDT"
@@ -207,3 +208,33 @@ class TestAuthenticated:
             api_key="k", api_secret="s", testnet=True
         )
         assert fake.sandbox is True
+
+
+class TestRetention:
+    """**两条边界都是"不报错、只是少给"的类型**,不声明的话回填会照单全收
+    地请求一年、拿回三个月,然后报告"完成"。"""
+
+    def test_funding_rate_is_capped_at_about_three_months(self, adapter: OkxAdapter) -> None:
+        window = adapter.retention(DataKind.FUNDING_RATE)
+        assert window.limit == timedelta(days=90)
+        assert "静默" in (window.reason or ""), "理由里要写明它不报错"
+
+    def test_open_interest_is_capped_at_thirty_days(self, adapter: OkxAdapter) -> None:
+        window = adapter.retention(DataKind.OPEN_INTEREST)
+        assert window.limit == timedelta(days=30)
+
+    def test_klines_are_not_capped(self, adapter: OkxAdapter) -> None:
+        """实测回溯 1500 天正常,没有观察到限制——不该编一个假的上限。"""
+        assert adapter.retention(DataKind.KLINE, "1h").limit is None
+
+    def test_a_request_beyond_the_window_gets_clamped_and_reported(
+        self, adapter: OkxAdapter
+    ) -> None:
+        """钳制必须能被调用方看见:回填报告靠 `clamp` 的第二个返回值决定
+        要不要把这一行印进"实际起点晚于请求起点"的警示区。"""
+        now = datetime(2026, 8, 16, tzinfo=UTC)
+        effective, clamped = adapter.retention(DataKind.FUNDING_RATE).clamp(
+            now - timedelta(days=400), now
+        )
+        assert clamped is True
+        assert effective == now - timedelta(days=90)

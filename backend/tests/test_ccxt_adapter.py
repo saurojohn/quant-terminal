@@ -10,6 +10,7 @@ tests/fixtures/gate_markets.json —— 那是从 Gate.io 实际拉取后录制�
 """
 
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -79,28 +80,52 @@ class FakeExchange:
         self.calls.append(("fetch_market_leverage_tiers", (symbol,)))
         return self._tiers
 
+    # 第五个参数是 CCXT 的 `params`——适配器用它传窗口右端 `until`
+    # (见 `_until_params`)。记进 calls 里,好让测试断言"没给 until 时
+    # 传的是空字典",而不是一个值为 None 的键。
     async def fetch_ohlcv(
-        self, symbol: str, timeframe: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        timeframe: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[list[Any]]:
-        self.calls.append(("fetch_ohlcv", (symbol, timeframe, since, limit)))
+        self.calls.append(("fetch_ohlcv", (symbol, timeframe, since, limit, params)))
         return self._ohlcv
 
     async def fetch_mark_ohlcv(
-        self, symbol: str, timeframe: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        timeframe: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[list[Any]]:
-        self.calls.append(("fetch_mark_ohlcv", (symbol, timeframe, since, limit)))
+        self.calls.append(("fetch_mark_ohlcv", (symbol, timeframe, since, limit, params)))
         return self._mark_ohlcv
 
     async def fetch_funding_rate_history(
-        self, symbol: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        self.calls.append(("fetch_funding_rate_history", (symbol, since, limit)))
+        self.calls.append(("fetch_funding_rate_history", (symbol, since, limit, params)))
         return self._funding
 
     async def fetch_open_interest_history(
-        self, symbol: str, timeframe: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        timeframe: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        self.calls.append(("fetch_open_interest_history", (symbol, timeframe, since, limit)))
+        self.calls.append(
+            ("fetch_open_interest_history", (symbol, timeframe, since, limit, params))
+        )
         return self._open_interest
 
     async def close(self) -> None:
@@ -418,3 +443,58 @@ class TestClose:
         adapter = CcxtAdapter("gate", exchange=exchange)
         await adapter.close()
         assert exchange.closed is True
+
+
+class TestUntilPassthrough:
+    """窗口右端 `until` → CCXT 的 `params`(功能:回填窗口收窄)。
+
+    这个参数存在的唯一理由见 `app/services/backfill.py`:有的交易所在区间
+    宽于单次上限时返回**最新**一段而不是最旧一段,分页会静默跳过历史。
+    """
+
+    async def test_no_until_sends_an_empty_params_dict_not_a_none_value(self) -> None:
+        """**不能传 `{"until": None}`。** 那个键会被原样拼进查询串,部分
+        交易所遇到值为 null 的参数直接报错——而这条路径是所有交易所、所有
+        回填的默认路径,炸了就是全盘炸。"""
+        exchange = FakeExchange()
+        adapter = CcxtAdapter("gate", exchange=exchange)
+        await adapter.fetch_instruments()
+
+        await adapter.fetch_klines("BTC/USDT:USDT", "1h")
+
+        _, args = next(c for c in exchange.calls if c[0] == "fetch_ohlcv")
+        assert args[-1] == {}, f"没给 until 时不该出现任何键,实际 {args[-1]}"
+
+    async def test_until_is_converted_to_milliseconds(self) -> None:
+        exchange = FakeExchange()
+        adapter = CcxtAdapter("gate", exchange=exchange)
+        await adapter.fetch_instruments()
+        moment = datetime(2026, 8, 16, tzinfo=UTC)
+
+        await adapter.fetch_klines("BTC/USDT:USDT", "1h", until=moment)
+
+        _, args = next(c for c in exchange.calls if c[0] == "fetch_ohlcv")
+        assert args[-1] == {"until": int(moment.timestamp() * 1000)}
+
+    async def test_every_history_endpoint_accepts_it(self) -> None:
+        """四个历史端点都要能接受右端——回填不知道哪一个会碰上"返回最新
+        一段"的交易所,协议层统一提供比逐个特判可靠。"""
+        exchange = FakeExchange()
+        adapter = CcxtAdapter("gate", exchange=exchange)
+        await adapter.fetch_instruments()
+        moment = datetime(2026, 8, 16, tzinfo=UTC)
+        expected = {"until": int(moment.timestamp() * 1000)}
+
+        await adapter.fetch_klines("BTC/USDT:USDT", "1h", until=moment)
+        await adapter.fetch_mark_price_klines("BTC/USDT:USDT", "1h", until=moment)
+        await adapter.fetch_funding_history("BTC/USDT:USDT", until=moment)
+        await adapter.fetch_open_interest_history("BTC/USDT:USDT", "1h", until=moment)
+
+        for name in (
+            "fetch_ohlcv",
+            "fetch_mark_ohlcv",
+            "fetch_funding_rate_history",
+            "fetch_open_interest_history",
+        ):
+            _, args = next(c for c in exchange.calls if c[0] == name)
+            assert args[-1] == expected, name

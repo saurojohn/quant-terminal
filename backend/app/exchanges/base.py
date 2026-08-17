@@ -54,23 +54,47 @@ class ExchangeAdapter(Protocol):
 
     # --- 历史数据 ---
 
+    # `until` 是**闭合窗口的右端**。不给的话交易所自己决定给哪一段:多数是
+    # 从 `since` 往后取,但实测 Bybit 的持仓量端点在区间大于它的单次上限时
+    # 返回的是**最新**一段而不是最旧一段(见 `app/services/backfill.py` 的
+    # `_fetch_page`)。回填层靠收窄窗口把这个差异抹平,所以这四个方法都要
+    # 能接受右端。
     async def fetch_klines(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         ...
 
     async def fetch_funding_history(
-        self, symbol: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[FundingRate]:
         ...
 
     async def fetch_mark_price_klines(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         ...
 
     async def fetch_open_interest_history(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[OpenInterestPoint]:
         ...
 

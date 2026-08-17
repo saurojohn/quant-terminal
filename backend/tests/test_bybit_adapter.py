@@ -19,6 +19,7 @@ from app.domain.enums import InstrumentStatus
 from app.domain.margin import maintenance_margin
 from app.exchanges.base import ExchangeAdapter
 from app.exchanges.bybit import BybitAdapter
+from app.exchanges.retention import DataKind
 
 FIXTURES = Path(__file__).parent / "fixtures"
 BTC = "BTC/USDT:USDT"
@@ -195,3 +196,17 @@ class TestAuthenticated:
             api_key="k", api_secret="s", testnet=True, passphrase="ignored"
         )
         assert adapter.name == "bybit"
+
+
+class TestRetention:
+    async def test_nothing_is_capped(self, adapter: BybitAdapter) -> None:
+        """2026-08-16 实测:K线/资金费率/持仓量都能回溯 200 天以上,没有观察
+        到边界——**所以这里不声明限制**。编一个"看起来安全"的上限会让回填
+        白白少拉几个月的数据,而那种损失同样是静默的。
+
+        持仓量最初看起来只有 8 天,追查后确认是分页假象(区间宽于单次上限
+        时 Bybit 返回最新一段),不是保留期限制;真正的应对在
+        `app/services/backfill.py` 的窗口收窄逻辑,不在这里。
+        """
+        for kind in (DataKind.KLINE, DataKind.FUNDING_RATE, DataKind.OPEN_INTEREST):
+            assert adapter.retention(kind, "1h").limit is None, kind

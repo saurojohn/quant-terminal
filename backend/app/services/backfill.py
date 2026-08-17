@@ -16,6 +16,7 @@
 """
 
 import asyncio
+import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -29,6 +30,8 @@ from app.exchanges.base import ExchangeAdapter
 from app.exchanges.retention import INTERVAL_SECONDS, DataKind
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
+
+logger = logging.getLogger(__name__)
 
 PAGE_LIMIT = 1000
 """单次请求拉取的条数。交易所普遍支持 1000,再大容易触发限频且收益递减。"""
@@ -415,20 +418,51 @@ class BackfillService:
         cursor = since
         total_fetched = 0
         total_inserted = 0
+        step = self._step(kind, interval)
+        # 窗口宽度。None = 不设右端,让交易所自己决定给哪一段(绝大多数
+        # 情况);一旦发现某个端点会跳过窗口开头,就改成显式收窄(见下)。
+        window: timedelta | None = None
 
         for _ in range(MAX_PAGES):
-            batch = await self._fetch_page(kind, symbol, cursor, interval)
+            batch = await self._fetch_page(kind, symbol, cursor, interval, window)
             if not batch:
                 return total_fetched, total_inserted, False
+
+            # **交易所可能返回的不是我们要的那一段。**
+            #
+            # 分页循环隐含一个假设:`since=cursor` 拿回来的是**从 cursor 开始
+            # 往后**的一段。多数端点确实如此,但实测 Bybit 的持仓量在区间
+            # 大于它的单次上限时返回的是**最新**一段——`batch[-1]` 直接就是
+            # 此刻,游标一步跳到现在,循环结束,中间几个月被无声地跳过,
+            # 而且报告显示"成功"。这类错误不抛异常、只是数字悄悄少了一截,
+            # 正是最难发现的一种。
+            #
+            # 判据是"返回的第一条明显晚于我们要的起点"。补救办法不猜常量:
+            # 交易所刚刚用 len(batch) 告诉了我们它一次最多给多少条,按这个
+            # 宽度收窄窗口重取即可——窗口内的点数不超过上限时,无论它偏好
+            # 最旧还是最新,给回来的都是完整的同一段。
+            if window is None and self._timestamp_of(batch[0]) > cursor + step:
+                window = len(batch) * step
+                logger.warning(
+                    "%s %s:交易所跳过了请求窗口的开头(要 %s,返回从 %s 起),"
+                    "改用 %s 宽的显式窗口重新分页",
+                    symbol, kind.value, cursor, self._timestamp_of(batch[0]), window,
+                )
+                continue  # 丢弃这一批重取:它对应的不是当前游标处的区间
 
             total_fetched += len(batch)
             total_inserted += await self._store(kind, instrument_id, interval, batch)
 
             last_timestamp = self._timestamp_of(batch[-1])
             # 游标不推进说明交易所在重复返回同一批,继续循环只会空转。
+            # 收窄窗口后可能出现"这一窗恰好没有数据"——那时按窗口宽度硬推
+            # 游标,否则会卡在空洞前面原地打转。
             if last_timestamp <= cursor:
-                return total_fetched, total_inserted, False
-            cursor = last_timestamp + self._step(kind, interval)
+                if window is None:
+                    return total_fetched, total_inserted, False
+                cursor += window
+            else:
+                cursor = last_timestamp + step
 
             if cursor >= datetime.now(UTC):
                 return total_fetched, total_inserted, False
@@ -436,24 +470,32 @@ class BackfillService:
         return total_fetched, total_inserted, True
 
     async def _fetch_page(
-        self, kind: DataKind, symbol: str, cursor: datetime, interval: str | None
+        self,
+        kind: DataKind,
+        symbol: str,
+        cursor: datetime,
+        interval: str | None,
+        window: timedelta | None = None,
     ) -> Sequence[Kline | FundingRate | OpenInterestPoint]:
+        """取一页。`window` 非空时显式给出窗口右端——见调用处对"交易所返回
+        的不是我们要的那一段"的说明。"""
+        until = None if window is None else cursor + window
         match kind:
             case DataKind.KLINE:
                 return await self.adapter.fetch_klines(
-                    symbol, interval or "1h", since=cursor, limit=PAGE_LIMIT
+                    symbol, interval or "1h", since=cursor, limit=PAGE_LIMIT, until=until
                 )
             case DataKind.MARK_PRICE_KLINE:
                 return await self.adapter.fetch_mark_price_klines(
-                    symbol, interval or "1h", since=cursor, limit=PAGE_LIMIT
+                    symbol, interval or "1h", since=cursor, limit=PAGE_LIMIT, until=until
                 )
             case DataKind.FUNDING_RATE:
                 return await self.adapter.fetch_funding_history(
-                    symbol, since=cursor, limit=PAGE_LIMIT
+                    symbol, since=cursor, limit=PAGE_LIMIT, until=until
                 )
             case DataKind.OPEN_INTEREST:
                 return await self.adapter.fetch_open_interest_history(
-                    symbol, interval or "1h", since=cursor, limit=PAGE_LIMIT
+                    symbol, interval or "1h", since=cursor, limit=PAGE_LIMIT, until=until
                 )
 
     async def _store(

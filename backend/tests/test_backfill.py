@@ -129,6 +129,7 @@ class FakeAdapter:
         interval: str,
         since: datetime | None = None,
         limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         if DataKind.KLINE in self._fail_on or symbol in self._fail_symbols:
             raise RuntimeError("模拟的交易所故障")
@@ -140,13 +141,18 @@ class FakeAdapter:
         interval: str,
         since: datetime | None = None,
         limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         if DataKind.MARK_PRICE_KLINE in self._fail_on or symbol in self._fail_symbols:
             raise RuntimeError("模拟的交易所故障")
         return self._page(f"mark:{symbol}:{interval}", since or NOW)
 
     async def fetch_funding_history(
-        self, symbol: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[FundingRate]:
         if DataKind.FUNDING_RATE in self._fail_on or symbol in self._fail_symbols:
             raise RuntimeError("模拟的交易所故障")
@@ -169,6 +175,7 @@ class FakeAdapter:
         interval: str,
         since: datetime | None = None,
         limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[OpenInterestPoint]:
         if DataKind.OPEN_INTEREST in self._fail_on or symbol in self._fail_symbols:
             raise RuntimeError("模拟的交易所故障")
@@ -561,14 +568,19 @@ class _ConcurrencyTrackingAdapter(FakeAdapter):
         self._lock = asyncio.Lock()
 
     async def fetch_klines(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         async with self._lock:
             self.in_flight += 1
             self.max_in_flight = max(self.max_in_flight, self.in_flight)
         try:
             await asyncio.sleep(0.05)
-            return await super().fetch_klines(symbol, interval, since, limit)
+            return await super().fetch_klines(symbol, interval, since, limit, until)
         finally:
             async with self._lock:
                 self.in_flight -= 1
@@ -664,3 +676,111 @@ class TestConcurrentBackfill:
         for symbol in ("QTCONC1/USDT:USDT", "QTCONC2/USDT:USDT", "QTCONC4/USDT:USDT"):
             kline = next(d for d in by_symbol[symbol].datasets if d.kind is DataKind.KLINE)
             assert kline.inserted > 0
+
+
+class _NewestSliceAdapter(FakeAdapter):
+    """模拟 Bybit 持仓量端点的真实行为(实测,2026-08-16)。
+
+    区间宽于它的单次上限时,**返回最新的一段而不是最旧的一段**,而且无视
+    调用方传的 `limit`(实测 limit=1000 也只给 200 条)。给了 `until` 就老老
+    实实只返回窗口内的数据。
+
+    另外三家(Gate.io/Binance/OKX)返回的都是最旧一段——分页循环最初就是
+    照那个方向写的,所以这个 fake 存在的意义是把"另一个方向"钉住。
+    """
+
+    CAP = 200
+    """交易所单次最多给这么多条,与调用方传的 limit 无关。"""
+
+    def __init__(self, *args: object, total_hours: int = 4800, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        # 一段连续的历史:从 total_hours 小时前一直到现在,每小时一个点。
+        self.origin = NOW - timedelta(hours=total_hours)
+        self.total_hours = total_hours
+        self.requests: list[tuple[datetime, datetime | None]] = []
+
+    async def fetch_open_interest_history(
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
+    ) -> list[OpenInterestPoint]:
+        start = since or self.origin
+        self.requests.append((start, until))
+
+        end = until if until is not None else NOW
+        first_i = max(0, int((start - self.origin).total_seconds() // 3600))
+        last_i = min(self.total_hours, int((end - self.origin).total_seconds() // 3600))
+        indices = list(range(first_i, last_i))
+        if not indices:
+            return []
+        # **关键差异**:超出上限时保留的是最新那一段(尾部),不是最旧那一段。
+        if len(indices) > self.CAP:
+            indices = indices[-self.CAP :]
+        return [
+            OpenInterestPoint(ts=self.origin + timedelta(hours=i), oi=Decimal(1000 + i))
+            for i in indices
+        ]
+
+
+class TestNewestSlicePaging:
+    """回归:交易所返回"最新一段"时,分页不能把中间的历史静默跳过。
+
+    没有这层保护时的实际后果(实测 Bybit):请求 200 天 → 只拿到最近 8 天 →
+    游标一步跳到现在 → 循环结束 → 报告显示"成功"。**不报错、不留痕,只是
+    数据少了 96%。**
+    """
+
+    async def test_full_history_is_fetched_not_just_the_latest_slice(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = _NewestSliceAdapter(total_hours=1000)
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(
+            ["BTC/USDT:USDT"], adapter.origin, intervals=["1h"], include_open_interest=True
+        )
+
+        oi = next(
+            d
+            for s in report.symbols
+            for d in s.datasets
+            if d.kind is DataKind.OPEN_INTEREST
+        )
+        assert oi.error is None
+        # 1000 个点,单次上限 200 —— 必须分多页取全,而不是只拿最后 200 个。
+        assert oi.fetched >= 1000, f"只拉到 {oi.fetched} 条,历史被跳过了"
+
+    async def test_it_switches_to_an_explicit_window_after_detecting_the_skip(
+        self, db_session: AsyncSession
+    ) -> None:
+        """第一次请求不带 until(绝大多数交易所不需要);发现开头被跳过之后
+        才改用显式窗口,并且宽度取自交易所刚刚返回的条数,不是硬编码常量。"""
+        adapter = _NewestSliceAdapter(total_hours=1000)
+        service = BackfillService(adapter, db_session)
+
+        await service.run(
+            ["BTC/USDT:USDT"], adapter.origin, intervals=["1h"], include_open_interest=True
+        )
+
+        assert adapter.requests[0][1] is None, "第一次不该预设窗口"
+        assert adapter.requests[1][1] is not None, "察觉跳过后应当收窄窗口"
+        width = adapter.requests[1][1] - adapter.requests[1][0]
+        assert width == timedelta(hours=_NewestSliceAdapter.CAP), (
+            "窗口宽度应当等于交易所刚刚返回的条数 × 步长"
+        )
+
+    async def test_the_ordinary_oldest_first_exchange_never_narrows_the_window(
+        self, db_session: AsyncSession
+    ) -> None:
+        """另外三家返回最旧一段,不该被这条补救逻辑波及——多传一个 until
+        会平白限制它们本来就正确的分页。"""
+        adapter = FakeAdapter(pages=2)
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"], include_open_interest=True
+        )
+        assert all(d.error is None for s in report.symbols for d in s.datasets)

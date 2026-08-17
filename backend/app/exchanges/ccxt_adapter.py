@@ -80,6 +80,17 @@ def _datetime_to_ms(moment: datetime | None) -> int | None:
     return None if moment is None else int(moment.timestamp() * 1000)
 
 
+def _until_params(until: datetime | None) -> dict[str, Any]:
+    """窗口右端 → CCXT 的 `params`。
+
+    CCXT 统一层用 `params["until"]`(毫秒)表达"只要这个时刻之前的数据",
+    没有对应的位置参数。**为 None 时返回空字典而不是 `{"until": None}`**:
+    后者会被原样塞进查询串,部分交易所会因为一个值为 null 的参数直接报错。
+    """
+    ms = _datetime_to_ms(until)
+    return {} if ms is None else {"until": ms}
+
+
 logger = logging.getLogger(__name__)
 
 SETTLE_CURRENCY = "USDT"
@@ -349,11 +360,16 @@ class CcxtAdapter:
     # ------------------------------------------------------------------
 
     async def fetch_klines(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         rows = await with_retry(
             lambda: self._exchange.fetch_ohlcv(
-                symbol, interval, _datetime_to_ms(since), limit
+                symbol, interval, _datetime_to_ms(since), limit, _until_params(until)
             ),
             self._retry_policy,
         )
@@ -361,11 +377,16 @@ class CcxtAdapter:
         return [self._row_to_kline(row, contract_size) for row in rows]
 
     async def fetch_mark_price_klines(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[Kline]:
         rows = await with_retry(
             lambda: self._exchange.fetch_mark_ohlcv(
-                symbol, interval, _datetime_to_ms(since), limit
+                symbol, interval, _datetime_to_ms(since), limit, _until_params(until)
             ),
             self._retry_policy,
         )
@@ -411,11 +432,15 @@ class CcxtAdapter:
         )
 
     async def fetch_funding_history(
-        self, symbol: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[FundingRate]:
         rows = await with_retry(
             lambda: self._exchange.fetch_funding_rate_history(
-                symbol, _datetime_to_ms(since), limit
+                symbol, _datetime_to_ms(since), limit, _until_params(until)
             ),
             self._retry_policy,
         )
@@ -428,11 +453,16 @@ class CcxtAdapter:
         ]
 
     async def fetch_open_interest_history(
-        self, symbol: str, interval: str, since: datetime | None = None, limit: int | None = None
+        self,
+        symbol: str,
+        interval: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[OpenInterestPoint]:
         rows = await with_retry(
             lambda: self._exchange.fetch_open_interest_history(
-                symbol, interval, _datetime_to_ms(since), limit
+                symbol, interval, _datetime_to_ms(since), limit, _until_params(until)
             ),
             self._retry_policy,
         )

@@ -332,6 +332,7 @@ class GateioAdapter(CcxtAdapter):
         interval: str,
         since: datetime | None = None,
         limit: int | None = None,
+        until: datetime | None = None,
     ) -> list[OpenInterestPoint]:
         """走原始 `contract_stats` 端点。
 
@@ -354,6 +355,11 @@ class GateioAdapter(CcxtAdapter):
             params["limit"] = limit
         if since is not None:
             params["from"] = int(since.timestamp())  # 秒,不是毫秒
+        if until is not None:
+            # 与 `from` 同样是**秒**。回填层在探测到"交易所跳过了窗口开头"
+            # 时会用它收窄窗口;Gate.io 本身返回的是最旧一段,走不到那条
+            # 分支,但签名必须对齐——协议要求四个历史端点都能接受右端。
+            params["to"] = int(until.timestamp())
 
         rows = await with_retry(
             lambda: self._exchange.public_futures_get_settle_contract_stats(params),

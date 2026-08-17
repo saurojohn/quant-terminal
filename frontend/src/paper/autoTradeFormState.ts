@@ -11,6 +11,10 @@ export interface AutoTradeFormState {
   minRebalanceIntervalMinutes: number;
   marginBuffer: string;
   minWeightChange: string;
+  maxNotionalPerTick: string;
+  /** 空字符串 = 未设置(`buildAutoTradeConfigIn` 转成 `null`)——模拟盘
+   * 账户允许留空,实盘账户 `enabled=true` 时后端会拒绝,见
+   * `validateAutoTradeForm` 的 `isLive` 分支。 */
 }
 
 export function emptyAutoTradeFormState(): AutoTradeFormState {
@@ -27,6 +31,7 @@ export function emptyAutoTradeFormState(): AutoTradeFormState {
     minRebalanceIntervalMinutes: 60,
     marginBuffer: "0.10",
     minWeightChange: "0.005",
+    maxNotionalPerTick: "",
   };
 }
 
@@ -42,10 +47,14 @@ export function stateFromConfig(config: AutoTradeConfigOut): AutoTradeFormState 
     minRebalanceIntervalMinutes: config.min_rebalance_interval_minutes,
     marginBuffer: config.margin_buffer,
     minWeightChange: config.min_weight_change,
+    maxNotionalPerTick: config.max_notional_per_tick ?? "",
   };
 }
 
-export function validateAutoTradeForm(state: AutoTradeFormState): Record<string, string> {
+export function validateAutoTradeForm(
+  state: AutoTradeFormState,
+  { isLive = false }: { isLive?: boolean } = {},
+): Record<string, string> {
   const errors: Record<string, string> = {};
 
   if (state.modelId === null) errors.modelId = "请选择一个已训练完成的模型";
@@ -68,6 +77,19 @@ export function validateAutoTradeForm(state: AutoTradeFormState): Record<string,
     errors.minWeightChange = "必须在 [0, 1) 之间";
   }
 
+  // 实盘账户开启自动调仓必须设置这个安全阀——与后端 `app/api/auto_
+  // trade.py::upsert_auto_trade_config` 的同一条校验对齐,前端先挡一次
+  // 是为了不让用户点了保存才在响应里看到 422。模拟盘账户/还没开启的草稿
+  // 配置不受这条限制。
+  if (isLive && state.enabled) {
+    if (state.maxNotionalPerTick.trim() === "") {
+      errors.maxNotionalPerTick = "实盘账户开启自动调仓必须设置这个安全阀";
+    } else {
+      const notional = Number(state.maxNotionalPerTick);
+      if (!Number.isFinite(notional) || notional <= 0) errors.maxNotionalPerTick = "必须为正数";
+    }
+  }
+
   return errors;
 }
 
@@ -83,5 +105,6 @@ export function buildAutoTradeConfigIn(state: AutoTradeFormState): AutoTradeConf
     min_rebalance_interval_minutes: state.minRebalanceIntervalMinutes,
     margin_buffer: state.marginBuffer,
     min_weight_change: state.minWeightChange,
+    max_notional_per_tick: state.maxNotionalPerTick.trim() === "" ? null : state.maxNotionalPerTick,
   };
 }

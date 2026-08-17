@@ -74,6 +74,7 @@ services:
       CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
       AUTH_MODE: ${AUTH_MODE:-single}
       JWT_SECRET: ${JWT_SECRET:-change-me-before-enabling-multi-user-mode}
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-dev-insecure-credential-key-change-me-in-production}
     ports:
       - "${API_PORT:-8000}:8000"
     depends_on:
@@ -108,6 +109,54 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-dev-insecure-credential-key-change-me-in-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/app:/app/app
+    restart: unless-stopped
+
+  # 实盘 Phase 3——常驻 WebSocket 成交监听(`app/live_fill_listener.py`)。
+  # 这个模块本身的文档字符串专门讲了为什么必须在这里显式声明成独立服务:
+  # `PaperTradingDriver`(模拟盘的等价物)实现完整、测试也过,却因为
+  # `docker-compose.yml`/`app/main.py` 都没有任何地方真正启动它,在生产
+  # 环境里从未运行过,模拟盘资金费因此长期未结算(见该文档字符串的完整
+  # 背景)。这次不能重蹈覆辙——同一个镜像换一条 command,`restart:
+  # unless-stopped` 与 `worker`/`backend` 一致。
+  #
+  # 实盘 Phase 5——**`restart: unless-stopped` 单独是不够的**:它只在进程
+  # 退出时重启,而这个服务最危险的失效模式是"进程活得好好的,但一个订阅
+  # 都没建立起来"(凭据全部解密失败、交易所整体不可达)。实测复现过:
+  # 6 个账户全部建立监听失败,进程 Up,外部零感知。因此健康检查的判据
+  # 必须是"每个该被监听的账户都在上报订阅存活",不是"进程还在"。
+  live-fill-listener:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-live-fill-listener
+    command: ["uv", "run", "python", "-m", "app.live_fill_listener"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-dev-insecure-credential-key-change-me-in-production}
+    healthcheck:
+      test: ["CMD", "uv", "run", "python", "-m", "app.live_fill_listener", "--health-check"]
+      # start_period 要盖住"进程刚起来、还在逐个账户建立订阅"这段时间——
+      # 心跳最快也要等第一轮 `_sync_listeners` 跑完才有,给足 60 秒。
+      start_period: 60s
+      interval: 30s
+      timeout: 15s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy

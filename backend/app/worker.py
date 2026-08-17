@@ -10,8 +10,9 @@
 """
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -19,6 +20,7 @@ from traceback import format_exception
 from typing import Any, ClassVar, cast
 
 import joblib
+import numpy as np
 import pandas as pd
 from arq import cron
 from arq.connections import RedisSettings
@@ -43,16 +45,21 @@ from app.backtest.serialize import (
 )
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.domain.enums import MarginMode
+from app.domain.enums import AccountMode, MarginMode, OrderStatus, PositionSide
+from app.domain.instruments import Instrument
 from app.domain.market_data import FundingRate, Kline
 from app.engine.account import Account
 from app.engine.matching import SlippageModel
 from app.engine.spec import InstrumentSpec
-from app.exchanges.base import ExchangeAdapter
+from app.exchanges.base import ExchangeAdapter, LiveExchangeAdapter
 from app.exchanges.retention import INTERVAL_SECONDS
-from app.factors.evaluation import compute_ic_series, summarize_ic
+from app.factors.evaluation import ICSummary, compute_ic_series, summarize_ic
+from app.models.account import Account as AccountRow
+from app.models.account import ExchangeCredential as ExchangeCredentialRow
 from app.models.ml import MLAlgorithm, MLModelRun
 from app.models.strategy import BacktestRun
+from app.observability import metrics
+from app.observability.notify import NotifyLevel, notify
 from app.redis_client import get_redis
 from app.repositories.auto_trade import AutoTradeRepository
 from app.repositories.backtest import BacktestRunRepository
@@ -63,14 +70,24 @@ from app.repositories.strategy import StrategyRepository
 from app.repositories.trading import TradingRepository
 from app.repositories.universe import UniverseRepository
 from app.services.auto_trading import (
+    AutoTradingPartiallyExecuted,
     AutoTradingSkipped,
     is_due,
     run_auto_trading_tick,
     snapshot_config,
 )
-from app.services.ml_training import assemble_training_matrix
+from app.services.live_adapter_factory import build_authenticated_adapter
+from app.services.live_health import ws_subscription_is_alive
+from app.services.ml_training import (
+    TrainingDataError,
+    TrainingMatrix,
+    assemble_panel,
+    slice_matrix,
+)
 from app.services.paper_driver import last_settlement_slot
 from app.services.paper_engine import PaperTradingEngine
+from app.services.tick_lock import acquire_tick_lock, release_tick_lock
+from app.services.walk_forward import WalkForwardError, build_folds, embargo_is_sufficient
 from app.strategies.registry import build_strategy
 
 logger = logging.getLogger(__name__)
@@ -420,6 +437,295 @@ async def _sweep_liquidations(
     return {"checked_accounts": checked_accounts, "liquidated_positions": liquidated_positions}
 
 
+async def sweep_live_reconciliation(ctx: dict[str, Any]) -> dict[str, int]:
+    """arq 定时任务入口。薄包装,理由与 `settle_paper_funding` 相同——真实
+    建库连接不可在 pytest 进程里直接跑,核心逻辑接受注入的 `session`,
+    留给单测。
+    """
+    async with get_sessionmaker()() as session:
+        try:
+            return await _sweep_live_reconciliation(session)
+        finally:
+            await session.close()
+
+
+def _default_make_live_adapter(
+    account: AccountRow, credentials: ExchangeCredentialRow
+) -> LiveExchangeAdapter:
+    return build_authenticated_adapter(account, credentials)
+
+
+async def _sweep_live_reconciliation(
+    session: AsyncSession,
+    *,
+    make_adapter: Callable[
+        [AccountRow, ExchangeCredentialRow], LiveExchangeAdapter
+    ] = _default_make_live_adapter,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """实盘账户的对账兜底(实盘 Phase 3)——`app/live_fill_listener.py` 的
+    WebSocket 监听服务是主路径,这个 cron 是它断线期间的安全网:定期用
+    REST 补一遍"本地还没有定论的订单现在到底是什么状态"与"本地可能漏掉
+    的成交"。
+
+    **不需要判断"WebSocket 是否正常"才决定要不要跑。** 两条路径共用
+    `TradingRepository.set_order_exchange_ack`/`record_live_fill`,后者靠
+    `exchange_fill_id` 唯一约束天然去重——同一笔成交被两条路径都观测到,
+    只是多做一次无副作用的幂等写入,不是需要协调的竞争关系,这个 cron
+    可以无条件地每轮都跑。
+
+    单个账户失败(凭据失效、网络错误)只记日志并回滚这个账户在本轮的
+    改动,不能因为一个账户出问题就让同一轮扫描里其它账户的对账全部
+    中断——与 `_sweep_funding`/`_sweep_liquidations` 一致的隔离原则。
+
+    **成功的每一轮都顺带盖一次"这把凭据健康"的时间戳(实盘 Phase 4)**——
+    `TradingRepository.mark_credentials_verified`,`_run_auto_trading` 用它
+    做实盘账户的 tick 前置检查。这不是这个 cron 的额外职责,而是它本来
+    就在做的事情("成功查了一遍这个账户在交易所那边的真实状态")一个诚实
+    的副产物:如果凭据失效/网络不通,上面 `adapter.fetch_instruments()`
+    就会抛出、走进 `except` 分支,根本不会走到这一步。
+    """
+    resolved_now = now if now is not None else datetime.now(UTC)
+    trading_repo = TradingRepository(session)
+    instrument_repo = InstrumentRepository(session)
+    accounts = await trading_repo.list_live_accounts_with_credentials()
+    # 逐个账户脱离 session:某个账户失败后下面会 `session.rollback()`,
+    # SQLAlchemy 的 rollback 会让仍挂在 session identity map 里的对象整体
+    # 过期(expired)——`accounts` 列表里排在后面、还没处理到的 `AccountRow`
+    # 也在其中。过期对象的属性访问会在下一次触碰时尝试同步惰性刷新,在
+    # async 驱动下直接炸 `MissingGreenlet`(而不是干净地重新查一次)。
+    # `expire_on_commit=False`(见 `db_session` fixture)只管 commit,不管
+    # rollback,这里必须显式 `expunge` 让它们变成脱离 session 的普通对象,
+    # 已经加载过的列值(`id`/`exchange`/...)不受后续 rollback 影响。
+    for account in accounts:
+        session.expunge(account)
+
+    orders_refreshed = 0
+    fills_recorded = 0
+    accounts_failed = 0
+
+    for account in accounts:
+        credentials = await trading_repo.get_credentials(account.id)
+        if credentials is None:
+            continue  # 防御性:上面的查询已经内连接过 exchange_credentials,理论上不会发生
+        adapter = make_adapter(account, credentials)
+        try:
+            await adapter.fetch_instruments()
+            refreshed, recorded = await _reconcile_account(
+                trading_repo, instrument_repo, account.id, adapter, resolved_now
+            )
+            orders_refreshed += refreshed
+            fills_recorded += recorded
+            await trading_repo.mark_credentials_verified(account.id, ts=resolved_now)
+            await session.commit()
+            metrics.live_reconciliation_runs.labels(outcome="ok").inc()
+            if recorded:
+                # `source="reconciliation"` 的占比持续走高 = 实时监听在悄悄
+                # 失效(见 `metrics.live_fills_recorded` 的文档字符串)。
+                metrics.live_fills_recorded.labels(
+                    account_id=str(account.id), source="reconciliation"
+                ).inc(recorded)
+        except Exception:
+            logger.exception(
+                "账户 %d 对账失败,这一轮跳过,下一轮再试",
+                account.id,
+                extra={"account_id": account.id},
+            )
+            await session.rollback()
+            accounts_failed += 1
+            metrics.live_reconciliation_runs.labels(outcome="failed").inc()
+        finally:
+            await adapter.close()
+
+    logger.info(
+        "实盘对账扫描完成: orders_refreshed=%d fills_recorded=%d accounts_failed=%d",
+        orders_refreshed, fills_recorded, accounts_failed,
+    )
+    return {
+        "orders_refreshed": orders_refreshed,
+        "fills_recorded": fills_recorded,
+        "accounts_failed": accounts_failed,
+    }
+
+
+async def _reconcile_account(
+    trading_repo: TradingRepository,
+    instrument_repo: InstrumentRepository,
+    account_id: int,
+    adapter: LiveExchangeAdapter,
+    resolved_now: datetime,
+) -> tuple[int, int]:
+    """一个账户的对账核心逻辑,拆成独立函数纯粹是为了让
+    `_sweep_live_reconciliation` 的 try/except 只包一次网络交互,不与"怎么
+    对账"这个逻辑本身纠缠在一起。
+
+    订单状态刷新只覆盖 `list_open_live_orders`(本地状态还没有定论的那些)
+    ——已经是终态的订单交易所不会再更新,没有必要每轮都查一遍。成交
+    回填的范围更宽:`open_orders` 之外还包含 `list_orders(limit=200)` 里
+    最近的订单涉及的合约——一笔成交对应的本地订单可能在这笔成交到达前就
+    已经被判定为终态了(比如 WebSocket 先收到订单 FILLED 事件、成交明细
+    还没到),只看 open_orders 会漏掉这类合约。
+    """
+    open_orders = await trading_repo.list_open_live_orders(account_id)
+    recent_orders = await trading_repo.list_orders(account_id, limit=200)
+    all_instrument_ids = {row.instrument_id for row in open_orders} | {
+        row.instrument_id for row in recent_orders
+    }
+    instruments = await instrument_repo.get_by_ids(list(all_instrument_ids))
+
+    # `fetch_open_orders()` 一次批量查出账户当前全部未完结订单——多数轮次
+    # 里,本地"还没有定论"的订单其实还在交易所挂着,一次批量调用就能核对
+    # 完,不必对每一笔本地订单都单独发一次 `fetch_order_by_client_id`
+    # 请求。批量结果按 `client_order_id` 建个索引;查不到的本地订单要么是
+    # 批量查询本身失败了,要么是这笔单在交易所那边已经变成终态(不再
+    # "未完结")——两种情况都需要逐笔 `fetch_order_by_client_id` 确认,不能
+    # 直接当作"还没查到"跳过,那会让"已经成交/取消"的订单永远卡在本地的
+    # 中间态。
+    try:
+        open_acks = await adapter.fetch_open_orders()
+        acks_by_client_id = {
+            ack.client_order_id: ack for _, ack in open_acks if ack.client_order_id is not None
+        }
+    except Exception:
+        logger.exception("账户 %d 批量查询未完结订单失败,逐笔核对", account_id)
+        acks_by_client_id = {}
+
+    refreshed = 0
+    for row in open_orders:
+        instrument = instruments.get(row.instrument_id)
+        if instrument is None:
+            continue
+        ack = acks_by_client_id.get(row.client_order_id)
+        if ack is None:
+            try:
+                ack = await adapter.fetch_order_by_client_id(instrument.symbol, row.client_order_id)
+            except Exception:
+                logger.exception("账户 %d 订单 %d 查询失败,这一条跳过", account_id, row.id)
+                continue
+            if ack is None:
+                # 交易所明确说"没见过这笔 client_order_id"。对 `SUBMITTING`
+                # 来说这不是"还没查到",而是一个需要收尾的确定结论:进程在
+                # "落 SUBMITTING 行"与"调交易所"之间崩掉时就是这个形状。
+                # 不收尾的话这一行会永远留在待对账集合里,每 30 秒重查一次,
+                # 永远查不到——对账工作量只增不减,而这个明确需要人知道的
+                # 状态也从来不会被推到人面前。
+                #
+                # **必须带年龄门槛。** 一笔刚刚提交、此刻正在飞行中的订单,
+                # 交易所同样会回"没见过"——没有门槛就会把正常在途的单误杀。
+                # `_SUBMITTING_GIVE_UP_AFTER` 远大于任何一次正常提交耗时。
+                if (
+                    row.status is OrderStatus.SUBMITTING
+                    and resolved_now - row.created_at >= _SUBMITTING_GIVE_UP_AFTER
+                ):
+                    await trading_repo.update_order_status(row.id, OrderStatus.REJECTED)
+                    refreshed += 1
+                    logger.warning(
+                        "账户 %d 订单 %d 停在 SUBMITTING 超过 %s 且交易所确认从未收到,判定为提交失败",
+                        account_id, row.id, _SUBMITTING_GIVE_UP_AFTER,
+                        extra={
+                            "account_id": account_id, "order_id": row.id,
+                            "event": "submitting_gave_up",
+                        },
+                    )
+                continue
+        if row.exchange_order_id is None:
+            await trading_repo.set_order_exchange_ack(
+                row.id, exchange_order_id=ack.exchange_order_id, status=ack.status
+            )
+            refreshed += 1
+        elif row.status != ack.status:
+            await trading_repo.update_order_status(row.id, ack.status)
+            refreshed += 1
+
+    recorded = 0
+    for instrument_id in all_instrument_ids:
+        instrument = instruments.get(instrument_id)
+        if instrument is None:
+            continue
+        since = await trading_repo.latest_fill_ts(account_id, instrument_id)
+        try:
+            fills = await adapter.fetch_my_trades(instrument.symbol, since=since)
+        except Exception:
+            logger.exception(
+                "账户 %d 合约 %s 拉取成交历史失败,这一条跳过", account_id, instrument.symbol
+            )
+            continue
+        for fill in fills:
+            if fill.exchange_order_id is None:
+                continue
+            order_row = await trading_repo.find_order_by_exchange_id(
+                account_id, fill.exchange_order_id
+            )
+            if order_row is None:
+                continue
+            if await trading_repo.record_live_fill(account_id=account_id, order_id=order_row.id, fill=fill):
+                recorded += 1
+
+    await _check_position_drift(trading_repo, instruments, account_id, adapter)
+    return refreshed, recorded
+
+
+async def _check_position_drift(
+    trading_repo: TradingRepository,
+    instruments: Mapping[int, Instrument],
+    account_id: int,
+    adapter: LiveExchangeAdapter,
+) -> None:
+    """把交易所的真实持仓与"本地成交流水累加出来的持仓"对一遍,不一致就告警。
+
+    **这条检查抓的不是"下单会用错数据"**——实盘持仓每次都实时查交易所
+    (`LiveTradingEngine.positions()`),本地没有会漂移的持仓镜像,调仓决策
+    始终基于真实数据。它抓的是**审计完整性**:凡是没有经过本系统的仓位
+    变化——交易所侧强平、ADL 自动减仓、你自己在交易所网页/App 上手工平的
+    仓——都不会产生任何本地 `Fill` 行。于是本地成交流水与真实仓位之间出现
+    一个永久性缺口,而现在没有任何东西会注意到。盈亏归因、税务记录、
+    "这个策略到底赚没赚"都建立在那份流水上。
+
+    **只告警,不自动"修正"。** 我们不知道那笔缺失的变化是什么价格、什么
+    手续费、什么时间发生的——凭空补一行 `Fill` 就是编造财务数据(与
+    `LiveTradingEngine` 不写 `Fill` 行是同一个原则)。这里的产出是一条
+    足够定位问题的日志,由人去交易所核对。
+    """
+    try:
+        exchange_positions = await adapter.fetch_positions()
+    except Exception:
+        logger.exception("账户 %d 拉取持仓失败,跳过本轮持仓核对", account_id)
+        return
+
+    local = await trading_repo.net_qty_by_instrument(account_id)
+    symbol_by_instrument = {iid: inst.symbol for iid, inst in instruments.items()}
+    local_by_symbol = {
+        symbol_by_instrument[iid]: qty for iid, qty in local.items() if iid in symbol_by_instrument
+    }
+    remote_by_symbol = {
+        p.symbol: (p.qty if p.side is PositionSide.LONG else -p.qty) for p in exchange_positions
+    }
+
+    for symbol in sorted(set(local_by_symbol) | set(remote_by_symbol)):
+        local_qty = local_by_symbol.get(symbol, Decimal(0))
+        remote_qty = remote_by_symbol.get(symbol, Decimal(0))
+        if local_qty == remote_qty:
+            continue
+        logger.warning(
+            "账户 %d 合约 %s 持仓与交易所不一致:本地成交流水累加 %s,交易所 %s"
+            "(差额 %s)。可能的原因:交易所侧强平/ADL、在交易所端手工交易、"
+            "或有成交未被本系统捕获——本地成交流水因此不完整,需要人工核对",
+            account_id, symbol, local_qty, remote_qty, remote_qty - local_qty,
+            extra={
+                "account_id": account_id, "symbol": symbol,
+                "local_qty": str(local_qty), "remote_qty": str(remote_qty),
+                "event": "position_drift",
+            },
+        )
+        metrics.live_position_drift.labels(account_id=str(account_id)).inc()
+        await notify(
+            NotifyLevel.WARNING,
+            f"账户 {account_id} 持仓与交易所不一致",
+            f"{symbol}:本地成交流水累加 {local_qty},交易所 {remote_qty}。"
+            f"可能是交易所侧强平/ADL、或在交易所端手工交易——本地成交流水不完整。",
+        )
+
+
 async def run_auto_trading(ctx: dict[str, Any]) -> dict[str, int]:
     """arq 定时任务入口。薄包装,理由与 `settle_paper_funding` 相同——真实
 
@@ -437,14 +743,63 @@ def _weights_to_json(weights: dict[str, Decimal]) -> dict[str, str]:
     return {s: str(w) for s, w in weights.items()}
 
 
+_SUBMITTING_GIVE_UP_AFTER = timedelta(minutes=5)
+"""一笔订单停在 `SUBMITTING` 多久之后,若交易所仍确认从未收到过它,就判定
+提交确实没成功。
+
+这个门槛存在的唯一理由是**区分"崩在提交前"和"此刻正在飞行中"**——两者
+在交易所那边看起来完全一样(都是"没见过这个 client_order_id")。5 分钟
+远大于任何一次正常的下单往返(秒级),同时又不至于让一笔本该收尾的订单
+在待对账集合里赖太久。
+
+判 `REJECTED` 而不是 `SUBMISSION_UNKNOWN`:后者的语义是"提交结果不确定,
+需要人工核实",而这里交易所已经明确回答了"我没收到"——结果是确定的,
+不该塞给人去核实。"""
+
+LIVE_CONNECTION_FRESHNESS = timedelta(minutes=5)
+"""实盘账户的 `exchange_credentials.last_verified_at` 超过这个时长没被
+刷新过,就认为交易所连接状态不可信(实盘 Phase 4)——`sweep_live_
+reconciliation` 每 30 秒跑一轮且成功时都会刷新这个时间戳,5 分钟给了大约
+10 轮的容错空间(偶发的单轮失败不该立刻触发熔断),但不会让"上一次确认
+这把 Key 还能用"是几个小时前这种情况被当作"一切正常"继续下单。"""
+
+
+async def _live_connection_is_healthy(
+    credentials: ExchangeCredentialRow | None, now: datetime, redis: Redis | None
+) -> bool:
+    """实盘账户自动调仓的连接健康判据——**两条独立的判据都必须通过**。
+
+    1. `exchange_credentials.last_verified_at` 足够新:证明这把凭据最近确实
+       连上过交易所(由 `sweep_live_reconciliation` 每轮成功时刷新)。
+    2. 这个账户的 WebSocket 订阅最近上报过存活(实盘 Phase 5,见
+       `app/services/live_health.py`)。
+
+    **第 2 条不是第 1 条的冗余,是补上一个真实存在的盲区。** 只看第 1 条时,
+    `live_fill_listener` 整个死掉/一个订阅都没建立起来的情况下,只要 REST
+    对账 cron 还在正常跑,这里就会判定"连接健康"继续用真实资金下单——而
+    实时成交同步这条主路径已经断了,系统对刚下的单能不能及时看到成交完全
+    没有保证。计划文档里"WebSocket 掉线本身就应该触发熔断"这条要求,靠
+    第 1 条是实现不了的:那个时间戳与 WebSocket 的死活完全无关。
+
+    两条判据覆盖的是不同的故障:REST 能通但 WS 断(第 2 条抓)、WS 还连着
+    但凭据已经失效/被撤权(第 1 条抓)。因此是"与"不是"或"。
+    """
+    if credentials is None or credentials.last_verified_at is None:
+        return False
+    if now - credentials.last_verified_at > LIVE_CONNECTION_FRESHNESS:
+        return False
+    return await ws_subscription_is_alive(redis, credentials.account_id)
+
+
 async def _run_auto_trading(
     session: AsyncSession,
     *,
     redis: Redis | None,
     now: datetime | None = None,
 ) -> dict[str, int]:
-    """定时扫描全部开启了自动调仓且没有触发熔断的模拟盘账户,各跑一次
-    `app.services.auto_trading.run_auto_trading_tick`。
+    """定时扫描全部开启了自动调仓且没有触发熔断的账户(模拟盘 + 实盘,
+    实盘 Phase 4 起),各跑一次 `app.services.auto_trading.
+    run_auto_trading_tick`。
 
     **每个账户独立提交、独立处理异常**——一个账户的 tick 失败(触发熔断)
     不该连累同一轮扫描里其它账户的调仓被回滚掉;这与 `_sweep_funding`/
@@ -456,6 +811,14 @@ async def _run_auto_trading(
     审计行,后者除了记审计行之外还要把 `kill_switch_tripped` 置位——这个
     区分正是"熔断"这道安全阀存在的意义:预期内的空转不该被当成需要人工
     介入的故障。
+
+    **实盘账户多一道 tick 前置检查:交易所连接健康状态是否新鲜
+    (`_live_connection_is_healthy`)。** 这道检查在调
+    `run_auto_trading_tick` 之前就做,不是让它自己去发现连接有问题——
+    区别在于处理方式:连接不健康直接判定为需要人工介入的故障(熔断),
+    不是"这一轮没什么可做"那种预期内的空转(`AutoTradingSkipped`)。计划
+    文档原话:"断开与交易所的连接...本身就应该触发熔断,而不是当作还在
+    正常运行,继续按上一次已知状态下单"。
     """
     resolved_now = now if now is not None else datetime.now(UTC)
     auto_repo = AutoTradeRepository(session)
@@ -482,43 +845,119 @@ async def _run_auto_trading(
         if account_row is None:
             continue  # 账户被删了——外键级联本该连带删掉这行配置,这里是防御性处理
 
-        try:
-            result = await run_auto_trading_tick(
-                session, config,
-                account_id=account_id, user_id=account_row.user_id,
-                ts=resolved_now, redis=redis,
-            )
-        except AutoTradingSkipped as exc:
-            await auto_repo.record_run(
-                account_id, ts=resolved_now, target_weights={}, achieved_weights={},
-                skipped=[], scaled_down=None, order_count=0, error=str(exc),
-            )
-            await session.commit()
-            skipped += 1
-            continue
-        except Exception as exc:
-            await session.rollback()
-            reason = "".join(format_exception(type(exc), exc, exc.__traceback__))
-            await auto_repo.record_run(
-                account_id, ts=resolved_now, target_weights={}, achieved_weights={},
-                skipped=[], scaled_down=None, order_count=0, error=reason,
-            )
-            await auto_repo.trip_kill_switch(account_id, reason=reason)
-            await session.commit()
-            logger.exception("账户 %d 自动调仓 tick 抛出未预期异常,已触发熔断", account_id)
-            tripped += 1
-            continue
+        if account_row.mode is AccountMode.LIVE:
+            credentials = await trading_repo.get_credentials(account_id)
+            if not await _live_connection_is_healthy(credentials, resolved_now, redis):
+                reason = (
+                    "实盘账户的交易所连接健康检查未通过(凭据最近 "
+                    f"{int(LIVE_CONNECTION_FRESHNESS.total_seconds() // 60)} 分钟内未确认可用,"
+                    "或实时成交监听服务未在上报存活),自动熔断"
+                )
+                await auto_repo.record_run(
+                    account_id, ts=resolved_now, target_weights={}, achieved_weights={},
+                    skipped=[], scaled_down=None, order_count=0, error=reason,
+                )
+                await auto_repo.trip_kill_switch(account_id, reason=reason)
+                await session.commit()
+                logger.warning(
+                    "账户 %d 实盘连接健康检查未通过,已触发熔断: %s",
+                    account_id, reason,
+                    extra={"account_id": account_id, "event": "kill_switch_tripped"},
+                )
+                tripped += 1
+                metrics.auto_trade_kill_switch_trips.labels(
+                    account_id=str(account_id), reason="connection_unhealthy"
+                ).inc()
+                await notify(
+                    NotifyLevel.WARNING,
+                    f"账户 {account_id} 自动调仓已熔断",
+                    "交易所连接健康检查未通过。复位前请先确认连接恢复正常。",
+                )
+                continue
 
-        await auto_repo.record_run(
-            account_id, ts=resolved_now,
-            target_weights=_weights_to_json(result.target_weights),
-            achieved_weights=_weights_to_json(result.achieved_weights),
-            skipped=result.skipped, scaled_down=result.scaled_down,
-            order_count=result.order_count, error=None,
-        )
-        await auto_repo.update_last_run_at(account_id, resolved_now)
-        await session.commit()
-        processed += 1
+        # **账户级互斥锁,防的是上一轮 tick 还没跑完、这一轮又进来下第二套
+        # 单**(见 `app/services/tick_lock.py` 的模块文档字符串:
+        # `last_run_at` 要等全部下单结束才写,期间 `is_due()` 一直判定该跑,
+        # 而 cron 本身没有超时)。拿不到锁就跳过这一轮,不等待——tick 是
+        # 定时任务,等锁不如让下一个调度周期再来。
+        lock_token: str | None = None
+        if redis is not None:
+            lock_token = await acquire_tick_lock(redis, account_id)
+            if lock_token is None:
+                logger.warning(
+                    "账户 %d 的上一轮自动调仓还在进行中,跳过这一轮",
+                    account_id,
+                    extra={"account_id": account_id, "event": "tick_lock_busy"},
+                )
+                skipped += 1
+                continue
+
+        # `finally` 释放锁——三条出口(预期跳过 / 异常熔断 / 正常完成)都会
+        # 经过它,包括 `except` 分支里的 `continue`。
+        try:
+            try:
+                result = await run_auto_trading_tick(
+                    session, config,
+                    account_id=account_id, user_id=account_row.user_id,
+                    ts=resolved_now, redis=redis,
+                )
+            except AutoTradingSkipped as exc:
+                await auto_repo.record_run(
+                    account_id, ts=resolved_now, target_weights={}, achieved_weights={},
+                    skipped=[], scaled_down=None, order_count=0, error=str(exc),
+                )
+                await session.commit()
+                skipped += 1
+                continue
+            except Exception as exc:
+                await session.rollback()
+                # **`order_count` 不能硬编码 0。** 上面那句 rollback 撤不掉任何
+                # 已经提交出去的订单——它们既在交易所那边真实存在,本地订单行
+                # 也已经各自 commit 过了(幂等状态机要求提交前就落库)。写 0
+                # 等于告诉事后排查的人"这轮什么都没发生",而仓位其实已经变了。
+                submitted = (
+                    exc.orders_submitted if isinstance(exc, AutoTradingPartiallyExecuted) else 0
+                )
+                reason = "".join(format_exception(type(exc), exc, exc.__traceback__))
+                if submitted:
+                    # 堆栈很长,把最要紧的一句放在最前面——熔断原因是给人看的。
+                    reason = (
+                        f"⚠ 本轮已向交易所提交 {submitted} 笔订单后才失败,"
+                        f"仓位可能已变化\n\n{reason}"
+                    )
+                await auto_repo.record_run(
+                    account_id, ts=resolved_now, target_weights={}, achieved_weights={},
+                    skipped=[], scaled_down=None, order_count=submitted, error=reason,
+                )
+                await auto_repo.trip_kill_switch(account_id, reason=reason)
+                await session.commit()
+                logger.exception(
+                    "账户 %d 自动调仓 tick 抛出未预期异常,已触发熔断",
+                    account_id,
+                    extra={"account_id": account_id, "event": "kill_switch_tripped"},
+                )
+                tripped += 1
+                metrics.auto_trade_kill_switch_trips.labels(
+                    account_id=str(account_id), reason="tick_failed"
+                ).inc()
+                continue
+
+            await auto_repo.record_run(
+                account_id, ts=resolved_now,
+                target_weights=_weights_to_json(result.target_weights),
+                achieved_weights=_weights_to_json(result.achieved_weights),
+                skipped=result.skipped, scaled_down=result.scaled_down,
+                order_count=result.order_count, error=None,
+            )
+            await auto_repo.update_last_run_at(account_id, resolved_now)
+            await session.commit()
+            processed += 1
+        finally:
+            if redis is not None and lock_token is not None:
+                # 释放失败不能盖过正在传播的真实异常(如果有)——锁有 TTL,
+                # 最坏情况是这个账户多等一会儿,比丢掉真正的错误信息强。
+                with contextlib.suppress(Exception):
+                    await release_tick_lock(redis, account_id, lock_token)
 
     logger.info(
         "自动调仓扫描完成: processed=%d skipped=%d tripped=%d", processed, skipped, tripped
@@ -575,6 +1014,7 @@ async def train_model(ctx: dict[str, Any], model_id: int, user_id: int) -> None:
             val_metrics_json=payload["val_metrics_json"],
             feature_importance_json=payload["feature_importance_json"],
             ic_series_json=payload["ic_series_json"],
+            fold_metrics_json=payload["fold_metrics_json"],
         )
         await repo.mark_completed(
             model_id, artifact_path=payload["artifact_path"], finished_at=datetime.now(UTC)
@@ -583,43 +1023,129 @@ async def train_model(ctx: dict[str, Any], model_id: int, user_id: int) -> None:
 
 
 async def _execute_training(session: AsyncSession, run: MLModelRun) -> dict[str, Any]:
-    """组装数据、训练、把结果序列化成可落库的字典。**不做任何提交**——
-    提交时机由调用方(`train_model`)决定,与 `_execute`(回测那一侧)
-    同一个理由。
+    """组装数据、逐折训练与评估、把结果序列化成可落库的字典。**不做任何
+    提交**——提交时机由调用方(`train_model`)决定,与 `_execute`(回测
+    那一侧)同一个理由。
+
+    **每一折都单独 `fit` 一次,只在它自己的测试窗口上评估**(功能 #6)。
+    折与折之间的模型互不相干,得到的是若干个互相独立的样本外观测;
+    `walk_forward_folds = 1` 时只有一折,与切分前逐字等价。
+
+    **落盘的 artifact 是最后一折的模型**——它训练用的数据最新,是拿去做
+    实时预测时唯一说得通的选择。但**报出去的指标绝不是它自己在自己训练
+    区间上的表现**,而是各折样本外结果的汇总。
 
     `.fit()`/`.predict()`/`permutation_importance`/`joblib.dump` 都是
     阻塞调用(CPU 计算或磁盘 IO),这个 worker 进程可能同一时刻还在跑
     资金费结算/强平扫描这类真正需要低延迟的 cron job——全部丢进
     `asyncio.to_thread`,不让训练一个模型顺带卡住其它任务。
     """
-    matrix = await assemble_training_matrix(session, run.user_id, run)
+    panel = await assemble_panel(session, run.user_id, run)
 
-    estimator = _build_estimator(run)
-    await asyncio.to_thread(estimator.fit, matrix.X_train, matrix.y_train)
+    try:
+        folds = build_folds(
+            train_start=run.train_start,
+            train_end=run.train_end,
+            val_start=run.val_start,
+            val_end=run.val_end,
+            folds=run.walk_forward_folds,
+            scheme=run.walk_forward_scheme,
+        )
+    except WalkForwardError as exc:
+        raise TrainingDataError(str(exc)) from exc
 
     artifact_path = str(Path(get_settings().model_artifact_dir) / f"{run.id}.joblib")
-    await asyncio.to_thread(_dump_artifact, estimator, artifact_path)
+    fold_metrics: list[dict[str, Any]] = []
+    ic_series_by_fold: list[pd.Series] = []
+    last_importance: dict[str, float] | None = None
 
-    val_predictions = await asyncio.to_thread(estimator.predict, matrix.X_val)
+    for window in folds:
+        matrix = slice_matrix(
+            panel,
+            train_start=window.train_start,
+            train_end=window.train_end,
+            test_start=window.test_start,
+            test_end=window.test_end,
+        )
+        if matrix.X_train.empty or matrix.X_val.empty:
+            raise TrainingDataError(
+                f"第 {window.index} 折没有数据(训练 {len(matrix.X_train)} 行 / "
+                f"测试 {len(matrix.X_val)} 行)——请减少折数或拉长时间区间"
+            )
 
-    # 验证集预测值 pivot 回宽表(index=ts, columns=symbol),跑跟因子评价
-    # (Task 28)一模一样的 IC 分析——留出的模型预测在结构上就是"某个因子在
-    # 某些时间点的横截面取值",复用 `compute_ic_series`/`summarize_ic`
-    # 是精确的,不是近似。
-    pred_series = pd.Series(val_predictions, index=matrix.X_val.index)
-    pred_wide = pred_series.unstack()
-    actual_wide = matrix.y_val.unstack()
-    ic_series, cross_section_sizes = compute_ic_series(pred_wide, actual_wide, method="spearman")
-    ic_summary = summarize_ic(ic_series, cross_section_sizes)
+        estimator = _build_estimator(run)
+        await asyncio.to_thread(estimator.fit, matrix.X_train, matrix.y_train)
+        predictions = await asyncio.to_thread(estimator.predict, matrix.X_val)
 
-    importance = await asyncio.to_thread(
-        permutation_importance, estimator, matrix.X_val, matrix.y_val, n_repeats=5, random_state=0
-    )
-    feature_importance_json = dict(
-        zip(matrix.feature_names, (float(v) for v in importance.importances_mean), strict=True)
-    )
+        # 预测值 pivot 回宽表(index=ts, columns=symbol),跑跟因子评价
+        # (Task 28)一模一样的 IC 分析——留出的模型预测在结构上就是"某个因子在
+        # 某些时间点的横截面取值",复用 `compute_ic_series`/`summarize_ic`
+        # 是精确的,不是近似。
+        pred_wide = pd.Series(predictions, index=matrix.X_val.index).unstack()
+        actual_wide = matrix.y_val.unstack()
+        ic_series, sizes = compute_ic_series(pred_wide, actual_wide, method="spearman")
+        ic_summary = summarize_ic(ic_series, sizes)
+        ic_series_by_fold.append(ic_series.dropna())
 
-    val_metrics_json = {
+        importance = await asyncio.to_thread(
+            permutation_importance,
+            estimator,
+            matrix.X_val,
+            matrix.y_val,
+            n_repeats=5,
+            random_state=0,
+        )
+        last_importance = dict(
+            zip(matrix.feature_names, (float(v) for v in importance.importances_mean), strict=True)
+        )
+
+        fold_metrics.append(
+            {
+                "fold": window.index,
+                "train_start": window.train_start.isoformat(),
+                "train_end": window.train_end.isoformat(),
+                "test_start": window.test_start.isoformat(),
+                "test_end": window.test_end.isoformat(),
+                **_metrics_payload(ic_summary, matrix, predictions),
+            }
+        )
+
+        # 最后一折的模型才落盘——它见过的数据最新。
+        if window.index == folds[-1].index:
+            await asyncio.to_thread(_dump_artifact, estimator, artifact_path)
+
+    val_metrics_json = _aggregate_fold_metrics(fold_metrics)
+    val_metrics_json["walk_forward"] = {
+        "folds": len(folds),
+        "scheme": run.walk_forward_scheme.value,
+        # 隔离带不够宽时训练窗口末尾的标签取自测试窗口内部,报出来的指标
+        # 会偏乐观——这正是 walk-forward 想挤掉的那种乐观,必须留痕。
+        "embargo_sufficient": embargo_is_sufficient(
+            train_end=run.train_end,
+            val_start=run.val_start,
+            target_horizon=run.target_horizon,
+            interval_seconds=INTERVAL_SECONDS[run.interval],
+        ),
+    }
+
+    combined_ic = pd.concat(ic_series_by_fold).sort_index() if ic_series_by_fold else pd.Series()
+    ic_series_json = {
+        cast("datetime", ts).isoformat(): float(v) for ts, v in combined_ic.items()
+    }
+
+    return {
+        "artifact_path": artifact_path,
+        "val_metrics_json": val_metrics_json,
+        "feature_importance_json": last_importance,
+        "ic_series_json": ic_series_json,
+        "fold_metrics_json": fold_metrics,
+    }
+
+
+def _metrics_payload(
+    ic_summary: ICSummary, matrix: TrainingMatrix, predictions: "np.ndarray[Any, Any]"
+) -> dict[str, Any]:
+    return {
         "ic_summary": {
             "mean": _json_safe_float(ic_summary.mean),
             "std": _json_safe_float(ic_summary.std),
@@ -631,22 +1157,60 @@ async def _execute_training(session: AsyncSession, run: MLModelRun) -> dict[str,
             "ci_low": _json_safe_float(ic_summary.ci_low),
             "ci_high": _json_safe_float(ic_summary.ci_high),
         },
-        "rmse": _json_safe_float(root_mean_squared_error(matrix.y_val, val_predictions)),
-        "mae": _json_safe_float(mean_absolute_error(matrix.y_val, val_predictions)),
-        "r2": _json_safe_float(r2_score(matrix.y_val, val_predictions)),
+        "rmse": _json_safe_float(root_mean_squared_error(matrix.y_val, predictions)),
+        "mae": _json_safe_float(mean_absolute_error(matrix.y_val, predictions)),
+        "r2": _json_safe_float(r2_score(matrix.y_val, predictions)),
         "train_row_count": len(matrix.X_train),
         "val_row_count": len(matrix.X_val),
     }
-    ic_series_json = {
-        cast("datetime", ts).isoformat(): float(v) for ts, v in ic_series.dropna().items()
-    }
 
-    return {
-        "artifact_path": artifact_path,
-        "val_metrics_json": val_metrics_json,
-        "feature_importance_json": feature_importance_json,
-        "ic_series_json": ic_series_json,
+
+def _aggregate_fold_metrics(fold_metrics: list[dict[str, Any]]) -> dict[str, Any]:
+    """把各折的样本外指标汇总成一份"这个模型表现如何"的答案。
+
+    **各折等权平均,不按行数加权**:每一折是一次独立的样本外观测,行数多
+    的那一折并不因此更可信——按行数加权等于让时间跨度最长的那折说了算。
+
+    额外报出 `ic_mean_std`(各折 IC 均值之间的标准差)和 `folds_positive`
+    (IC 均值为正的折数)。**这两个数才是 walk-forward 相对单窗口验证多
+    出来的信息**:平均 IC 好看但各折忽正忽负,说明模型没有稳定的边缘,
+    只是某一折碰上了合适的行情。单折时 `ic_mean_std` 为 None——一个数
+    没有离散程度可言,填 0 会假装它很稳定。
+    """
+    ic_means = [
+        m["ic_summary"]["mean"] for m in fold_metrics if m["ic_summary"]["mean"] is not None
+    ]
+    aggregated: dict[str, Any] = {
+        "ic_summary": {
+            key: _mean_or_none([m["ic_summary"][key] for m in fold_metrics])
+            for key in ("mean", "std", "ir", "t_stat", "p_value", "ci_low", "ci_high")
+        },
+        "rmse": _mean_or_none([m["rmse"] for m in fold_metrics]),
+        "mae": _mean_or_none([m["mae"] for m in fold_metrics]),
+        "r2": _mean_or_none([m["r2"] for m in fold_metrics]),
+        "train_row_count": sum(m["train_row_count"] for m in fold_metrics),
+        "val_row_count": sum(m["val_row_count"] for m in fold_metrics),
+        "ic_mean_std": _json_safe_float(float(np.std(ic_means, ddof=1)))
+        if len(ic_means) > 1
+        else None,
+        "folds_positive": sum(1 for v in ic_means if v > 0),
     }
+    aggregated["ic_summary"]["sample_periods"] = sum(
+        m["ic_summary"]["sample_periods"] for m in fold_metrics
+    )
+    aggregated["ic_summary"]["avg_cross_section_size"] = _mean_or_none(
+        [m["ic_summary"]["avg_cross_section_size"] for m in fold_metrics]
+    )
+    return aggregated
+
+
+def _mean_or_none(values: list[float | None]) -> float | None:
+    """全是 None(如样本太少算不出 IC)时返回 None,而不是 0——0 会被读成
+    "算出来了,恰好是零",与"算不出来"是完全不同的两件事。"""
+    present = [v for v in values if v is not None]
+    if not present:
+        return None
+    return _json_safe_float(sum(present) / len(present))
 
 
 def _dump_artifact(estimator: RegressorMixin, artifact_path: str) -> None:
@@ -660,6 +1224,7 @@ class WorkerSettings:
         cron(settle_paper_funding, minute=set(range(0, 60, 5))),
         cron(sweep_liquidations),
         cron(run_auto_trading, minute=set(range(0, 60, 5))),
+        cron(sweep_live_reconciliation, second=set(range(0, 60, 30))),
     ]
     """`settle_paper_funding` 每 5 分钟扫一轮——资金费按小时级周期结算
     (最短 1h),5 分钟的检测延迟换来的是不用为每个账户/合约单独维护精确到
@@ -671,7 +1236,11 @@ class WorkerSettings:
     与资金费结算同一个 5 分钟节奏——每个账户真正的调仓频率由
     `AutoTradeConfig.min_rebalance_interval_minutes` 单独控制(`is_due()`
     在 tick 内部判断),这个 cron 间隔只是"最快多久检测一次是否到点",不是
-    实际调仓频率,不需要比资金费结算更密。
+    实际调仓频率,不需要比资金费结算更密。`sweep_live_reconciliation` 每
+    30 秒跑一轮——它是 `app/live_fill_listener.py` WebSocket 监听服务断线
+    期间的安全网(计划文档里"15-30 秒"这个数量级要求的来源:WebSocket
+    正常时这个 cron 大多数轮次都无事可做,只有断线窗口内才真正补上缺口,
+    30 秒是"断线后多久能追平"与"没有必要更密"之间的取舍)。
     """
     redis_settings = RedisSettings(
         host=get_settings().redis_host, port=get_settings().redis_port

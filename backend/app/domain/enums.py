@@ -66,6 +66,16 @@ class OrderStatus(str, Enum):
     REJECTED = "rejected"
     EXPIRED = "expired"
 
+    SUBMITTING = "submitting"
+    """实盘下单专属(Phase 2)——`client_order_id` 已经生成、本地行已经落库,
+    但还没拿到交易所对这笔提交的确定性结果(成功/失败)。模拟盘/回测不会
+    产生这个状态:本地撮合是同步的,不存在"提交中"这个中间态。"""
+
+    SUBMISSION_UNKNOWN = "submission_unknown"
+    """实盘下单专属(Phase 2)——提交时遇到网络类超时,之后用同一个
+    `client_order_id` 去 `fetch_order`/`fetch_open_orders` 确认也失败了。
+    这是"提交结果不确定"的终态,不会被系统自动重试或改判,必须留给人看。"""
+
 
 class PositionSide(str, Enum):
     """单向模式(one-way)下,持仓方向由 qty 的符号表达;此枚举用于展示与查询。"""
@@ -87,7 +97,11 @@ class PositionMode(str, Enum):
 
 
 class AccountMode(str, Enum):
-    """区分回测账户与模拟盘账户,两者共用同一套撮合内核(见 AD-1)。"""
+    """区分回测/模拟盘/实盘账户。三者共用同一套撮合内核结算逻辑(见 AD-1)——
+    `LIVE` 账户的成交来自真实交易所而非本地撮合,但落库的 `Order`/`Fill`
+    行结构与前两者完全一致。
+    """
 
     BACKTEST = "backtest"
     PAPER = "paper"
+    LIVE = "live"

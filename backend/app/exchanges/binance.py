@@ -61,9 +61,12 @@ EXCHANGE_NAME = "binance"
 DEFAULT_FUNDING_INTERVAL_HOURS = 8
 """`fundingInfo` 未覆盖某合约时的兜底值。
 
-实测该端点覆盖了全部 530 个 USDT 永续,所以这个兜底目前不会被触发;
-保留它是为了新合约上市、端点尚未同步的窗口期。真实分布是 416 个 4h、
-111 个 8h、3 个 1h——**Binance 同样不能假设 8 小时**。
+实测该端点覆盖了全部线性永续,所以这个兜底目前不会被触发;保留它是为了
+新合约上市、端点尚未同步的窗口期。2026-08-16 实测 862 个合约的分布是
+417 个 8h、444 个 4h、1 个 1h——**Binance 同样不能假设 8 小时**。
+
+(这个数字会随合约上下架变化:上一次记录是 530 个合约、111 个 8h。趋势比
+具体数值重要——非 8 小时的那一半从来没有小到可以忽略。)
 """
 
 
@@ -79,6 +82,29 @@ class BinanceAdapter(CcxtAdapter):
         # 对外用稳定短名,不暴露 CCXT 的内部 id。
         self.name = EXCHANGE_NAME
         self._funding_interval_hours_by_symbol: dict[str, int] = {}
+
+    @classmethod
+    def authenticated(
+        cls,
+        *,
+        api_key: str,
+        api_secret: str,
+        testnet: bool = False,
+        passphrase: str | None = None,
+        retry_policy: RetryPolicy | None = None,
+    ) -> "BinanceAdapter":
+        """用真实凭据构造(实盘 Phase 1)。见 `CcxtAdapter._apply_credentials`
+        为什么这个 classmethod 要在具体子类上各自定义一份薄封装。
+
+        `testnet=True` 对应"经典独立测试网账户"(`testnet.binancefuture.com`)
+        ——`binanceusdm` 的 `set_sandbox_mode(True)` 走的正是这条路径,不是
+        主网账户上的"demo trading"模式(两者是完全不同的账户体系,后者不
+        在本项目范围内)。"""
+        adapter = cls(retry_policy=retry_policy)
+        adapter._apply_credentials(
+            api_key=api_key, api_secret=api_secret, testnet=testnet, passphrase=passphrase
+        )
+        return adapter
 
     # ------------------------------------------------------------------
     # 合约规格

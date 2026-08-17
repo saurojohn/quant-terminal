@@ -25,7 +25,7 @@ function config(overrides: Partial<AutoTradeConfigOut> = {}): AutoTradeConfigOut
   return {
     account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
     leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
-    margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
+    margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", max_notional_per_tick: null,
     kill_switch_tripped: false, kill_switch_reason: null, last_run_at: "2026-08-11T13:30:00Z",
     created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:30:01Z",
     ...overrides,
@@ -41,11 +41,11 @@ function run(overrides: Partial<AutoTradeRunOut> = {}): AutoTradeRunOut {
   };
 }
 
-function renderForm(accountId = 51) {
+function renderForm(accountId = 51, isLive = false) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <AutoTradeConfigForm accountId={accountId} />
+      <AutoTradeConfigForm accountId={accountId} isLive={isLive} />
     </QueryClientProvider>,
   );
 }
@@ -129,5 +129,57 @@ describe("<AutoTradeConfigForm />", () => {
 
     await waitFor(() => expect(screen.getByText("最近调仓记录")).toBeInTheDocument());
     expect(screen.getByText(/ETH\/USDT:USDT: 100.00%/)).toBeInTheDocument();
+  });
+
+  describe("实盘账户(实盘 Phase 4)", () => {
+    it("shows the live warning and the notional cap field, not the paper warning", async () => {
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockRejectedValue(new Error("404"));
+
+      renderForm(51, true);
+
+      await waitFor(() => expect(screen.getByText("自动调仓")).toBeInTheDocument());
+      expect(screen.getByText(/这是实盘账户/)).toBeInTheDocument();
+      expect(screen.queryByText(/即便是模拟盘/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("单次调仓名义价值上限(实盘必填)")).toBeInTheDocument();
+    });
+
+    it("does not show the notional cap field for a paper account", async () => {
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockRejectedValue(new Error("404"));
+
+      renderForm(51, false);
+
+      await waitFor(() => expect(screen.getByText("自动调仓")).toBeInTheDocument());
+      expect(screen.queryByLabelText("单次调仓名义价值上限(实盘必填)")).not.toBeInTheDocument();
+    });
+
+    it("blocks enabling without a notional cap and submits it once filled in", async () => {
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockRejectedValue(new Error("404"));
+      const upsertSpy = vi.spyOn(apiClient, "upsertAutoTradeConfig").mockResolvedValue(
+        config({ max_notional_per_tick: "10000.00000000" }),
+      );
+
+      renderForm(51, true);
+      await waitFor(() => expect(screen.getByLabelText("驱动模型")).toBeInTheDocument());
+      await userEvent.selectOptions(screen.getByLabelText("驱动模型"), "4");
+      await userEvent.selectOptions(screen.getByLabelText("标的池"), "10");
+      await userEvent.click(screen.getByLabelText("启用自动调仓"));
+
+      // 勾了"启用"但还没填名义价值上限——不该能提交。
+      expect(screen.getByRole("button", { name: "创建配置" })).toBeDisabled();
+
+      await userEvent.type(screen.getByLabelText("单次调仓名义价值上限(实盘必填)"), "10000");
+      await waitFor(() => expect(screen.getByRole("button", { name: "创建配置" })).toBeEnabled());
+      await userEvent.click(screen.getByRole("button", { name: "创建配置" }));
+
+      await waitFor(() =>
+        expect(upsertSpy).toHaveBeenCalledWith(
+          51,
+          expect.objectContaining({ enabled: true, max_notional_per_tick: "10000" }),
+        ),
+      );
+    });
   });
 });

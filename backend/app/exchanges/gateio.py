@@ -28,6 +28,7 @@ from typing import Any
 from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument, MarginTier
 from app.domain.market_data import MarkPrice, OpenInterestPoint
+from app.exchanges.base import ExchangeOrderAck
 from app.exchanges.ccxt_adapter import CcxtAdapter, ms_to_datetime, to_decimal
 from app.exchanges.retention import (
     DataKind,
@@ -75,6 +76,74 @@ class GateioAdapter(CcxtAdapter):
         if exchange is None:
             # ccxt 会把自定义头合并进它自己的 headers,不会覆盖 X-Gate-Channel-Id。
             self._exchange.headers = {**self._exchange.headers, **SIZE_DECIMAL_HEADER}
+
+    @classmethod
+    def authenticated(
+        cls,
+        *,
+        api_key: str,
+        api_secret: str,
+        testnet: bool = False,
+        passphrase: str | None = None,
+        retry_policy: RetryPolicy | None = None,
+    ) -> "GateioAdapter":
+        """用真实凭据构造(实盘 Phase 1)。见 `CcxtAdapter._apply_credentials`
+        为什么这个 classmethod 要在具体子类上各自定义一份薄封装。"""
+        adapter = cls(retry_policy=retry_policy)
+        adapter._apply_credentials(
+            api_key=api_key, api_secret=api_secret, testnet=testnet, passphrase=passphrase
+        )
+        return adapter
+
+    def _balance_params(self) -> dict[str, Any]:
+        """Gate.io 的 `fetchBalance`/`fetchPositions` 默认查的是现货钱包——
+        必须带 `settle` 才会查到合约钱包(与 `fetch_margin_tiers`/
+        `fetch_open_interest_history` 等原生端点一直要求 `settle` 参数
+        同一个原因)。`type=swap` 是双保险,避免 ccxt 某个版本在缺
+        `settle` 时的默认钱包判断变化。"""
+        return {"settle": SETTLE, "type": "swap"}
+
+    def _to_exchange_amount(self, symbol: str, qty: Decimal) -> Decimal:
+        """Gate.io 的 `create_order` 要的是**合约张数**,不是标的数量——
+        与 `to_contracts()` 已经承担的换算是同一个规则(见 `base.py::
+        AuthenticatedExchangeAdapter.place_order` 与本文件模块文档字符串:
+        这是全项目第四处"CCXT 通用层默认值在 Gate.io 上不对"的实测证据,
+        这里是下单场景,前三处是行情/余额/持仓查询)。"""
+        return self.to_contracts(symbol, qty)
+
+    async def fetch_order_by_client_id(
+        self, symbol: str, client_order_id: str
+    ) -> ExchangeOrderAck | None:
+        """覆盖 `CcxtAdapter` 的通用实现——那个实现调 `fetch_orders()`,而
+        Gate.io 的 ccxt 后端**根本不支持这个方法**(实测:`ex.has["fetchOrders"]`
+        为 `None`,真调用会抛 `ccxt.NotSupported`)。这不是"更慢一点",是这
+        条幂等提交状态机的确认路径在本项目主交易所上**完全打不通**——每一次
+        网络超时导致的提交结果不确定,`_resolve_ambiguous_submission` 想查一下
+        "到底提交成功没有"都会直接触发查询本身失败的分支,永远走不到"确认
+        没查到,安全重试一次"这条设计好的恢复路径,白白把本可自动确认的情况
+        也标成需要人工核实的 `SUBMISSION_UNKNOWN`。
+
+        Gate.io 支持的是 `fetchOpenOrders`/`fetchClosedOrders` 两个分开的
+        端点(`ex.has` 实测均为 `True`),用这两个覆盖 `fetch_orders` 想覆盖
+        的同一个范围——先查未完结的(最常见:提交超时但其实成功了,这时订单
+        大概率还挂着或刚成交),查不到再查最近的已完结订单(覆盖成交/撤销
+        发生在网络超时期间、还没来得及被后续查询看到未完结状态的情形)。
+        """
+        params = self._balance_params()
+        open_rows = await with_retry(
+            lambda: self._exchange.fetch_open_orders(symbol, None, 50, params), self._retry_policy
+        )
+        for row in open_rows:
+            if row.get("clientOrderId") == client_order_id:
+                return self._to_order_ack(symbol, row)
+
+        closed_rows = await with_retry(
+            lambda: self._exchange.fetch_closed_orders(symbol, None, 50, params), self._retry_policy
+        )
+        for row in closed_rows:
+            if row.get("clientOrderId") == client_order_id:
+                return self._to_order_ack(symbol, row)
+        return None
 
     # ------------------------------------------------------------------
     # 合约规格 —— 全部从原始 payload 解析

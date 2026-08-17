@@ -5,6 +5,8 @@ import type { OrderSide, OrderType } from "./types";
 import {
   buildOrderRequest,
   emptyOrderFormState,
+  needsLimitPrice,
+  needsTriggerPrice,
   validateOrderForm,
   type OrderFormState,
 } from "./orderFormValidation";
@@ -16,19 +18,31 @@ import "./OrderForm.css";
 const ORDER_TYPES: { value: OrderType; label: string }[] = [
   { value: "market", label: "市价" },
   { value: "limit", label: "限价" },
+  // 条件单(实盘 Phase 5)。触发价走 `stop_price`,后端适配器把它翻译成
+  // ccxt 统一层的 `stopLossPrice`/`takeProfitPrice`。
+  { value: "stop_market", label: "止损市价" },
+  { value: "stop_limit", label: "止损限价" },
+  { value: "take_profit", label: "止盈市价" },
 ];
 
 export function OrderForm({
   accountId,
   onOrderPlaced,
+  isLive = false,
 }: {
   accountId: number;
   onOrderPlaced?: () => void;
+  /** 实盘 Phase 2——账户是实盘账户时,提交前先弹一次人工二次确认,
+   * 不直接下单(计划文档:"实盘账户下单走一个新增的二次确认弹窗,这一步
+   * 的确认是人工点击,不是 Phase 4 的自动化")。模拟盘账户(默认)保持
+   * 原有的"填完直接提交"行为不变。 */
+  isLive?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<OrderFormState>(emptyOrderFormState());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const globalSelected = useInstrumentStore((s) => s.selected);
 
   const instrumentsQuery = useQuery({
@@ -88,6 +102,7 @@ export function OrderForm({
   const submitMutation = useMutation({
     mutationFn: () => placePaperOrder(accountId, buildOrderRequest(form)),
     onSuccess: (result) => {
+      setConfirming(false);
       setSubmitError(null);
       if (!result.accepted) {
         setSubmitResult(null);
@@ -105,6 +120,7 @@ export function OrderForm({
       onOrderPlaced?.();
     },
     onError: (error: Error) => {
+      setConfirming(false);
       setSubmitResult(null);
       setSubmitError(error.message);
     },
@@ -126,7 +142,12 @@ export function OrderForm({
         e.preventDefault();
         setSubmitResult(null);
         setSubmitError(null);
-        if (isValid) submitMutation.mutate();
+        if (!isValid) return;
+        if (isLive) {
+          setConfirming(true);
+          return;
+        }
+        submitMutation.mutate();
       }}
     >
       <h3>下单</h3>
@@ -206,7 +227,23 @@ export function OrderForm({
         {errors.qty && <span className="paper-order-form-error">{errors.qty}</span>}
       </div>
 
-      {form.orderType === "limit" && (
+      {needsTriggerPrice(form.orderType) && (
+        <div className="paper-order-form-row">
+          <label htmlFor="of-stop-price">触发价</label>
+          <input
+            id="of-stop-price"
+            type="text"
+            inputMode="decimal"
+            value={form.stopPrice}
+            onChange={(e) => setForm((f) => ({ ...f, stopPrice: e.target.value }))}
+          />
+          {errors.stopPrice && (
+            <span className="paper-order-form-error">{errors.stopPrice}</span>
+          )}
+        </div>
+      )}
+
+      {needsLimitPrice(form.orderType) && (
         <div className="paper-order-form-row">
           <label htmlFor="of-price">限价</label>
           <input
@@ -248,9 +285,56 @@ export function OrderForm({
         )}
       </div>
 
-      <button type="submit" disabled={!isValid || submitMutation.isPending}>
-        {submitMutation.isPending ? "提交中…" : "下单"}
-      </button>
+      {!confirming && (
+        <button type="submit" disabled={!isValid || submitMutation.isPending}>
+          {submitMutation.isPending ? "提交中…" : "下单"}
+        </button>
+      )}
+
+      {confirming && (
+        <div className="paper-order-form-confirm" role="alertdialog" aria-label="确认实盘下单">
+          <p className="paper-order-form-confirm-warning">
+            ⚠ 这是一笔实盘订单,将会用真实资金在交易所下单。
+          </p>
+          <dl className="paper-order-form-preview-grid">
+            <dt>合约</dt>
+            <dd>
+              {form.exchange} · {form.symbol}
+            </dd>
+            <dt>方向</dt>
+            <dd>{form.side === "buy" ? "买入 / 做多" : "卖出 / 做空"}</dd>
+            <dt>类型</dt>
+            <dd>{ORDER_TYPES.find((t) => t.value === form.orderType)?.label}</dd>
+            <dt>数量</dt>
+            <dd>{form.qty}</dd>
+            {needsTriggerPrice(form.orderType) && (
+              <>
+                <dt>触发价</dt>
+                <dd>{form.stopPrice}</dd>
+              </>
+            )}
+            {needsLimitPrice(form.orderType) && (
+              <>
+                <dt>限价</dt>
+                <dd>{form.price}</dd>
+              </>
+            )}
+          </dl>
+          <div className="paper-order-form-confirm-actions">
+            <button
+              type="button"
+              className="paper-order-form-confirm-submit"
+              disabled={submitMutation.isPending}
+              onClick={() => submitMutation.mutate()}
+            >
+              {submitMutation.isPending ? "提交中…" : "确认下单"}
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} disabled={submitMutation.isPending}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
 
       {submitError && <p className="paper-order-form-status paper-order-form-status--error">{submitError}</p>}
       {submitResult && <p className="paper-order-form-status paper-order-form-status--success">{submitResult}</p>}

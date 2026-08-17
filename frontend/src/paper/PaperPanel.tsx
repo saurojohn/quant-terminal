@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchPaperAccount } from "../api/client";
+import { ApiError, fetchPaperAccount } from "../api/client";
 import { usePaperAccountStore } from "./accountStore";
 import { usePaperAccountSocket } from "./usePaperAccountSocket";
 import { AccountPicker } from "./AccountPicker";
@@ -46,18 +46,39 @@ export function PaperPanel() {
     retry: false,
   });
 
-  // 存的账户 id 已经不存在(比如手动清过库,或者切换到另一个用户后这个
-  // account_id 不再属于当前用户——Task 32 加了跨用户校验,以前不存在
-  // 这类 404)——清掉本地状态,回到选择器,而不是让页面卡在一个永远
-  // 404 的请求上。
-  useEffect(() => {
-    if (accountQuery.isError) clear();
-  }, [accountQuery.isError, clear]);
+  // 404 只有一种含义:存的账户 id 已经不存在了(比如手动清过库,或者
+  // 切换到另一个用户后这个 account_id 不再属于当前用户——Task 32 加了
+  // 跨用户校验,以前不存在这类 404)——清掉本地状态,回到选择器,而不是
+  // 让页面卡在一个永远 404 的请求上。
+  //
+  // 实盘账户新增的 422/502(交易所连接失败,见 `live_engine.py::
+  // LiveExchangeUnavailableError`)是另一回事——这是一条用户能看懂、能
+  // 采取行动的消息(比如"API 凭据无效"),曾经这里对所有错误一律静默
+  // 回退到选择器,用户只会看到页面"莫名其妙"跳回去,看不到真正原因
+  // (浏览器实测 `gateio-testnet-verify` 这个已知凭据无效的账户发现的)。
+  const accountNotFound = accountQuery.error instanceof ApiError && accountQuery.error.status === 404;
 
-  if (accountId === null || accountQuery.isError) {
+  useEffect(() => {
+    if (accountNotFound) clear();
+  }, [accountNotFound, clear]);
+
+  if (accountId === null || accountNotFound) {
     return (
       <div className="paper-panel">
         <AccountPicker onSelect={select} />
+      </div>
+    );
+  }
+
+  if (accountQuery.isError) {
+    return (
+      <div className="paper-panel">
+        <p className="paper-panel-status paper-panel-status--error">
+          {(accountQuery.error as Error).message}
+        </p>
+        <button type="button" className="paper-panel-switch" onClick={clear}>
+          切换账户
+        </button>
       </div>
     );
   }
@@ -66,6 +87,8 @@ export function PaperPanel() {
     return <p className="paper-panel-status">正在加载账户…</p>;
   }
 
+  const isLive = accountQuery.data.mode === "live";
+
   return (
     <div className="paper-panel">
       <div className="paper-panel-header">
@@ -73,9 +96,18 @@ export function PaperPanel() {
           切换账户
         </button>
       </div>
+      {isLive && (
+        <p className="paper-panel-live-warning">
+          ⚠ 当前是实盘账户({accountQuery.data.exchange})——这里的下单会用真实资金在交易所成交。
+        </p>
+      )}
       <div className="paper-panel-body">
         <AccountOverview account={accountQuery.data} />
-        <OrderForm accountId={accountId} onOrderPlaced={() => void accountQuery.refetch()} />
+        <OrderForm
+          accountId={accountId}
+          isLive={isLive}
+          onOrderPlaced={() => void accountQuery.refetch()}
+        />
       </div>
       <div className="paper-panel-body">
         <PositionsTable accountId={accountId} />
@@ -86,7 +118,7 @@ export function PaperPanel() {
         <FundingHistoryTable accountId={accountId} />
       </div>
       <div className="paper-panel-body">
-        <AutoTradeConfigForm accountId={accountId} />
+        <AutoTradeConfigForm accountId={accountId} isLive={isLive} />
       </div>
     </div>
   );

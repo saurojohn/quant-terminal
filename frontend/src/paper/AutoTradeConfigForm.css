@@ -33,6 +33,13 @@
   line-height: 1.4;
 }
 
+.auto-trade-form-warning--live {
+  background: rgba(248, 113, 113, 0.08);
+  border-color: var(--accent-red);
+  color: var(--accent-red);
+  font-weight: 600;
+}
+
 .auto-trade-form-kill-switch {
   background: #200808;
   border: 1px solid #6b1515;

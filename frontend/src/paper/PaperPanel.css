@@ -31,3 +31,19 @@
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   color: #888;
 }
+
+.paper-panel-status--error {
+  color: var(--accent-red);
+}
+
+.paper-panel-live-warning {
+  margin: 0;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--accent-red);
+  border-radius: 6px;
+  background: rgba(248, 113, 113, 0.08);
+  color: var(--accent-red);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.85rem;
+  font-weight: 600;
+}

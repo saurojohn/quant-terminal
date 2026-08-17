@@ -10,6 +10,7 @@ from decimal import Decimal
 from pydantic import BaseModel, Field, field_validator
 
 from app.domain.enums import (
+    AccountMode,
     MarginMode,
     OrderSide,
     OrderStatus,
@@ -64,6 +65,16 @@ class AccountOut(BaseModel):
     maker_fee: Decimal
     taker_fee: Decimal
     liquidation_fee_rate: Decimal
+    mode: AccountMode
+    """实盘 Phase 2 新增——前端靠这个字段区分模拟盘/实盘账户,驱动下单
+    二次确认弹窗、真实资金警示横幅这类只在 `mode="live"` 时才该出现的
+    UI(`GET /api/paper/accounts/{id}` 与模拟盘账户共用同一个响应模型,
+    不单独开一套 schema,理由见 `app/api/paper.py::_load_engine` 的文档
+    字符串:两种账户走的是同一批端点)。"""
+
+    exchange: str | None
+    """实盘账户必填、模拟盘账户恒为 None——见 `Account.exchange` 的文档
+    字符串。"""
 
 
 class OrderCreate(BaseModel):

@@ -16,6 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.enums import AccountMode
+from app.models.account import Account as AccountRow
 from app.models.auto_trade import AutoTradeConfig, AutoTradeRun
 
 DEFAULT_LIST_LIMIT = 50
@@ -46,6 +48,7 @@ class AutoTradeRepository:
         min_rebalance_interval_minutes: int,
         margin_buffer: Decimal,
         min_weight_change: Decimal,
+        max_notional_per_tick: Decimal | None = None,
     ) -> AutoTradeConfig:
         """建配置或改配置用同一个方法——1:1 关系下"新建"与"更新"是同一次
         `PUT` 语义,不需要调用方先查一次"有没有"再决定走哪条分支。
@@ -66,6 +69,7 @@ class AutoTradeRepository:
             min_rebalance_interval_minutes=min_rebalance_interval_minutes,
             margin_buffer=margin_buffer,
             min_weight_change=min_weight_change,
+            max_notional_per_tick=max_notional_per_tick,
         )
         upsert_stmt = insert_stmt.on_conflict_do_update(
             index_elements=["account_id"],
@@ -80,6 +84,7 @@ class AutoTradeRepository:
                 "min_rebalance_interval_minutes": insert_stmt.excluded.min_rebalance_interval_minutes,
                 "margin_buffer": insert_stmt.excluded.margin_buffer,
                 "min_weight_change": insert_stmt.excluded.min_weight_change,
+                "max_notional_per_tick": insert_stmt.excluded.max_notional_per_tick,
             },
         ).returning(AutoTradeConfig)
         result = await self.session.execute(upsert_stmt)
@@ -98,10 +103,25 @@ class AutoTradeRepository:
         先调仓没有优先级之分),是让一次扫描内的处理顺序确定——不确定的
         扫描顺序会让"某个账户失败是否影响其它账户"这类回归测试变得不
         可靠(取决于 Postgres 恰好按什么顺序返回行)。
+
+        **实盘账户(`AccountMode.LIVE`)不再被整体排除(实盘 Phase 4)**——
+        `app/api/auto_trade.py::upsert_auto_trade_config` 现在允许实盘账户
+        开自动调仓,前提是通过了那一层的安全阀校验(`max_notional_per_
+        tick` 非空、凭据测试过连接)。这里保留一条防御性的第二道防线:
+        `max_notional_per_tick IS NULL` 的实盘账户依然被排除——万一将来
+        某个新调用点绕过 API 层校验直接建了配置,不能把"这个账户配了安全
+        阀"这件事的正确性完全押注在"建配置的地方肯定会先校验"这一个假设
+        上。模拟盘账户不受这条限制(该字段本来就允许为空)。
         """
         result = await self.session.execute(
             select(AutoTradeConfig)
-            .where(AutoTradeConfig.enabled.is_(True), AutoTradeConfig.kill_switch_tripped.is_(False))
+            .join(AccountRow, AutoTradeConfig.account_id == AccountRow.id)
+            .where(
+                AutoTradeConfig.enabled.is_(True),
+                AutoTradeConfig.kill_switch_tripped.is_(False),
+                (AccountRow.mode != AccountMode.LIVE)
+                | AutoTradeConfig.max_notional_per_tick.is_not(None),
+            )
             .order_by(AutoTradeConfig.account_id)
         )
         return result.scalars().all()

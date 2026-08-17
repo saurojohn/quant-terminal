@@ -25,7 +25,15 @@ function fmtPct(value: string): string {
   return Number.isFinite(n) ? `${(n * 100).toFixed(2)}%` : value;
 }
 
-export function AutoTradeConfigForm({ accountId }: { accountId: number }) {
+export function AutoTradeConfigForm({
+  accountId,
+  isLive = false,
+}: {
+  accountId: number;
+  /** 实盘账户(实盘 Phase 4)——多一条 `max_notional_per_tick` 必填校验,
+   * 警示文案换成更醒目的"真实资金"版本。 */
+  isLive?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<AutoTradeFormState>(emptyAutoTradeFormState());
   const [touched, setTouched] = useState(false);
@@ -86,7 +94,7 @@ export function AutoTradeConfigForm({ accountId }: { accountId: number }) {
   const universes = universesQuery.data ?? [];
   const config = configQuery.data;
 
-  const errors = validateAutoTradeForm(form);
+  const errors = validateAutoTradeForm(form, { isLive });
   const isValid = Object.keys(errors).length === 0;
 
   function update(patch: Partial<AutoTradeFormState>): void {
@@ -97,10 +105,19 @@ export function AutoTradeConfigForm({ accountId }: { accountId: number }) {
   return (
     <section className="auto-trade-form">
       <h3>自动调仓</h3>
-      <p className="auto-trade-form-warning">
-        ⚠️ 开启后,系统会按 cron 周期(最快每 5 分钟检测一次)自主用所选模型的实时打分给这个账户下单——
-        即便是模拟盘,也是系统自己决定下单,不是你手动点的。请先确认策略与安全阀参数。
-      </p>
+      {isLive ? (
+        <p className="auto-trade-form-warning auto-trade-form-warning--live">
+          🔴 这是实盘账户——开启后,系统会按 cron 周期(最快每 5 分钟检测一次)自主用所选模型的实时打分
+          用真实资金下单,不是模拟盘的纸面成交。交易所连接异常(WebSocket/对账健康检查失败,或超过 5
+          分钟没有确认过连接健康)会自动熔断停止下单;每次调仓的目标名义价值超过下面的安全阀上限也会
+          整单拒绝。开启前请确认已经成功测试过一次交易所连接。
+        </p>
+      ) : (
+        <p className="auto-trade-form-warning">
+          ⚠️ 开启后,系统会按 cron 周期(最快每 5 分钟检测一次)自主用所选模型的实时打分给这个账户下单——
+          即便是模拟盘,也是系统自己决定下单,不是你手动点的。请先确认策略与安全阀参数。
+        </p>
+      )}
 
       {config?.kill_switch_tripped && (
         <div className="auto-trade-form-kill-switch" data-testid="kill-switch-banner">
@@ -260,6 +277,25 @@ export function AutoTradeConfigForm({ accountId }: { accountId: number }) {
             />
             {errors.minWeightChange && <span className="auto-trade-form-error">{errors.minWeightChange}</span>}
           </div>
+
+          {isLive && (
+            <div className="auto-trade-form-row">
+              <label htmlFor="atf-max-notional">单次调仓名义价值上限(实盘必填)</label>
+              <input
+                id="atf-max-notional"
+                type="text"
+                inputMode="decimal"
+                value={form.maxNotionalPerTick}
+                onChange={(e) => update({ maxNotionalPerTick: e.target.value })}
+              />
+              {errors.maxNotionalPerTick && (
+                <span className="auto-trade-form-error">{errors.maxNotionalPerTick}</span>
+              )}
+              <span className="auto-trade-form-hint">
+                任何一次 tick 的目标仓位名义价值超过这个数字就整单拒绝,不做部分执行。
+              </span>
+            </div>
+          )}
         </fieldset>
 
         <div className="auto-trade-form-actions">

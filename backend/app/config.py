@@ -59,6 +59,49 @@ class Settings(BaseSettings):
     JSONB,模型权重是二进制、体积也不适合塞进 JSONB,才第一次需要这个。
     """
 
+    credential_encryption_key: str = "dev-insecure-credential-key-change-me-in-production"
+    """加密交易所 API Key/Secret 用的密钥(实盘下单)——UX 上和 `jwt_secret`
+    保持一致(任意长度的随机字符串,`openssl rand -hex 32` 即可),不要求
+    用户自己生成一个 Fernet 格式要求的 32 字节 base64 密钥,`app/auth/
+    credential_crypto.py` 内部会派生出真正合法的 Fernet key。
+
+    **占位符校验不在这里做**(不同于 `jwt_secret` 按 `auth_mode` 在启动期
+    校验)——这个项目绝大多数部署可能完全不用实盘功能,不该强迫每一个
+    只想跑模拟盘的人也去配一个用不上的密钥才能启动。真正的校验在
+    `app/auth/credential_crypto.py`,发生在"第一次真的要加密/解密点什么"
+    这个时刻,而不是进程启动的时刻。
+    """
+
+    log_level: str = "INFO"
+
+    log_format: str = "text"
+    """`text`(默认,人类可读)或 `json`(结构化,给日志采集器)。
+
+    默认保持 `text` 是刻意的:本地开发盯着终端看的时候,一行 JSON 远不如
+    一行文本好读。生产部署设 `LOG_FORMAT=json` 才能按 `account_id` 之类的
+    字段做结构化查询(见 `app/observability/logging.py`)。"""
+
+    metrics_enabled: bool = True
+    """是否暴露 `GET /metrics`(Prometheus 文本格式)。
+
+    默认开启但**不带鉴权**——这个端点只吐聚合计数,不含任何订单明细/
+    凭据/持仓金额,泄露风险极低,而给它加鉴权会让 Prometheus 的抓取配置
+    平白复杂一截。真正的边界在部署层:`/metrics` 不该被暴露到公网,与
+    数据库端口同等对待。确实需要关掉时置 false。"""
+
+    notify_telegram_bot_token: str = ""
+    notify_telegram_chat_id: str = ""
+    notify_webhook_url: str = ""
+    """告警通知目标(实盘 Phase 5,见 `app/observability/notify.py`)。
+
+    三个都留空 = 关闭通知。Telegram 需要 token + chat_id 两个都填才生效;
+    webhook 只要填了 URL 就发。两种可以同时开。
+
+    **为什么这三个是必须有的**:`SUBMISSION_UNKNOWN`(可能已经在交易所成立
+    了一笔我们不确定的订单)、自动调仓熔断、持仓与交易所对不上——这几件事
+    发生时系统已经停下来等人介入了,而人不会一直盯着终端。只写日志等于
+    "发生了但没人知道"。"""
+
     @model_validator(mode="after")
     def _reject_insecure_jwt_secret_in_multi_mode(self) -> "Settings":
         """`multi` 模式下拒绝已知占位符,把"忘了改"从一次静默的安全漏洞

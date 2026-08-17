@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Numeric,
     SmallInteger,
     String,
@@ -28,6 +29,11 @@ from app.models.base import Base
 
 RATE = Numeric(14, 10)
 LEVERAGE = Numeric(8, 4)
+NOTIONAL = Numeric(20, 8)
+"""金额精度,不是比率——`RATE` 只留 4 位整数部分,装不下名义价值这种量级
+的数字(与 `app/models/account.py::MONEY` 同一个精度诉求,这里不共享
+那个常量只是因为两个模型文件从建立起就各自定义自己的列类型,不是刻意
+分裂)。"""
 """与 `RotationStrategy.leverage: Decimal` 同一个精度诉求——这是"目标组合
 杠杆"(可以是 1.5 这样的小数),不是 `Position.leverage`/`Instrument.
 max_leverage` 那种交易所整数杠杆挡位,两者概念不同,不能共用 `Integer`。
@@ -66,6 +72,13 @@ class AutoTradeConfig(Base):
     min_weight_change: Mapped[Decimal] = mapped_column(
         RATE, nullable=False, default=Decimal("0.005")
     )
+    max_notional_per_tick: Mapped[Decimal | None] = mapped_column(NOTIONAL, nullable=True)
+    """单次 tick 允许下单的目标仓位名义价值上限(实盘 Phase 4)——超过就
+    整单拒绝,不做部分执行。模拟盘账户留 NULL(不强制,这套风险控制主要
+    是给会动用真实资金的账户设计的);实盘账户开自动调仓时 API 层强制要求
+    非空,不给默认值——理由与 `Account.maker_fee`/`taker_fee` 不给默认值
+    完全一致:直接决定亏损上限的数字不该被系统替用户猜一个。
+    """
     kill_switch_tripped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     kill_switch_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -86,6 +99,12 @@ class AutoTradeRun(Base):
     """
 
     __tablename__ = "auto_trade_runs"
+    __table_args__ = (
+        # 0007 迁移就建了这个索引,但一直没同步到 ORM 元数据里——
+        # 补上,让 `Base.metadata` 与真实 schema 一致(否则任何基于
+        # 元数据的比对/autogenerate 都会误报"库里多了个索引")。
+        Index("ix_auto_trade_runs_account_id_ts", "account_id", "ts"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     account_id: Mapped[int] = mapped_column(

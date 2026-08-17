@@ -44,6 +44,10 @@ export interface AccountOut {
   maker_fee: string;
   taker_fee: string;
   liquidation_fee_rate: string;
+  // 实盘 Phase 2 新增——区分模拟盘/实盘账户,驱动下单二次确认弹窗、
+  // 真实资金警示横幅这类只在 mode==="live" 时才该出现的 UI。
+  mode: "backtest" | "paper" | "live";
+  exchange: string | null;
 }
 
 export interface OrderCreate {
@@ -187,6 +191,7 @@ export interface AutoTradeConfigIn {
   min_rebalance_interval_minutes: number;
   margin_buffer: string;
   min_weight_change: string;
+  max_notional_per_tick: string | null;
 }
 
 export interface AutoTradeConfigOut {
@@ -201,11 +206,53 @@ export interface AutoTradeConfigOut {
   min_rebalance_interval_minutes: number;
   margin_buffer: string;
   min_weight_change: string;
+  max_notional_per_tick: string | null;
   kill_switch_tripped: boolean;
   kill_switch_reason: string | null;
   last_run_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// --- 实盘账户(实盘 Phase 1) ---
+
+export type LiveExchangeName = "gateio" | "binance" | "okx" | "bybit";
+/** 与后端 `app/schemas/live_account.py::LiveExchangeName` 一一对应。 */
+
+export interface LiveAccountCreate {
+  name: string;
+  exchange: LiveExchangeName;
+  settle_currency: string;
+  margin_mode: MarginMode;
+  position_mode: PositionMode;
+  fee_config: FeeConfigIn;
+  api_key: string;
+  api_secret: string;
+  /** 签名的第三个要素,只有 OKX 需要;其余交易所传 null。 */
+  api_passphrase: string | null;
+  is_testnet: boolean;
+}
+
+export interface LiveAccountOut {
+  id: number;
+  name: string;
+  exchange: string;
+  settle_currency: string;
+  margin_mode: MarginMode;
+  position_mode: PositionMode;
+  wallet_balance: string;
+  maker_fee: string;
+  taker_fee: string;
+  liquidation_fee_rate: string;
+  is_testnet: boolean;
+}
+
+export interface TestConnectionOut {
+  ok: boolean;
+  currency: string;
+  total: string;
+  free: string;
+  used: string;
 }
 
 export interface SkippedAdjustmentOut {

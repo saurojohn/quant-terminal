@@ -41,6 +41,40 @@ describe("validateAutoTradeForm", () => {
   it("accepts a margin buffer of exactly 0", () => {
     expect(validateAutoTradeForm({ ...baseState(), marginBuffer: "0" })).toEqual({});
   });
+
+  it("does not require max_notional_per_tick for a paper account", () => {
+    expect(validateAutoTradeForm({ ...baseState(), enabled: true })).toEqual({});
+  });
+
+  it("does not require max_notional_per_tick for a disabled draft live config", () => {
+    expect(
+      validateAutoTradeForm({ ...baseState(), enabled: false }, { isLive: true }),
+    ).toEqual({});
+  });
+
+  it("requires max_notional_per_tick for an enabled live account", () => {
+    expect(
+      validateAutoTradeForm({ ...baseState(), enabled: true }, { isLive: true }),
+    ).toHaveProperty("maxNotionalPerTick");
+  });
+
+  it("rejects a non-positive max_notional_per_tick for an enabled live account", () => {
+    expect(
+      validateAutoTradeForm(
+        { ...baseState(), enabled: true, maxNotionalPerTick: "0" },
+        { isLive: true },
+      ),
+    ).toHaveProperty("maxNotionalPerTick");
+  });
+
+  it("accepts a positive max_notional_per_tick for an enabled live account", () => {
+    expect(
+      validateAutoTradeForm(
+        { ...baseState(), enabled: true, maxNotionalPerTick: "10000" },
+        { isLive: true },
+      ),
+    ).toEqual({});
+  });
 });
 
 describe("buildAutoTradeConfigIn", () => {
@@ -57,7 +91,13 @@ describe("buildAutoTradeConfigIn", () => {
       min_rebalance_interval_minutes: 60,
       margin_buffer: "0.10",
       min_weight_change: "0.005",
+      max_notional_per_tick: null,
     });
+  });
+
+  it("passes through a set max_notional_per_tick instead of null", () => {
+    const request = buildAutoTradeConfigIn({ ...baseState(), maxNotionalPerTick: "10000" });
+    expect(request.max_notional_per_tick).toBe("10000");
   });
 });
 
@@ -66,7 +106,7 @@ describe("stateFromConfig", () => {
     const config: AutoTradeConfigOut = {
       account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
-      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
+      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", max_notional_per_tick: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
     };
@@ -75,6 +115,19 @@ describe("stateFromConfig", () => {
     expect(state.enabled).toBe(true);
     expect(state.topN).toBe(1);
     expect(state.leverageCap).toBe("1.0000");
+    expect(state.maxNotionalPerTick).toBe("");
     expect(validateAutoTradeForm(state)).toEqual({});
+  });
+
+  it("round-trips a set max_notional_per_tick", () => {
+    const config: AutoTradeConfigOut = {
+      account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
+      leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
+      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
+      max_notional_per_tick: "10000.00000000",
+      kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
+      created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
+    };
+    expect(stateFromConfig(config).maxNotionalPerTick).toBe("10000.00000000");
   });
 });

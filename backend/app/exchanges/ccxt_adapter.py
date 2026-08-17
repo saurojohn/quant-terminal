@@ -26,10 +26,27 @@ from typing import Any
 import ccxt.async_support as ccxt_async
 import ccxt.pro as ccxt_pro
 
-from app.domain.enums import ContractType, InstrumentStatus, MarginModel
+from app.domain.enums import (
+    ContractType,
+    InstrumentStatus,
+    MarginMode,
+    MarginModel,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    PositionSide,
+    TimeInForce,
+)
 from app.domain.instruments import Instrument, MarginTier
 from app.domain.market_data import FundingRate, Kline, MarkPrice, OpenInterestPoint, Trade
 from app.domain.rounding import round_down_to_step
+from app.exchanges.base import (
+    ExchangeBalance,
+    ExchangeFill,
+    ExchangeOrderAck,
+    ExchangePosition,
+    UnsupportedOrderTypeError,
+)
 from app.exchanges.margin import derive_maintenance_amounts, maintenance_margin
 from app.exchanges.retention import NO_LIMIT, DataKind, RetentionWindow
 from app.exchanges.retry import RetryPolicy, with_retry
@@ -65,6 +82,76 @@ def _datetime_to_ms(moment: datetime | None) -> int | None:
 
 logger = logging.getLogger(__name__)
 
+SETTLE_CURRENCY = "USDT"
+"""本项目只做 USDT 本位线性永续(见 gateio.py/binance.py 模块文档字符串同
+一约束),`fetch_balance` 只需要查这一个币种的钱包,不需要通用的多币种
+遍历。"""
+
+_CCXT_ORDER_TYPE = {
+    OrderType.MARKET: "market",
+    OrderType.LIMIT: "limit",
+    # 条件单在 ccxt 统一层**不是独立的 order type**:仍然下 market/limit,
+    # 靠 `params` 里的触发价字段把它变成条件单(见 `_TRIGGER_PARAM_BY_TYPE`)。
+    OrderType.STOP_MARKET: "market",
+    OrderType.STOP_LIMIT: "limit",
+    OrderType.TAKE_PROFIT: "market",
+}
+"""本系统 `OrderType` → ccxt 的 `type` 参数。
+
+**三种条件单映射到 market/limit 不是偷懒。** ccxt 的统一模型里,"这是不是
+一张条件单"由 `params` 中有没有触发价字段决定,而 `type` 描述的是触发之后
+用什么方式成交。Gate.io 与 Binance 的原生 API 在这一点上形状差异很大
+(不同端点、不同字段名),统一层正是为了抹平它;这里如果自作聪明传
+`type="stop_market"`,两家都不认。"""
+
+_TRIGGER_PARAM_BY_TYPE = {
+    OrderType.STOP_MARKET: "stopLossPrice",
+    OrderType.STOP_LIMIT: "stopLossPrice",
+    OrderType.TAKE_PROFIT: "takeProfitPrice",
+}
+"""条件单的触发价该填进 `params` 的哪个键。
+
+用 `stopLossPrice`/`takeProfitPrice` 而不是通用的 `triggerPrice`,是因为
+**方向语义不同**:同样一个触发价,止损单要求"价格朝不利方向穿越时触发",
+止盈单要求"朝有利方向穿越时触发"。`triggerPrice` 只说"到这个价触发",
+把方向留给交易所按订单 side 猜——两家猜法不一致。实测确认 Gate.io 与
+Binance 的 ccxt 实现都识别这两个更明确的字段(`create_order` 源码里都
+出现了),用它们能让方向语义由我们显式指定,不依赖各家的默认推断。"""
+
+_CCXT_TIME_IN_FORCE = {
+    TimeInForce.GTC: "GTC",
+    TimeInForce.IOC: "IOC",
+    TimeInForce.FOK: "FOK",
+}
+"""`POST_ONLY` 故意不在这张表里——ccxt 统一层对 post-only 用独立的
+`postOnly` 布尔参数,不是 `timeInForce` 的一个取值;实盘下单目前不支持
+`POST_ONLY`(与内核回测引擎不同,内核的 `TimeInForce.POST_ONLY` 分支
+只在纯撮合模拟里生效)。"""
+
+_CCXT_ORDER_STATUS = {
+    "open": OrderStatus.NEW,
+    "closed": OrderStatus.FILLED,
+    "canceled": OrderStatus.CANCELED,
+    "expired": OrderStatus.EXPIRED,
+    "rejected": OrderStatus.REJECTED,
+}
+"""CCXT 统一订单状态("open"/"closed"/"canceled"/"expired"/"rejected")
+到本系统 `OrderStatus` 的映射。"closed" 映射到 `FILLED` 而非区分"完全成交"
+与"部分成交后失效"——ccxt 统一层用同一个 "closed" 表示"这张单不会再变化
+了"(不管是撮合完还是被交易所判定结束),调用方(`LiveTradingEngine`)
+应该用 `filled_qty` 而非这个状态本身去判断到底成交了多少,不能只看状态名。"""
+
+
+def _to_ccxt_order_type(order_type: OrderType) -> str:
+    try:
+        return _CCXT_ORDER_TYPE[order_type]
+    except KeyError:
+        raise UnsupportedOrderTypeError(f"实盘下单不支持 {order_type.value}") from None
+
+
+def _from_ccxt_order_status(raw_status: str) -> OrderStatus:
+    return _CCXT_ORDER_STATUS.get(raw_status, OrderStatus.NEW)
+
 
 class CcxtAdapter:
     """实现 ExchangeAdapter 协议的 CCXT 通用后端。"""
@@ -98,6 +185,38 @@ class CcxtAdapter:
         self._instruments: dict[str, Instrument] = {}
         self._registry: SymbolRegistry | None = None
         self._margin_tiers: dict[str, list[MarginTier]] = {}
+
+    def _apply_credentials(
+        self, *, api_key: str, api_secret: str, testnet: bool, passphrase: str | None = None
+    ) -> None:
+        """`authenticated()` 的共用尾段——不能在这里当 classmethod 直接
+        `cls(...)`:`CcxtAdapter.__init__` 要求 `exchange_id` 位置参数,而
+        `GateioAdapter`/`BinanceAdapter` 各自的 `__init__` 把它写死、不再
+        对外暴露这个参数,两者签名不兼容,mypy strict 会在 `CcxtAdapter`
+        这层就报"缺 exchange_id"。因此每个具体子类各自定义一个薄
+        `authenticated()` classmethod(`cls(retry_policy=...)` 走子类自己的
+        `__init__`,类型对得上),构造完成后调这个方法把凭据写进去。
+
+        **`testnet=True` 必须真的切到沙盒环境,不是一个摆设参数。** 这是
+        本项目"实盘功能开发阶段任何验证只对测试网做"这条硬约束在代码里
+        唯一的强制执行点——上层任何调用 `authenticated()` 验证连接的代码,
+        传 `testnet=False` 就等于在对主网发起真实请求。
+
+        `passphrase` 是 CCXT 标准的**第三个凭据要素**(字段名 `password`),
+        不是为某一家打的补丁:OKX/KuCoin/Coinbase 这一类交易所在 key+secret
+        之外还要求它,Gate.io/Binance/Bybit 不要求。为 None 时不写入,
+        让不需要它的交易所保持原样。
+        """
+        self._exchange.apiKey = api_key
+        self._exchange.secret = api_secret
+        self._pro_exchange.apiKey = api_key
+        self._pro_exchange.secret = api_secret
+        if passphrase is not None:
+            self._exchange.password = passphrase
+            self._pro_exchange.password = passphrase
+        if testnet:
+            self._exchange.set_sandbox_mode(True)
+            self._pro_exchange.set_sandbox_mode(True)
 
     # ------------------------------------------------------------------
     # 元数据
@@ -484,6 +603,214 @@ class CcxtAdapter:
         """单合约 K 线订阅,包装成 `_fan_in` 需要的批量形状。"""
         rows = await self._pro.watch_ohlcv(symbol, interval)
         return [(symbol, rows)]
+
+    # ------------------------------------------------------------------
+    # 认证操作 —— 需要凭据构造(实盘 Phase 1,见 base.py::AuthenticatedExchangeAdapter)
+    # ------------------------------------------------------------------
+
+    def _balance_params(self) -> dict[str, Any]:
+        """通用实现假设默认钱包就是要查的钱包——多数交易所的 ccxt 子类
+        (如 `binanceusdm`)本身就已经绑定到合约钱包。需要额外参数才能
+        查到合约钱包的交易所(如 Gate.io)在各自的原生适配器里覆盖。"""
+        return {}
+
+    async def fetch_balance(self) -> ExchangeBalance:
+        raw = await with_retry(
+            lambda: self._exchange.fetch_balance(self._balance_params()), self._retry_policy
+        )
+        entry = raw.get(SETTLE_CURRENCY) or {}
+        return ExchangeBalance(
+            currency=SETTLE_CURRENCY,
+            total=to_decimal(entry.get("total") or 0),
+            free=to_decimal(entry.get("free") or 0),
+            used=to_decimal(entry.get("used") or 0),
+        )
+
+    async def fetch_positions(self) -> list[ExchangePosition]:
+        raw = await with_retry(
+            lambda: self._exchange.fetch_positions(None, self._balance_params()),
+            self._retry_policy,
+        )
+        return [
+            self._to_exchange_position(row)
+            for row in raw
+            if to_decimal(row.get("contracts") or 0) != 0
+        ]
+
+    def _to_exchange_position(self, row: dict[str, Any]) -> ExchangePosition:
+        symbol = str(row["symbol"])
+        contract_size = self._contract_size(symbol)
+        contracts = to_decimal(row.get("contracts") or 0)
+        mark_price = row.get("markPrice")
+        liquidation_price = row.get("liquidationPrice")
+        return ExchangePosition(
+            symbol=symbol,
+            side=PositionSide.LONG if row.get("side") == "long" else PositionSide.SHORT,
+            # `contracts` 以张计,与本文件其余部分同一个换算规则(见模块文档字符串)。
+            qty=contracts * contract_size,
+            entry_price=to_decimal(row.get("entryPrice") or 0),
+            leverage=int(to_decimal(row.get("leverage") or 1)),
+            unrealized_pnl=to_decimal(row.get("unrealizedPnl") or 0),
+            mark_price=to_decimal(mark_price) if mark_price is not None else None,
+            liquidation_price=to_decimal(liquidation_price) if liquidation_price is not None else None,
+        )
+
+    async def set_position_mode(self, hedge_mode: bool) -> None:
+        await with_retry(
+            lambda: self._exchange.set_position_mode(hedge_mode), self._retry_policy
+        )
+
+    async def set_margin_mode(self, symbol: str, mode: MarginMode) -> None:
+        await with_retry(
+            lambda: self._exchange.set_margin_mode(mode.value, symbol), self._retry_policy
+        )
+
+    async def set_leverage(self, symbol: str, leverage: int) -> None:
+        await with_retry(
+            lambda: self._exchange.set_leverage(leverage, symbol), self._retry_policy
+        )
+
+    def _to_exchange_amount(self, symbol: str, qty: Decimal) -> Decimal:
+        """标的数量 → 传给 `create_order` 的 `amount` 参数。默认原样传递
+        (标的数量 = 下单量,如 Binance)。Gate.io 覆盖这个钩子换算成张数——
+        与 `_balance_params` 同一个"通用实现假设最常见的情形,Gate.io 单独
+        覆盖"的模式。"""
+        return qty
+
+    async def place_order(
+        self,
+        symbol: str,
+        side: OrderSide,
+        order_type: OrderType,
+        qty: Decimal,
+        *,
+        price: Decimal | None = None,
+        stop_price: Decimal | None = None,
+        reduce_only: bool = False,
+        client_order_id: str,
+        time_in_force: TimeInForce = TimeInForce.GTC,
+    ) -> ExchangeOrderAck:
+        ccxt_type = _to_ccxt_order_type(order_type)
+        amount = self._to_exchange_amount(symbol, qty)
+        params: dict[str, Any] = {"clientOrderId": client_order_id}
+        if reduce_only:
+            params["reduceOnly"] = True
+
+        trigger_param = _TRIGGER_PARAM_BY_TYPE.get(order_type)
+        if trigger_param is not None:
+            if stop_price is None:
+                # 条件单没有触发价是无意义的——在发出任何网络请求之前拒绝,
+                # 与 `_to_ccxt_order_type` 拒绝不支持的类型是同一层防线。
+                raise UnsupportedOrderTypeError(
+                    f"{order_type.value} 是条件单,必须提供 stop_price(触发价)"
+                )
+            # 触发价同样要按合约的价格精度取整——交易所对触发价的 tick
+            # 校验与限价一样严,不取整会被直接拒单。
+            params[trigger_param] = float(self.round_price(symbol, stop_price))
+        # `timeInForce` 对市价单没有意义(市价单本来就是"立即按当前价成交
+        # 剩余部分自动取消",这正是 IOC 的语义)——只在限价单上设置,避免
+        # 给市价单传一个 ccxt/交易所可能拒绝或忽略的多余参数。
+        if order_type is OrderType.LIMIT:
+            try:
+                params["timeInForce"] = _CCXT_TIME_IN_FORCE[time_in_force]
+            except KeyError:
+                # `POST_ONLY` 是唯一不在表里的取值(见 `_CCXT_TIME_IN_FORCE`
+                # 文档字符串)——`OrderCreate.time_in_force` 这个 schema 是
+                # 模拟盘/实盘共用的,模拟盘允许 POST_ONLY,实盘目前不支持,
+                # 这里必须显式拒绝而不是让 KeyError 冒泡成一个无意义的 500。
+                raise UnsupportedOrderTypeError(
+                    f"实盘下单目前不支持 time_in_force={time_in_force.value}"
+                ) from None
+        # **不经 with_retry**——见 base.py::AuthenticatedExchangeAdapter.place_order
+        # 的文档字符串:下单遇到网络类异常时提交是否成功是未知的,这里只
+        # 允许尝试一次,幂等确认交给 `LiveTradingEngine`。
+        raw = await self._exchange.create_order(
+            symbol, ccxt_type, side.value, float(amount), float(price) if price is not None else None, params
+        )
+        return self._to_order_ack(symbol, raw)
+
+    async def cancel_order(self, symbol: str, exchange_order_id: str) -> None:
+        # 撤单本身是幂等的(撤一个已经不存在/已撤销的订单,交易所直接报错,
+        # 不会造成"重复撤单"这类副作用),与下单不同,允许 with_retry。
+        await with_retry(
+            lambda: self._exchange.cancel_order(exchange_order_id, symbol), self._retry_policy
+        )
+
+    async def fetch_order_by_client_id(
+        self, symbol: str, client_order_id: str
+    ) -> ExchangeOrderAck | None:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_orders(symbol, None, 50), self._retry_policy
+        )
+        for row in rows:
+            if row.get("clientOrderId") == client_order_id:
+                return self._to_order_ack(symbol, row)
+        return None
+
+    def _to_order_ack(self, symbol: str, raw: dict[str, Any]) -> ExchangeOrderAck:
+        contract_size = self._contract_size(symbol)
+        average = raw.get("average")
+        return ExchangeOrderAck(
+            exchange_order_id=str(raw["id"]),
+            status=_from_ccxt_order_status(str(raw.get("status") or "open")),
+            # `filled` 与 `_to_exchange_position` 里的 `contracts` 同理以张计
+            # (本文件模块文档字符串已反复确认这类字段的单位),换算成标的数量。
+            filled_qty=to_decimal(raw.get("filled") or 0) * contract_size,
+            average_price=to_decimal(average) if average is not None else None,
+            client_order_id=raw.get("clientOrderId"),
+        )
+
+    # ------------------------------------------------------------------
+    # 实时成交监听 + 对账兜底(实盘 Phase 3)
+    # ------------------------------------------------------------------
+
+    async def fetch_open_orders(self) -> list[tuple[str, ExchangeOrderAck]]:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_open_orders(None, None, None, self._balance_params()),
+            self._retry_policy,
+        )
+        return [(str(row["symbol"]), self._to_order_ack(str(row["symbol"]), row)) for row in rows]
+
+    async def fetch_my_trades(
+        self, symbol: str, since: datetime | None = None
+    ) -> list[ExchangeFill]:
+        rows = await with_retry(
+            lambda: self._exchange.fetch_my_trades(
+                symbol, _datetime_to_ms(since), None, self._balance_params()
+            ),
+            self._retry_policy,
+        )
+        return [self._to_exchange_fill(row) for row in rows]
+
+    async def watch_orders(self) -> AsyncIterator[ExchangeOrderAck]:
+        while True:
+            rows = await self._pro.watch_orders()
+            for row in rows:
+                yield self._to_order_ack(str(row["symbol"]), row)
+
+    async def watch_my_trades(self) -> AsyncIterator[ExchangeFill]:
+        while True:
+            rows = await self._pro.watch_my_trades()
+            for row in rows:
+                yield self._to_exchange_fill(row)
+
+    def _to_exchange_fill(self, raw: dict[str, Any]) -> ExchangeFill:
+        symbol = str(raw["symbol"])
+        contract_size = self._contract_size(symbol)
+        fee = raw.get("fee") or {}
+        order_id = raw.get("order")
+        return ExchangeFill(
+            exchange_fill_id=str(raw["id"]),
+            exchange_order_id=str(order_id) if order_id is not None else None,
+            symbol=symbol,
+            side=OrderSide(raw["side"]),
+            # `amount` 与本文件其余成交/持仓字段同理以张计,换算成标的数量。
+            qty=to_decimal(raw.get("amount") or 0) * contract_size,
+            price=to_decimal(raw["price"]),
+            fee=to_decimal(fee.get("cost") or 0),
+            is_maker=raw.get("takerOrMaker") == "maker",
+            ts=ms_to_datetime(raw["timestamp"]),
+        )
 
     # ------------------------------------------------------------------
     # 规则

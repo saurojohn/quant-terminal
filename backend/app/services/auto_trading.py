@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.backtest.rebalancer import RebalancePlan, plan_rebalance
+from app.domain.enums import MarginMode
 from app.engine.spec import InstrumentSpec
 from app.exchanges.retention import INTERVAL_SECONDS
 from app.factors.panel import build_panel
@@ -32,8 +33,10 @@ from app.models.auto_trade import AutoTradeConfig
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.trading import TradingRepository
+from app.services.live_engine import LiveTradingEngine
 from app.services.ml_registry import MLModelNotAvailableError, load_ml_factor
-from app.services.paper_engine import PaperTradingEngine, UnknownSymbolError
+from app.services.paper_engine import UnknownSymbolError
+from app.services.trading_engine_factory import create_engine_for
 from app.services.universe_resolution import resolve_universe_members
 from app.strategies.weighting import equal_weights, normalise
 
@@ -43,6 +46,29 @@ class AutoTradingSkipped(Exception):
     排名结果为空)——调用方据此只记一条审计行,不触发熔断。
     与真正未预期的异常(触发熔断的那种)是两个不同的处理分支。
     """
+
+
+class AutoTradingPartiallyExecuted(RuntimeError):
+    """tick 在**已经向交易所真实提交了若干笔订单之后**才失败。
+
+    **存在这个异常类型的唯一理由:审计流水不能说谎。** 下单循环里每一笔
+    都由 `LiveTradingEngine.place_order` 各自 commit(幂等状态机要求提交前
+    就落库),所以第 N 笔失败时,前 N-1 笔既撤不回交易所、本地订单行也已经
+    落了。调用方(`app/worker.py::_run_auto_trading`)的 `except` 分支会
+    `session.rollback()` —— 那句 rollback 对这些已提交的订单毫无作用,却很
+    容易让人以为"这轮被回滚了,什么都没发生"。
+
+    如果审计行继续无条件写 `order_count=0`,事后排查熔断的人看到的就是
+    "这轮一单没下",而真实情况是仓位已经变了。把已提交笔数带出来,让
+    `auto_trade_runs.order_count` 记录真实发生过的事。
+    """
+
+    def __init__(self, cause: BaseException, orders_submitted: int) -> None:
+        super().__init__(
+            f"自动调仓在已提交 {orders_submitted} 笔订单后失败:{cause}"
+        )
+        self.cause = cause
+        self.orders_submitted = orders_submitted
 
 
 @dataclass(frozen=True)
@@ -69,6 +95,10 @@ class AutoTradeConfigSnapshot:
     margin_buffer: Decimal
     min_weight_change: Decimal
     last_run_at: datetime | None
+    max_notional_per_tick: Decimal | None = None
+    """实盘专属安全阀(实盘 Phase 4)——模拟盘账户恒为 `None`,`None` 时
+    不做任何名义价值限制。见 `AutoTradeConfig.max_notional_per_tick` 与
+    `run_auto_trading_tick` 里这个字段的用法。"""
 
 
 def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
@@ -84,6 +114,7 @@ def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
         margin_buffer=config.margin_buffer,
         min_weight_change=config.min_weight_change,
         last_run_at=config.last_run_at,
+        max_notional_per_tick=config.max_notional_per_tick,
     )
 
 
@@ -196,15 +227,30 @@ async def run_auto_trading_tick(
 
     trading_repo = TradingRepository(session)
     try:
-        engine = await PaperTradingEngine.create(
-            account_id, InstrumentRepository(session), trading_repo, redis=redis
-        )
+        engine = await create_engine_for(account_id, InstrumentRepository(session), trading_repo, redis=redis)
     except ValueError as exc:
         # 账户在这一轮扫描期间被删了(`auto_trade_configs` 通过 `account_id`
         # 外键级联删除,理论上不该再出现在 `list_enabled()` 的结果里,但
         # 扫描到处理之间存在时间窗)——与 `_sweep_funding`/`_sweep_liquidations`
         # 同一个理由,这是预期内会发生的竞态,不是需要熔断的 bug。
         raise AutoTradingSkipped(f"账户不存在:{exc}") from exc
+
+    # `PaperTradingEngine.account` 从 `create()` 起就在内存里备好了,
+    # `LiveTradingEngine.account` 要显式现查一次才有数据——`refresh_
+    # account()` 在前者上是 no-op,在后者上是这次 tick 唯一一次账户/持仓
+    # 查询(见其文档字符串关于 `wallet_balance` 换算的说明)。
+    await engine.refresh_account()
+
+    if isinstance(engine, LiveTradingEngine) and engine.account.margin_mode is MarginMode.ISOLATED:
+        # `LiveTradingEngine` 的持仓快照里逐仓保证金恒为占位的 0(ccxt
+        # 统一层没有可靠字段,见 `PositionView.isolated_margin` 的文档
+        # 字符串)——`used_margin()` 在逐仓模式下直接读这个字段会把已用
+        # 保证金算成 0,让调仓器误以为账户有远超实际的可用保证金。这是
+        # `app/api/auto_trade.py::upsert_auto_trade_config` 已经在配置
+        # 保存时挡过一次的同一条规则,这里是运行时的第二道防线——账户的
+        # 保证金模式理论上不会在配置保存之后又发生变化,但不能把正确性
+        # 完全押注在这一个假设上。
+        raise AutoTradingSkipped("实盘账户处于逐仓保证金模式,自动调仓暂不支持,已跳过")
 
     exchange_by_symbol = {ref.symbol: ref.exchange for ref in universe.values()}
     held_symbols = {s for s, p in engine.account.positions.items() if not p.is_flat}
@@ -237,6 +283,23 @@ async def run_auto_trading_tick(
         margin_buffer=config.margin_buffer,
     )
 
+    if config.max_notional_per_tick is not None:
+        # 实盘专属安全阀(实盘 Phase 4)——`order.qty` 是无符号下单量
+        # (`app/engine/orders.py::Order` 的既有约定),乘标记价直接得到
+        # 名义价值,不需要再处理符号。**整单拒绝,不做部分执行**:调仓器
+        # 已经按"先减后加、保证金不够就按比例缩减加仓"算出了它认为可行
+        # 的一份计划,如果这份计划本身的名义价值就超过账户配置的上限,
+        # 说明目标仓位本身就超出了这个账户愿意承担的风险,再从中截取一半
+        # 执行没有意义,而且会让实际持仓落在一个模型从未评估过的中间态。
+        total_notional = sum(
+            (order.qty * marks.get(order.symbol, Decimal(0)) for order in plan.orders), Decimal(0)
+        )
+        if total_notional > config.max_notional_per_tick:
+            raise AutoTradingSkipped(
+                f"本次调仓目标名义价值 {total_notional} 超过账户上限 "
+                f"{config.max_notional_per_tick},整单拒绝"
+            )
+
     order_count = 0
     for order in plan.orders:
         exchange = exchange_by_symbol.get(order.symbol)
@@ -245,14 +308,19 @@ async def run_auto_trading_tick(
             exchange = instrument.exchange if instrument is not None else None
         if exchange is None:
             continue
-        result = await engine.place_order(
-            exchange=exchange,
-            symbol=order.symbol,
-            side=order.side,
-            order_type=order.order_type,
-            qty=order.qty,
-            ts=ts,
-        )
+        try:
+            result = await engine.place_order(
+                exchange=exchange,
+                symbol=order.symbol,
+                side=order.side,
+                order_type=order.order_type,
+                qty=order.qty,
+                ts=ts,
+            )
+        except Exception as exc:
+            # 已经提交出去的那几笔撤不回来了——把笔数带上去,别让审计行
+            # 写成"一单没下"(见 `AutoTradingPartiallyExecuted` 的文档字符串)。
+            raise AutoTradingPartiallyExecuted(exc, order_count) from exc
         if result.accepted:
             order_count += 1
 

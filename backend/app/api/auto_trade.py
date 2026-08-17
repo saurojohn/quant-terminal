@@ -13,11 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.paper import authorize_account
 from app.auth.dependencies import build_current_user_dependency
 from app.db import get_session
+from app.domain.enums import AccountMode, MarginMode
 from app.models.auto_trade import AutoTradeConfig
 from app.models.ml import MLModelStatus
 from app.models.user import User
 from app.repositories.auto_trade import AutoTradeRepository
 from app.repositories.ml_model import MLModelRunRepository
+from app.repositories.trading import TradingRepository
 from app.repositories.universe import UniverseRepository
 from app.schemas.auto_trade import AutoTradeConfigIn, AutoTradeConfigOut, AutoTradeRunOut
 
@@ -45,6 +47,7 @@ def _to_config_out(row: AutoTradeConfig) -> AutoTradeConfigOut:
         min_rebalance_interval_minutes=row.min_rebalance_interval_minutes,
         margin_buffer=row.margin_buffer,
         min_weight_change=row.min_weight_change,
+        max_notional_per_tick=row.max_notional_per_tick,
         kill_switch_tripped=row.kill_switch_tripped,
         kill_switch_reason=row.kill_switch_reason,
         last_run_at=row.last_run_at,
@@ -60,7 +63,32 @@ async def upsert_auto_trade_config(
     session: AsyncSession = Depends(_session),
     user: User = Depends(_current_user),
 ) -> AutoTradeConfigOut:
-    await authorize_account(account_id, session, user.id)
+    row = await authorize_account(account_id, session, user.id)
+    if row.mode is AccountMode.LIVE and body.enabled:
+        # 实盘账户的自动调仓安全阀(实盘 Phase 4)——只在真正要打开
+        # (`enabled=True`)时强制,单纯保存一份还没开启的草稿配置不用满足
+        # 这些前提,不然用户没法先把模型/标的池配好、等确认好再点开启。
+        if body.max_notional_per_tick is None:
+            raise HTTPException(
+                status_code=422,
+                detail="实盘账户开启自动调仓必须设置 max_notional_per_tick(单次调仓名义价值上限)",
+            )
+        if row.margin_mode is MarginMode.ISOLATED:
+            # `LiveTradingEngine` 的持仓快照里逐仓保证金恒为占位的 0
+            # (ccxt 统一层没有可靠字段,见 `PositionView.isolated_margin`
+            # 的文档字符串)——`used_margin()` 在逐仓模式下直接读这个字段,
+            # 会把已用保证金算成 0,让调仓器误以为账户有远超实际的可用
+            # 保证金。这不是"暂不支持",是没有可信数据支撑,不能放行。
+            raise HTTPException(
+                status_code=422,
+                detail="实盘账户的自动调仓暂不支持逐仓保证金模式(逐仓保证金数据无法从交易所可靠获取)",
+            )
+        credentials = await TradingRepository(session).get_credentials(account_id)
+        if credentials is None or credentials.last_verified_at is None:
+            raise HTTPException(
+                status_code=422,
+                detail="实盘账户开启自动调仓前请先成功测试一次交易所连接",
+            )
 
     model = await MLModelRunRepository(session, user.id).get_by_id(body.model_id)
     if model is None:
@@ -83,6 +111,7 @@ async def upsert_auto_trade_config(
         min_rebalance_interval_minutes=body.min_rebalance_interval_minutes,
         margin_buffer=body.margin_buffer,
         min_weight_change=body.min_weight_change,
+        max_notional_per_tick=body.max_notional_per_tick,
     )
     await session.commit()
     return _to_config_out(config)

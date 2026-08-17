@@ -2264,3 +2264,41 @@ ML 收益预测因子从"训练一个模型"到"这个模型自主驱动模拟�
 四个阶段每一个都在合并前用真实 Postgres + 真实 Redis + 真实 arq worker + 真实浏览器验证过至少一次端到端场景,不是只靠单元测试通过就算完成——这与本项目从 Task 1 起就贯彻的验收纪律一致。
 
 ---
+
+## 实盘下单:Gate.io + Binance 真实交易所自动交易
+
+**这是全项目第一次真正碰真实资金。** 完整方案见批准的计划(`app/schemas/live_account.py`/`app/api/live_accounts.py` 等文件头注释),分四阶段交付:**Phase 1(凭据存储 + 认证适配器 + 账户创建/测试连接)→ Phase 2(下单/撤单 + 幂等提交)→ Phase 3(WebSocket 实时成交监听 + 对账兜底)→ Phase 4(接入全自动调仓)**。用户明确选择:Gate.io + Binance 两家同时做、全自动执行(不设人工逐笔确认)、前端界面按账户单独录入 API Key、Binance 走经典独立测试网账户、成交摄取走 WebSocket 实时监听(而非更保守的轮询)。**本计划任何一步的验证只对 Gate.io/Binance 测试网执行,不触达主网。**
+
+### Phase 1: 凭据存储 + 认证适配器只读方法 + 账户创建/测试连接
+
+**Description:** 从零建立实盘账户的地基——不下单,只打通"存一把加密的 API Key/Secret → 用它认证 → 查一次真实(测试网)余额"这条链路。新增 `app/auth/credential_crypto.py`(Fernet 对称加密,`credential_encryption_key` 配置项)、`AccountMode.LIVE` 枚举值 + `accounts.exchange` 列 + `exchange_credentials` 表(`alembic/versions/0008_live_accounts.py`)、`app/exchanges/base.py::AuthenticatedExchangeAdapter` Protocol(`fetch_balance`/`fetch_positions`/`set_position_mode`/`set_margin_mode`/`set_leverage` + `close`)、`GateioAdapter`/`BinanceAdapter` 的 `authenticated()` 工厂 classmethod、`app/schemas/live_account.py` + `app/api/live_accounts.py`(`POST /api/live-accounts` 建账户、`GET /api/live-accounts` 列表、`POST /api/live-accounts/{id}/test-connection` 只读测连接)、前端 `AccountPicker.tsx` 的"模拟盘/实盘" tab 切换 + 建号表单 + 测试连接按钮。
+
+**Acceptance criteria:**
+- [x] `credential_encryption_key` 留占位符时,加密/解密操作在真正被调用的那一刻拒绝(不是启动期,理由见该配置项文档字符串)
+- [x] `LiveAccountOut`/`GET /api/live-accounts` 的响应体任何字段都不包含明文或密文形式的 API Key/Secret
+- [x] `TradingRepository.list_accounts`(模拟盘账户列表用)排除 `AccountMode.LIVE`——避免实盘账户被套上 `PaperTradingEngine` 的假"零余额"视图
+- [x] `test-connection` 端点对认证失败/网络错误分别返回 422/502,不是裸 500
+- [x] `GateioAdapter.authenticated(testnet=True)`/`BinanceAdapter.authenticated(testnet=True)` 真的调用了 `set_sandbox_mode(True)`,不是摆设参数
+- [x] 前端实盘账户列表条目不可点击进入交易面板(那需要 `LiveTradingEngine`,是 Phase 2 的范围)
+
+**Verification:**
+- [x] `uv run pytest`(1250 个用例,新增 `test_credential_crypto.py`/`test_live_account_repository.py`/`test_authenticated_adapter.py`/`test_live_account_api.py` 共 43 个用例)/`ruff check`/`mypy app --strict` 全部通过
+- [x] `npx tsc -b`/`npm run lint`/`npm run test`(323 个用例)全部通过
+- [x] **真实浏览器 + 真实(伪造的)凭据,对着 Gate.io 官方测试网 `api-testnet.gateapi.io` 发起真实网络请求**:新建实盘账户 `gateio-testnet-verify`(exchange=gateio,testnet 勾选),点"测试连接"→ 后端解密凭据 → `GateioAdapter.authenticated(testnet=True)` → 真实 HTTP 请求打到 Gate.io 测试网 → 收到 Gate.io 自己返回的 `{"label":"INVALID_KEY","message":"Invalid key provided"}`(因为用的是伪造的 key,预期如此)→ 后端捕获 `ccxt.AuthenticationError` 映射成 422 → 前端就地展示错误消息,不崩溃。这条链路证明了加密存储、`authenticated()` 工厂、`set_sandbox_mode` 沙盒路由、错误处理、前端展示全部真实打通——**唯一没有验证的是"输入真实测试网 Key 后成功路径返回真实余额"这一步,需要用户自己在 Gate.io/Binance 测试网申请 Key 才能验证,我没有能力代为申请**
+- [x] 浏览器复核:新建的实盘账户不出现在"模拟盘"tab 的账户列表里(`list_accounts` 排除 LIVE 的回归验证)
+
+**Dependencies:** 无(全新子系统)· **Scope:** L
+
+**实测发现:**
+
+1. **`accounts.mode` 列没有 CHECK 约束**——`app/models/base.py::str_enum_column` 用 `native_enum=False` 建列,现场用 `psql \d accounts` + 查 `pg_constraint` 核实过:这一列就是个普通 `varchar(8)`,枚举校验完全在 Python 侧。这意味着新增 `AccountMode.LIVE` 不需要 `ALTER TYPE`/改约束这类通常让 Alembic 迁移变麻烦的操作,纯粹是 Python 侧加一行 + 迁移里加列/加表,原计划里"Postgres 原生枚举增删值不好处理"这条顾虑在这个项目里其实不成立(因为一开始就没用原生枚举)。
+2. **`ExchangeCredential.is_testnet` 是计划文档没有列出、但写 Phase 1 API 时发现必须有的字段。** 计划里 `exchange_credentials` 表只设计了 `api_key_encrypted`/`api_secret_encrypted`,但 Phase 2/3 的下单与 WebSocket 监听要复用这把凭据时,必须知道它是测试网还是主网的,否则要么打不通测试网(忘了 sandbox 模式),要么最坏情况把测试网凭据的账户误当主网下单(或反过来)。**这个字段和 `AccountCreate.fee_config` 一样不给默认值——是否测试网直接决定这把凭据能不能被拿去动真实资金,必须由调用方每次显式给出。** 由于这一列是在 0008 迁移已经在本机 apply 过之后才发现遗漏的,直接在同一个未提交的迁移文件里补列(downgrade → 改文件 → upgrade 重新跑),没有另开 0009——迁移当时还没有任何真实数据依赖它,不需要为了"迁移历史不可变"这条通常该遵守的规则,专门制造一次空的补丁迁移。
+3. **`authenticated()` 工厂 classmethod 不能定义在共享基类 `CcxtAdapter` 上,尽管两个子类的实现逻辑完全一样。** 最初写成 `CcxtAdapter.authenticated(cls, ...) -> Self: adapter = cls(retry_policy=retry_policy); ...`,`mypy --strict` 报 `Missing positional argument "exchange_id"`——`CcxtAdapter.__init__` 本身要求 `exchange_id` 位置参数,而 `GateioAdapter`/`BinanceAdapter` 各自的 `__init__` 把这个参数写死、不再对外暴露,两者签名不兼容;mypy 检查 `cls(...)` 调用时按方法**定义所在类**(`CcxtAdapter`)的 `__init__` 签名校验,不会考虑子类可能覆盖过签名。修复:把公共逻辑收缩成 `CcxtAdapter._apply_credentials()`(实例方法,只做"把凭据写进已构造好的 `_exchange`/`_pro_exchange`"这一步,不涉及构造),`GateioAdapter`/`BinanceAdapter` 各自定义一个薄的 `authenticated()` classmethod(`cls(retry_policy=...)` 走子类自己的 `__init__`,类型对得上),调用这个共享方法收尾。三行重复代价换来 mypy strict 干净通过,比为了消除这点重复引入一个精心构造但脆弱的类型规避更值。
+4. **Gate.io 的 `fetchBalance`/`fetchPositions` 默认查的是现货钱包,不传 `settle`/`type` 参数会查到错的账户。** 这是 `X-Gate-Size-Decimal`/`enable_decimal`/`from` 单位 bug 之后,这个项目里第四处"CCXT 通用层在 Gate.io 上不能直接信"的实测证据,处理方式与前三处一致:`GateioAdapter` 覆盖 `CcxtAdapter._balance_params()` 钩子方法,显式传 `{"settle": "usdt", "type": "swap"}`,不依赖 CCXT 的默认钱包判断;Binance(`binanceusdm` 这个 ccxt id 本身就绑定合约钱包)不需要这个覆盖。
+5. **`ExchangePosition`/`ExchangeBalance` 两个新值对象放在 `app/exchanges/base.py`(与 `AuthenticatedExchangeAdapter` Protocol 同文件),不是 `app/domain/`。** 内核纯度边界(AD-1)保护的是 `app/domain`/`app/engine`/`app/factors`/`app/strategies` 四个目录不含 IO,不代表"任何领域相关的数据类都必须放 `app/domain`"——这两个类型是"认证适配器返回值的形状",本质上是 `app/exchanges` 这个 IO 边界层自己的概念(和 `Instrument`/`MarginTier` 放在 `app/domain/instruments.py` 却被 `ExchangeAdapter` Protocol 引用不矛盾:那两个是交易所员观察到的、独立于"怎么查到它"的客观规格,这两个新类型是"一次查询调用的返回形状",归属更接近调用方式而非被描述的对象本身)。
+6. **`fetch_positions()` 的"张数→标的数量"换算复用了 `_contract_size()`/`instrument()` 既有的"未加载 `fetch_instruments()` 就抛 `InstrumentsNotLoadedError`"前提,不是新发明一套校验。** 这与协议里 `round_qty`/`to_contracts` 等既有方法的前提完全一致,写进了 `AuthenticatedExchangeAdapter.fetch_positions` 的文档字符串里,调用方(Phase 2 起)必须记得先加载合约规格。
+7. **全量验证:** 后端 `uv run pytest`(1250 个用例)/`ruff check`/`mypy app --strict` 全部通过;前端 `npx tsc -b`(0 错误)/`npm run lint`(oxlint,0 错误)/`npm run test`(44 个文件、323 个用例全过)。真实浏览器端到端验证详见上方 Verification 小节——用伪造凭据真实打到了 Gate.io 测试网并收到该交易所自己的错误响应,证明沙盒路由、加解密、错误处理、前端展示全链路打通;真正的"成功路径"(真实测试网 Key → 返回真实余额)留给用户提供 Key 后验证,不属于本次自动化验证的范围。
+
+**下一步(Phase 2,未开始):** 下单/撤单 + 幂等提交(`client_order_id` 落 `SUBMITTING` 行 → 提交 → 超时走 `fetch_order` 幂等确认)、`LiveTradingEngine` + `trading_engine_factory.py` 替换现有 5 处 `PaperTradingEngine` 具体类名引用、人工二次确认下单 UI——全部继续只对测试网验证。
+
+---

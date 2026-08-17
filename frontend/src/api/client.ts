@@ -11,6 +11,9 @@ import type {
   BacktestDetailOut,
   BacktestSummaryOut,
   StrategyOut,
+  SweepCreate,
+  SweepDetailOut,
+  SweepSummaryOut,
 } from "../backtest/types";
 import type {
   AccountCreate,
@@ -22,11 +25,14 @@ import type {
   FundingPaymentOut,
   LeverageChangeIn,
   LeverageChangeOut,
+  LiveAccountCreate,
+  LiveAccountOut,
   OrderCreate,
   OrderOut,
   OrderPreviewOut,
   PendingOrderOut,
   PositionOut,
+  TestConnectionOut,
 } from "../paper/types";
 import type {
   UniverseCreate,
@@ -63,6 +69,19 @@ function handleUnauthorized(status: number): void {
   if (status === 401) useAuthStore.getState().clear();
 }
 
+/** 携带 HTTP 状态码的请求错误——调用方有时需要按状态区分处理(比如
+ * 404"账户不是我的"该默默回退,422"实盘凭据无效"该把消息展示出来),
+ * 光有 `Error.message` 分不出这两种情况。 */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export interface HealthResponse {
   status: "ok" | "degraded";
   db: boolean;
@@ -86,7 +105,7 @@ async function getJSON<T>(path: string, params: Record<string, string | number> 
   if (!response.ok) {
     handleUnauthorized(response.status);
     const body = await response.json().catch(() => null);
-    throw new Error(body?.detail ?? `请求失败: ${response.status}`);
+    throw new ApiError(body?.detail ?? `请求失败: ${response.status}`, response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -193,10 +212,30 @@ export function fetchBacktests(): Promise<BacktestSummaryOut[]> {
   return getJSON<BacktestSummaryOut[]>("/api/backtests");
 }
 
+export function createSweep(body: SweepCreate): Promise<SweepSummaryOut> {
+  return postJSON<SweepSummaryOut>("/api/backtest-sweeps", body);
+}
+
+export function fetchSweeps(): Promise<SweepSummaryOut[]> {
+  return getJSON<SweepSummaryOut[]>("/api/backtest-sweeps");
+}
+
+export function fetchSweep(id: number): Promise<SweepDetailOut> {
+  return getJSON<SweepDetailOut>(`/api/backtest-sweeps/${id}`);
+}
+
 /** WS 端点地址。`http(s)` → `ws(s)` 的替换只做一次,集中在这里,
  * 避免各个调用点各自拼一遍容易拼错的协议前缀。 */
 export function marketWebSocketUrl(): string {
-  return `${API_BASE_URL.replace(/^http/, "ws")}/ws/market`;
+  const base = `${API_BASE_URL.replace(/^http/, "ws")}/ws/market`;
+  // 与 `paperAccountWebSocketUrl` 同一套 `?token=` 约定(浏览器原生
+  // WebSocket 不能带自定义请求头)。行情数据本身是公开的,这里要鉴权
+  // 不是为了保密,是因为这条连接会在服务端维持一份订阅集合——不鉴权
+  // 就等于把一个有状态的资源开放给任何能触达端口的人(见后端
+  // `app/api/ws.py::MAX_SUBSCRIPTIONS_PER_CONNECTION` 的说明)。
+  // 单用户模式下没有 token,不拼这个参数,后端也不会检查它。
+  const token = useAuthStore.getState().token;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
 async function patchJSON<T>(path: string, body: unknown): Promise<T> {
@@ -256,6 +295,20 @@ export function createPaperAccount(body: AccountCreate): Promise<AccountOut> {
 
 export function fetchPaperAccounts(): Promise<AccountOut[]> {
   return getJSON<AccountOut[]>("/api/paper/accounts");
+}
+
+// --- 实盘账户(实盘 Phase 1) ---
+
+export function createLiveAccount(body: LiveAccountCreate): Promise<LiveAccountOut> {
+  return postJSON<LiveAccountOut>("/api/live-accounts", body);
+}
+
+export function fetchLiveAccounts(): Promise<LiveAccountOut[]> {
+  return getJSON<LiveAccountOut[]>("/api/live-accounts");
+}
+
+export function testLiveAccountConnection(accountId: number): Promise<TestConnectionOut> {
+  return postJSON<TestConnectionOut>(`/api/live-accounts/${accountId}/test-connection`, {});
 }
 
 export function fetchPaperAccount(accountId: number): Promise<AccountOut> {

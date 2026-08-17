@@ -57,6 +57,28 @@ async def _make_universe(session: AsyncSession, user_id: int) -> int:
     return universe.id
 
 
+async def _make_live_account(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    margin_mode: MarginMode = MarginMode.CROSS,
+    verified: bool = True,
+) -> int:
+    trading_repo = TradingRepository(session)
+    account = await trading_repo.create_live_account(
+        user_id=user_id, name="gateio-live", exchange="gateio", settle_currency="USDT",
+        margin_mode=margin_mode, position_mode=PositionMode.ONE_WAY,
+        maker_fee=MAKER_FEE, taker_fee=TAKER_FEE,
+    )
+    await trading_repo.upsert_credentials(
+        account.id, api_key_encrypted="x", api_secret_encrypted="y", is_testnet=True,
+    )
+    if verified:
+        await trading_repo.mark_credentials_verified(account.id, ts=datetime.now(UTC))
+    await session.commit()
+    return account.id
+
+
 async def _make_model(
     session: AsyncSession, user_id: int, universe_id: int, *, status: MLModelStatus = MLModelStatus.COMPLETED
 ) -> int:
@@ -125,6 +147,94 @@ class TestUpsertValidation:
             "/api/paper/accounts/999999/auto-trade", json=_valid_body(model_id, universe_id)
         )
         assert response.status_code == 404
+
+    async def test_live_account_missing_max_notional_per_tick_is_422_when_enabling(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """实盘 Phase 4——开启(`enabled=True`)自动调仓必须显式设置
+        `max_notional_per_tick`,这是直接决定单次调仓亏损上限的数字,
+        不给默认值(见 `AutoTradeConfig.max_notional_per_tick` 的文档
+        字符串)。"""
+        user = await seed_default_user(db_session)
+        live_id = await _make_live_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{live_id}/auto-trade", json=_valid_body(model_id, universe_id)
+        )
+
+        assert response.status_code == 422
+        assert "max_notional_per_tick" in response.json()["detail"]
+
+    async def test_live_account_isolated_margin_mode_is_422(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`LiveTradingEngine` 拿不到逐仓保证金的可靠数据(ccxt 统一层
+        没有对应字段),`used_margin()` 在逐仓模式下会把已用保证金算成 0,
+        让调仓器误以为账户有远超实际的可用保证金——不能放行。"""
+        user = await seed_default_user(db_session)
+        live_id = await _make_live_account(db_session, user.id, margin_mode=MarginMode.ISOLATED)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{live_id}/auto-trade",
+            json=_valid_body(model_id, universe_id, max_notional_per_tick="10000"),
+        )
+
+        assert response.status_code == 422
+        assert "逐仓" in response.json()["detail"]
+
+    async def test_live_account_never_tested_connection_is_422(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        user = await seed_default_user(db_session)
+        live_id = await _make_live_account(db_session, user.id, verified=False)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{live_id}/auto-trade",
+            json=_valid_body(model_id, universe_id, max_notional_per_tick="10000"),
+        )
+
+        assert response.status_code == 422
+        assert "测试" in response.json()["detail"]
+
+    async def test_live_account_with_all_prerequisites_met_succeeds(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        user = await seed_default_user(db_session)
+        live_id = await _make_live_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{live_id}/auto-trade",
+            json=_valid_body(model_id, universe_id, max_notional_per_tick="10000"),
+        )
+
+        assert response.status_code == 200, response.text
+        assert Decimal(response.json()["max_notional_per_tick"]) == Decimal(10000)
+
+    async def test_live_account_draft_config_skips_the_live_prerequisites(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`enabled=False` 的草稿配置不用满足实盘专属前提——用户应该能先
+        把模型/标的池配好、后面再回来点开启,不必一步到位。"""
+        user = await seed_default_user(db_session)
+        live_id = await _make_live_account(db_session, user.id, verified=False)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{live_id}/auto-trade",
+            json=_valid_body(model_id, universe_id, enabled=False),
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["enabled"] is False
 
     async def test_non_positive_leverage_cap_is_422(
         self, client: AsyncClient, db_session: AsyncSession

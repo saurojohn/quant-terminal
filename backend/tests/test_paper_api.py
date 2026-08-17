@@ -17,6 +17,7 @@ from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.api.paper as paper_api
 from app.api.paper import _session
 from app.config import get_settings
 from app.domain.enums import ContractType, InstrumentStatus, MarginModel
@@ -531,3 +532,61 @@ class TestFillsAndFunding:
         response = await client.get(f"/api/paper/accounts/{account_id}/funding")
         assert response.status_code == 200
         assert response.json() == []
+
+
+class TestTradingRateLimit:
+    """交易端点的按账户限流。**这是一条以"真实资金"为量纲的安全阀**——
+    见 `app/api/paper.py::LIVE_ORDER_RATE_LIMIT` 的文档字符串:实盘账户
+    一分钟只放行 10 次下单,前端循环 bug 或 token 泄露都会被立刻挡住,
+    而不是等发现的时候已经成交了几百笔。
+
+    这里用模拟盘账户测机制本身(实盘账户的档位更严,共用同一段代码),
+    不去真的打满 60 次——直接把阈值 patch 小,测的是"超过阈值返回 429"
+    这个行为,不是 Redis 计数器本身能不能数到 60。
+    """
+
+    async def test_returns_429_after_exceeding_the_per_account_limit(
+        self, client: AsyncClient, db_session: AsyncSession, real_redis: Redis,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await _seed_symbol(db_session)
+        await _seed_price(real_redis)
+        account_id = await _create_account(client)
+        monkeypatch.setattr(paper_api, "PAPER_ORDER_RATE_LIMIT", (2, 60))
+        # 上一个测试可能已经在同一个账户 id 上留下计数——测试库每次回滚,
+        # 但 Redis 不参与那个事务,必须显式清掉。
+        await real_redis.delete(f"ratelimit:trading:place_order:{account_id}")
+
+        body = {
+            "exchange": EXCHANGE, "symbol": BTC, "side": "buy",
+            "order_type": "market", "qty": "0.001",
+        }
+        first = await client.post(f"/api/paper/accounts/{account_id}/orders", json=body)
+        second = await client.post(f"/api/paper/accounts/{account_id}/orders", json=body)
+        third = await client.post(f"/api/paper/accounts/{account_id}/orders", json=body)
+
+        assert first.status_code == 201
+        assert second.status_code == 201
+        assert third.status_code == 429
+
+    async def test_the_limit_is_scoped_per_account_not_globally(
+        self, client: AsyncClient, db_session: AsyncSession, real_redis: Redis,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """一个账户打满配额不该连累另一个账户——限流键必须带 account_id。"""
+        await _seed_symbol(db_session)
+        await _seed_price(real_redis)
+        busy = await _create_account(client)
+        idle = await _create_account(client)
+        monkeypatch.setattr(paper_api, "PAPER_ORDER_RATE_LIMIT", (1, 60))
+        for account_id in (busy, idle):
+            await real_redis.delete(f"ratelimit:trading:place_order:{account_id}")
+
+        body = {
+            "exchange": EXCHANGE, "symbol": BTC, "side": "buy",
+            "order_type": "market", "qty": "0.001",
+        }
+        assert (await client.post(f"/api/paper/accounts/{busy}/orders", json=body)).status_code == 201
+        assert (await client.post(f"/api/paper/accounts/{busy}/orders", json=body)).status_code == 429
+        # 另一个账户的配额没被消耗。
+        assert (await client.post(f"/api/paper/accounts/{idle}/orders", json=body)).status_code == 201

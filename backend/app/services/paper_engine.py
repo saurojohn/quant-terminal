@@ -628,9 +628,14 @@ class PaperTradingEngine:
         await self._trading_repo.session.commit()
         return True
 
-    def pending_orders(self) -> list[PendingOrder]:
+    async def pending_orders(self) -> list[PendingOrder]:
         """REST 层(Task 24)查"当前挂单"用——按 symbol 分桶是撮合内部的
         组织方式,对外展平成一张表更符合 API 的直觉。
+
+        **这里不需要 await 任何东西,声明成 async 纯粹是为了与
+        `LiveTradingEngine.pending_orders()` 签名一致**(那边必须查库):
+        `app/api/paper.py` 用同一段代码处理两种引擎,签名不一致就要在调用点
+        分支判断引擎类型,那正是 `trading_engine_factory` 想消灭的东西。
         """
         return [item for items in self._pending_by_symbol.values() for item in items]
 
@@ -692,6 +697,7 @@ class PaperTradingEngine:
         new_position = self.account.position(order.symbol) or flat_position(order.symbol, position.leverage)
 
         await self._trading_repo.record_fill(
+            account_id=self.account_id,
             order_id=order_id,
             price=result.fill_price,
             qty=result.filled_qty,
@@ -868,3 +874,24 @@ class PaperTradingEngine:
             await self._trading_repo.session.commit()
             await self._publish_position(symbol)
         return LeverageResult(accepted=True)
+
+    # ------------------------------------------------------------------
+    # 资源释放
+    # ------------------------------------------------------------------
+
+    async def close(self) -> None:
+        """no-op——模拟盘引擎不持有任何需要显式释放的网络连接(`_redis`
+        是应用级共享客户端,不归这个引擎所有)。存在的唯一意义是让
+        `app/api/paper.py` 能用同一段"用完就 close()"的调用代码无差别
+        对待 `PaperTradingEngine`/`LiveTradingEngine`(后者是真的持有
+        ccxt 的网络连接,不 close 会泄漏)。
+        """
+
+    async def refresh_account(self) -> None:
+        """no-op(实盘 Phase 4)——`.account` 从 `create()` 起就已经在内存里
+        维护好了,不需要单独刷新。存在的唯一意义与 `close()` 相同:让
+        `app.services.auto_trading.run_auto_trading_tick` 能对
+        `PaperTradingEngine`/`LiveTradingEngine` 用同一行调用代码,不必按
+        类型分支——后者的 `.account` 是每次调用时现查交易所得到的快照,
+        必须显式刷新一次才能用。
+        """

@@ -42,3 +42,33 @@
 .backtest-panel-history button:hover {
   border-color: #4ade80;
 }
+
+.backtest-panel-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.backtest-panel-compare {
+  background: none;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #bbb;
+  padding: 0.3rem 0.7rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.backtest-panel-compare:disabled {
+  color: #555;
+  border-color: #262626;
+  cursor: not-allowed;
+}
+
+.backtest-panel-history li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

@@ -108,6 +108,30 @@ class TestListEnabled:
         enabled = await repo.list_enabled()
         assert {c.account_id for c in enabled} == {enabled_id}
 
+    async def test_excludes_live_accounts_even_if_somehow_enabled(self, db_session: AsyncSession) -> None:
+        """实盘 Phase 2 —— 第二道防线,直接绕过 API 层的 422 校验从仓储
+        层验证:即便某处不小心给实盘账户建了一份"启用"的配置,`list_
+        enabled` 自己也必须把它挡在外面,不能只靠 API 层那一道校验。见
+        `list_enabled` 的文档字符串。"""
+        user = await seed_default_user(db_session)
+        model_id, universe_id = await _make_model_and_universe(db_session, user.id)
+        repo = AutoTradeRepository(db_session)
+
+        paper_id = await _make_account(db_session, user.id, "paper")
+        live = await TradingRepository(db_session).create_live_account(
+            user_id=user.id, name="gateio-live", exchange="gateio", settle_currency="USDT",
+            margin_mode=MarginMode.CROSS, position_mode=PositionMode.ONE_WAY,
+            maker_fee=MAKER_FEE, taker_fee=TAKER_FEE,
+        )
+        await db_session.commit()
+
+        await repo.upsert_config(paper_id, **_config_kwargs(model_id, universe_id, enabled=True))
+        await repo.upsert_config(live.id, **_config_kwargs(model_id, universe_id, enabled=True))
+        await db_session.commit()
+
+        enabled = await repo.list_enabled()
+        assert {c.account_id for c in enabled} == {paper_id}
+
 
 class TestKillSwitch:
     async def test_trip_then_reset(self, db_session: AsyncSession) -> None:

@@ -24,6 +24,8 @@ dependencies = [
     "email-validator>=2.3.0",
     "scikit-learn>=1.5",
     "joblib>=1.4",
+    "cryptography>=42",
+    "prometheus-client>=0.26.0",
 ]
 
 [dependency-groups]

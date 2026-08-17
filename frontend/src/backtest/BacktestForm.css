@@ -154,3 +154,31 @@
   padding: 0.75rem 1rem;
   font-size: 0.9rem;
 }
+
+/* --- 参数扫描的网格输入(功能 #5) --- */
+
+.backtest-form-grid {
+  border: 1px solid #3a3a2a;
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin: 0;
+}
+
+.backtest-form-grid legend {
+  color: #f59e0b;
+  font-size: 0.82rem;
+  padding: 0 0.35rem;
+}
+
+.backtest-form-grid-hint {
+  margin: 0 0 0.6rem;
+  color: #888;
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.backtest-form-grid-count {
+  margin: 0.5rem 0 0;
+  color: #bbb;
+  font-size: 0.78rem;
+}

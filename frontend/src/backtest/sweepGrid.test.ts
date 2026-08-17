@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_SWEEP_POINTS,
+  bestPointRunId,
+  isSweepable,
+  metricValue,
+  parseAxis,
+  sortPoints,
+  summarizeGrid,
+  validateGrid,
+} from "./sweepGrid";
+import type { ParamFieldSchema, PerformanceReportOut, SweepPointOut } from "./types";
+
+const INT: ParamFieldSchema = { type: "int", default: 3, description: "" };
+const DECIMAL: ParamFieldSchema = { type: "decimal", default: 1.5, description: "" };
+const PERIOD: ParamFieldSchema = { type: "period", default: "1d", description: "" };
+const BOOL: ParamFieldSchema = { type: "bool", default: false, description: "" };
+
+describe("isSweepable", () => {
+  it("扫数值和周期,不扫布尔与枚举", () => {
+    expect(isSweepable(INT)).toBe(true);
+    expect(isSweepable(DECIMAL)).toBe(true);
+    expect(isSweepable(PERIOD)).toBe(true);
+    expect(isSweepable(BOOL)).toBe(false);
+    expect(isSweepable({ type: "weighting", default: "equal", description: "" })).toBe(false);
+  });
+});
+
+describe("parseAxis", () => {
+  it("按逗号切分并去掉空白", () => {
+    expect(parseAxis(" 1, 2 ,3 ", INT).values).toEqual([1, 2, 3]);
+  });
+
+  it("空白输入不是错误——那表示这个参数不扫", () => {
+    expect(parseAxis("   ", INT)).toEqual({ values: [], error: null });
+  });
+
+  it("整数参数拒绝小数", () => {
+    expect(parseAxis("1, 2.5", INT).error).toContain("整数");
+  });
+
+  it("小数参数接受小数", () => {
+    expect(parseAxis("0.5, 1.5", DECIMAL).values).toEqual([0.5, 1.5]);
+  });
+
+  it("拒绝非正数——所有可扫参数都是正的", () => {
+    expect(parseAxis("1, -2", INT).error).toContain("正数");
+    expect(parseAxis("0", INT).error).toContain("正数");
+  });
+
+  it("周期参数按周期格式校验", () => {
+    expect(parseAxis("4h, 1d, 1w", PERIOD).values).toEqual(["4h", "1d", "1w"]);
+    expect(parseAxis("4x", PERIOD).error).toContain("合法周期");
+  });
+
+  it("拒绝重复取值,与后端同一条规则", () => {
+    expect(parseAxis("1, 2, 2", INT).error).toContain("重复");
+  });
+});
+
+describe("summarizeGrid", () => {
+  const schema = { top_n: INT, rebalance: PERIOD, allow_short: BOOL };
+
+  it("只收集填了取值的参数", () => {
+    const summary = summarizeGrid({ top_n: "1,2,3", rebalance: "" }, schema);
+    expect(summary.grid).toEqual({ top_n: [1, 2, 3] });
+    expect(summary.combinations).toBe(3);
+  });
+
+  it("多个参数相乘", () => {
+    const summary = summarizeGrid({ top_n: "1,2", rebalance: "4h,1d,1w" }, schema);
+    expect(summary.combinations).toBe(6);
+  });
+
+  it("什么都没填时组合数是 0,不是 1", () => {
+    // 1 会让"提交一个空网格"看起来合法——那会展开成一次没有任何变量的
+    // 回测,和单次回测完全一样,只是多了一层扫描包装。
+    expect(summarizeGrid({}, schema).combinations).toBe(0);
+  });
+
+  it("非法行进 errors,不进 grid", () => {
+    const summary = summarizeGrid({ top_n: "1,abc" }, schema);
+    expect(summary.errors.top_n).toBeTruthy();
+    expect(summary.grid.top_n).toBeUndefined();
+  });
+
+  it("不可扫的参数即使填了也被忽略", () => {
+    expect(summarizeGrid({ allow_short: "1,2" }, schema).grid).toEqual({});
+  });
+});
+
+describe("validateGrid", () => {
+  const schema = { top_n: INT };
+
+  it("空网格给出可操作的提示", () => {
+    expect(validateGrid(summarizeGrid({}, schema))).toContain("至少");
+  });
+
+  it("有非法行时先报非法", () => {
+    expect(validateGrid(summarizeGrid({ top_n: "abc" }, schema))).toContain("非法");
+  });
+
+  it("超过上限时把实际组合数说出来", () => {
+    const values = Array.from({ length: 9 }, (_, i) => i + 1).join(",");
+    const summary = summarizeGrid({ a: values, b: values }, { a: INT, b: INT });
+    const error = validateGrid(summary);
+    expect(error).toContain("81");
+    expect(error).toContain(String(MAX_SWEEP_POINTS));
+  });
+
+  it("恰好等于上限时放行", () => {
+    const eight = "1,2,3,4,5,6,7,8";
+    const summary = summarizeGrid({ a: eight, b: eight }, { a: INT, b: INT });
+    expect(summary.combinations).toBe(MAX_SWEEP_POINTS);
+    expect(validateGrid(summary)).toBeNull();
+  });
+});
+
+// ----------------------------------------------------------------------
+
+function makePoint(
+  runId: number,
+  metrics: Partial<PerformanceReportOut> | null,
+  status: SweepPointOut["status"] = "completed",
+): SweepPointOut {
+  return {
+    run_id: runId,
+    status,
+    progress_pct: metrics === null ? 40 : 100,
+    params: { top_n: runId },
+    metrics:
+      metrics === null
+        ? null
+        : ({
+            total_return: "0",
+            sharpe: null,
+            sortino: null,
+            calmar: null,
+            drawdown: { max_drawdown: "0" },
+            ...metrics,
+          } as PerformanceReportOut),
+    error: null,
+  };
+}
+
+describe("metricValue", () => {
+  it("最大回撤要从嵌套的 drawdown 里取", () => {
+    const point = makePoint(1, { drawdown: { max_drawdown: "0.15" } as never });
+    expect(metricValue(point, "max_drawdown")).toBe(0.15);
+  });
+
+  it("还没跑完的点没有数值", () => {
+    expect(metricValue(makePoint(1, null, "running"), "total_return")).toBeNull();
+  });
+
+  it("指标本身为 null(如样本太少算不出夏普)也是没数值", () => {
+    expect(metricValue(makePoint(1, { sharpe: null }), "sharpe")).toBeNull();
+  });
+});
+
+describe("sortPoints", () => {
+  it("收益越高越靠前", () => {
+    const points = [
+      makePoint(1, { total_return: "0.1" }),
+      makePoint(2, { total_return: "0.5" }),
+      makePoint(3, { total_return: "0.3" }),
+    ];
+    expect(sortPoints(points, "total_return").map((p) => p.run_id)).toEqual([2, 3, 1]);
+  });
+
+  it("最大回撤越小越靠前——它是唯一一个反向的指标", () => {
+    const points = [
+      makePoint(1, { drawdown: { max_drawdown: "0.3" } as never }),
+      makePoint(2, { drawdown: { max_drawdown: "0.1" } as never }),
+    ];
+    expect(sortPoints(points, "max_drawdown").map((p) => p.run_id)).toEqual([2, 1]);
+  });
+
+  it("没有数值的点一律沉底,不参与好坏比较", () => {
+    // 把还在跑的格子排到第一或最后都是在暗示一个它还没有的结论;沉底是
+    // 唯一不说话的位置。
+    const points = [
+      makePoint(1, null, "running"),
+      makePoint(2, { total_return: "-0.9" }),
+      makePoint(3, null, "failed"),
+    ];
+    expect(sortPoints(points, "total_return").map((p) => p.run_id)).toEqual([2, 1, 3]);
+  });
+
+  it("不修改传入的数组", () => {
+    const points = [makePoint(1, { total_return: "0.1" }), makePoint(2, { total_return: "0.9" })];
+    sortPoints(points, "total_return");
+    expect(points.map((p) => p.run_id)).toEqual([1, 2]);
+  });
+});
+
+describe("bestPointRunId", () => {
+  it("挑出最优的那一格", () => {
+    const points = [
+      makePoint(1, { total_return: "0.1" }),
+      makePoint(2, { total_return: "0.5" }),
+    ];
+    expect(bestPointRunId(points, "total_return")).toBe(2);
+  });
+
+  it("并列第一时不高亮——高亮任意一个都是在暗示它更好", () => {
+    const points = [
+      makePoint(1, { total_return: "0.5" }),
+      makePoint(2, { total_return: "0.5" }),
+    ];
+    expect(bestPointRunId(points, "total_return")).toBeNull();
+  });
+
+  it("只有一个点跑完时不高亮", () => {
+    const points = [makePoint(1, { total_return: "0.5" }), makePoint(2, null, "running")];
+    expect(bestPointRunId(points, "total_return")).toBeNull();
+  });
+
+  it("一个都没跑完时不高亮", () => {
+    expect(bestPointRunId([makePoint(1, null, "running")], "total_return")).toBeNull();
+  });
+});

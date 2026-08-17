@@ -1,9 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createBacktest, fetchBacktest, fetchInstruments, fetchStrategies } from "../api/client";
+import {
+  createBacktest,
+  createSweep,
+  fetchBacktest,
+  fetchInstruments,
+  fetchStrategies,
+} from "../api/client";
 import { ParamsForm } from "./ParamsForm";
 import { defaultParamValues, validateParamValues } from "./paramFields";
-import { buildRequest, emptyFormState, validateForm, type BacktestFormState } from "./formValidation";
+import {
+  buildRequest,
+  buildSweepRequest,
+  emptyFormState,
+  validateForm,
+  type BacktestFormState,
+} from "./formValidation";
+import {
+  MAX_SWEEP_POINTS,
+  isSweepable,
+  summarizeGrid,
+  validateGrid,
+  type GridDraft,
+} from "./sweepGrid";
 import "./BacktestForm.css";
 
 const INTERVALS = ["1m", "5m", "15m", "30m", "1h", "4h", "8h", "1d"] as const;
@@ -13,10 +32,21 @@ function isInFlight(status: string): boolean {
   return status === "pending" || status === "running";
 }
 
-export function BacktestForm({ onCompleted }: { onCompleted?: (runId: number) => void }) {
+export function BacktestForm({
+  onCompleted,
+  onSweepCreated,
+}: {
+  onCompleted?: (runId: number) => void;
+  onSweepCreated?: (sweepId: number) => void;
+}) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<BacktestFormState>(emptyFormState());
   const [submittedId, setSubmittedId] = useState<number | null>(null);
+  // 扫描模式与单次回测共用同一份配置表单——除了被扫的参数,一次扫描的其余
+  // 配置必须完全一致,拆成两个表单只会带来两套需要同步的校验。
+  const [sweepMode, setSweepMode] = useState(false);
+  const [sweepName, setSweepName] = useState("");
+  const [gridDraft, setGridDraft] = useState<GridDraft>({});
 
   const strategiesQuery = useQuery({ queryKey: ["strategies"], queryFn: fetchStrategies });
   const instrumentsQuery = useQuery({
@@ -86,7 +116,13 @@ export function BacktestForm({ onCompleted }: { onCompleted?: (runId: number) =>
     ? validateParamValues(selectedStrategy.params_schema, form.strategyParams)
     : {};
   const formErrors = validateForm(form, runningParamErrors);
-  const isValid = Object.keys(formErrors).length === 0;
+
+  const gridSummary = summarizeGrid(gridDraft, selectedStrategy?.params_schema ?? {});
+  const gridError = validateGrid(gridSummary);
+  const sweepNameError = sweepName.trim() === "" ? "请给这次扫描起个名字" : null;
+  const isValid =
+    Object.keys(formErrors).length === 0 &&
+    (!sweepMode || (gridError === null && sweepNameError === null));
 
   const submitMutation = useMutation({
     mutationFn: () => createBacktest(buildRequest(form)),
@@ -95,6 +131,23 @@ export function BacktestForm({ onCompleted }: { onCompleted?: (runId: number) =>
       void queryClient.invalidateQueries({ queryKey: ["backtests"] });
     },
   });
+
+  const sweepMutation = useMutation({
+    mutationFn: () => createSweep(buildSweepRequest(form, sweepName.trim(), gridSummary.grid)),
+    onSuccess: (summary) => {
+      void queryClient.invalidateQueries({ queryKey: ["sweeps"] });
+      // 扫描没有"提交后在这里看进度"这一步——几十个点的进度只有在扫描结果
+      // 表里才读得懂,直接跳过去。
+      onSweepCreated?.(summary.id);
+    },
+  });
+
+  // 切换策略时把网格一起清掉:不同策略的参数名不同,残留的取值会挂在一个
+  // 新策略根本不认识的参数上,提交时才被后端拒绝。
+  function handleStrategyChangeWithGrid(key: string): void {
+    handleStrategyChange(key);
+    setGridDraft({});
+  }
 
   const submittedQuery = useQuery({
     queryKey: ["backtest", submittedId],
@@ -127,17 +180,31 @@ export function BacktestForm({ onCompleted }: { onCompleted?: (runId: number) =>
       className="backtest-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (isValid) submitMutation.mutate();
+        if (!isValid) return;
+        if (sweepMode) sweepMutation.mutate();
+        else submitMutation.mutate();
       }}
     >
-      <h2>新建回测</h2>
+      <h2>{sweepMode ? "参数扫描" : "新建回测"}</h2>
+
+      <div className="backtest-form-row">
+        <label htmlFor="bf-mode">模式</label>
+        <select
+          id="bf-mode"
+          value={sweepMode ? "sweep" : "single"}
+          onChange={(e) => setSweepMode(e.target.value === "sweep")}
+        >
+          <option value="single">单次回测</option>
+          <option value="sweep">参数扫描</option>
+        </select>
+      </div>
 
       <div className="backtest-form-row">
         <label htmlFor="bf-strategy">策略</label>
         <select
           id="bf-strategy"
           value={form.strategyKey}
-          onChange={(e) => handleStrategyChange(e.target.value)}
+          onChange={(e) => handleStrategyChangeWithGrid(e.target.value)}
         >
           {strategies.map((s) => (
             <option key={s.key} value={s.key}>
@@ -157,6 +224,64 @@ export function BacktestForm({ onCompleted }: { onCompleted?: (runId: number) =>
             setForm((f) => ({ ...f, strategyParams: { ...f.strategyParams, [name]: value } }))
           }
         />
+      )}
+
+      {sweepMode && selectedStrategy && (
+        <fieldset className="backtest-form-grid">
+          <legend>扫描网格</legend>
+          <p className="backtest-form-grid-hint">
+            填了取值的参数会被逐一试过(逗号分隔),留空的沿用上面的固定值。
+            展开出的每个组合都是一次完整回测,最多 {MAX_SWEEP_POINTS} 个。
+          </p>
+
+          <div className="backtest-form-row">
+            <label htmlFor="bf-sweep-name">扫描名称</label>
+            <input
+              id="bf-sweep-name"
+              type="text"
+              value={sweepName}
+              onChange={(e) => setSweepName(e.target.value)}
+            />
+            {sweepNameError && <span className="backtest-form-error">{sweepNameError}</span>}
+          </div>
+
+          {Object.entries(selectedStrategy.params_schema)
+            // bool/weighting 只有两三个取值,"扫"它等于跑两次,直接建两个回测
+            // 更直白——列出来只会多几个无人填写的输入框。
+            .filter(([, field]) => isSweepable(field))
+            .map(([name, field]) => (
+              <div className="backtest-form-row" key={name}>
+                {/* 标签带上"取值"以区别于上方 ParamsForm 里同名的固定值输入框
+                    ——同一页面上两个都叫 `top_n` 的控件对读屏和测试都是歧义。 */}
+                <label htmlFor={`bf-grid-${name}`}>{name} 取值</label>
+                <input
+                  id={`bf-grid-${name}`}
+                  type="text"
+                  placeholder={
+                    field.type === "period" ? "如 4h, 1d, 1w" : `如 ${field.default}, 10, 20`
+                  }
+                  value={gridDraft[name] ?? ""}
+                  onChange={(e) =>
+                    setGridDraft((g) => ({ ...g, [name]: e.target.value }))
+                  }
+                />
+                {gridSummary.errors[name] && (
+                  <span className="backtest-form-error">{gridSummary.errors[name]}</span>
+                )}
+              </div>
+            ))}
+
+          <p
+            className={
+              gridError === null
+                ? "backtest-form-grid-count"
+                : "backtest-form-grid-count backtest-form-error"
+            }
+            data-testid="sweep-combination-count"
+          >
+            {gridError ?? `将展开成 ${gridSummary.combinations} 次回测`}
+          </p>
+        </fieldset>
       )}
 
       <div className="backtest-form-row">
@@ -288,17 +413,27 @@ export function BacktestForm({ onCompleted }: { onCompleted?: (runId: number) =>
         </div>
       </fieldset>
 
-      <button type="submit" disabled={!isValid || submitMutation.isPending}>
-        {submitMutation.isPending ? "提交中…" : "开始回测"}
+      <button
+        type="submit"
+        disabled={!isValid || submitMutation.isPending || sweepMutation.isPending}
+      >
+        {sweepMode
+          ? sweepMutation.isPending
+            ? "提交中…"
+            : `开始扫描(${gridSummary.combinations} 次回测)`
+          : submitMutation.isPending
+            ? "提交中…"
+            : "开始回测"}
       </button>
 
-      {submitMutation.isError && (
+      {(submitMutation.isError || sweepMutation.isError) && (
         <p className="backtest-form-status backtest-form-status--error">
-          提交失败:{(submitMutation.error as Error).message}
+          提交失败:
+          {((submitMutation.error ?? sweepMutation.error) as Error).message}
         </p>
       )}
 
-      {submittedId !== null && (
+      {!sweepMode && submittedId !== null && (
         <div className="backtest-form-progress" data-testid="backtest-progress">
           <p>
             回测 #{submittedId}:{submittedQuery.data?.status ?? "提交中"}

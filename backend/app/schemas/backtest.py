@@ -104,3 +104,65 @@ class StrategyOut(BaseModel):
     display_name: str
     description: str
     params_schema: dict[str, Any]
+
+
+# ----------------------------------------------------------------------
+# 参数扫描(功能 #5)
+# ----------------------------------------------------------------------
+
+
+class SweepCreate(BacktestCreate):
+    """扫描请求 = 一份普通回测配置 + 一张参数网格。
+
+    继承 `BacktestCreate` 是有意的:除了被扫的那几个参数,一次扫描的其余
+    配置(时间区间、标的、手续费、滑点)必须完全一致,否则各格之间的差异
+    就不只来自参数了,这张表也就失去了意义。`strategy_params` 在这里的角色
+    是**没被扫的参数的固定值**,网格里的键会覆盖它。
+    """
+
+    name: str = Field(min_length=1, max_length=128, description="给这次扫描起的名字")
+    grid: dict[str, list[Any]] = Field(
+        min_length=1,
+        max_length=8,
+        description="{策略参数名: [取值...]},展开成笛卡尔积。组合数上限见 MAX_SWEEP_POINTS",
+    )
+
+    @field_validator("grid")
+    @classmethod
+    def _bounded_axes(cls, value: dict[str, list[Any]]) -> dict[str, list[Any]]:
+        # 单轴取值数也要设上限:组合总数的检查在 `expand_grid` 里,但那要先
+        # 把列表读进来——一个带十万个元素的轴在到达那里之前就该被挡掉。
+        for name, values in value.items():
+            if not values:
+                raise ValueError(f"参数 {name!r} 没有给出任何取值")
+            if len(values) > 32:
+                raise ValueError(f"参数 {name!r} 的取值超过 32 个")
+        return value
+
+
+class SweepPointOut(BaseModel):
+    """网格里的一格。"""
+
+    run_id: int
+    status: BacktestStatus
+    progress_pct: int
+    params: dict[str, Any] = Field(description="这一格被扫参数的取值,只含网格里的键")
+    metrics: dict[str, Any] | None = Field(
+        default=None, description="跑完才有;失败/进行中为 null"
+    )
+    error: str | None = None
+
+
+class SweepSummaryOut(BaseModel):
+    id: int
+    name: str
+    strategy_key: str
+    grid: dict[str, list[Any]]
+    created_at: datetime
+    total_points: int
+    completed_points: int
+    failed_points: int
+
+
+class SweepDetailOut(SweepSummaryOut):
+    points: list[SweepPointOut]

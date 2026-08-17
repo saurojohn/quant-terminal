@@ -283,3 +283,130 @@ describe("<BacktestForm />", () => {
     await waitFor(() => expect(screen.getByText(/未知合约/)).toBeInTheDocument());
   });
 });
+
+describe("<BacktestForm /> 参数扫描模式(功能 #5)", () => {
+  beforeEach(() => {
+    vi.spyOn(apiClient, "fetchStrategies").mockResolvedValue([MOMENTUM, FUNDING_CARRY]);
+    vi.spyOn(apiClient, "fetchInstruments").mockResolvedValue([
+      instrument("gateio", "BTC/USDT:USDT"),
+      instrument("binance", "SOL/USDT:USDT"),
+    ]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderSweepForm(onSweepCreated?: (id: number) => void) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <BacktestForm onSweepCreated={onSweepCreated} />
+      </QueryClientProvider>,
+    );
+  }
+
+  async function switchToSweep(): Promise<void> {
+    await waitFor(() => expect(screen.getByLabelText("模式")).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByLabelText("模式"), "sweep");
+  }
+
+  it("只为可扫的参数提供取值输入框", async () => {
+    // bool/weighting 只有两三个取值,"扫"它等于跑两次,列出来只是噪音。
+    renderSweepForm();
+    await switchToSweep();
+
+    expect(screen.getByLabelText("top_n 取值")).toBeInTheDocument();
+    expect(screen.getByLabelText("rebalance 取值")).toBeInTheDocument();
+    expect(screen.getByLabelText("lookback 取值")).toBeInTheDocument();
+    expect(screen.queryByLabelText("allow_short 取值")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("weighting 取值")).not.toBeInTheDocument();
+  });
+
+  it("实时显示组合数,让人在提交前就看见自己按下的是多大一个按钮", async () => {
+    renderSweepForm();
+    await switchToSweep();
+
+    await userEvent.type(screen.getByLabelText("top_n 取值"), "1,2,3");
+    await userEvent.type(screen.getByLabelText("lookback 取值"), "20,60");
+    expect(screen.getByTestId("sweep-combination-count")).toHaveTextContent("6 次回测");
+  });
+
+  it("组合数超过上限时拒绝提交并说明原因", async () => {
+    renderSweepForm();
+    await switchToSweep();
+    await fillMinimumValidForm();
+    await userEvent.type(screen.getByLabelText("扫描名称"), "太大了");
+    await userEvent.type(screen.getByLabelText("top_n 取值"), "1,2,3,4,5,6,7,8,9");
+    await userEvent.type(screen.getByLabelText("lookback 取值"), "10,20,30,40,50,60,70,80,90");
+
+    expect(screen.getByTestId("sweep-combination-count")).toHaveTextContent("81");
+    expect(screen.getByRole("button", { name: /开始扫描/ })).toBeDisabled();
+  });
+
+  it("空网格不能提交——那和单次回测没有区别", async () => {
+    renderSweepForm();
+    await switchToSweep();
+    await fillMinimumValidForm();
+    await userEvent.type(screen.getByLabelText("扫描名称"), "空的");
+
+    expect(screen.getByRole("button", { name: /开始扫描/ })).toBeDisabled();
+    expect(screen.getByTestId("sweep-combination-count")).toHaveTextContent("至少");
+  });
+
+  it("没起名字不能提交", async () => {
+    renderSweepForm();
+    await switchToSweep();
+    await fillMinimumValidForm();
+    await userEvent.type(screen.getByLabelText("top_n 取值"), "1,2");
+
+    expect(screen.getByRole("button", { name: /开始扫描/ })).toBeDisabled();
+  });
+
+  it("提交的请求体里网格与固定参数各就各位", async () => {
+    const createSweep = vi
+      .spyOn(apiClient, "createSweep")
+      .mockResolvedValue({
+        id: 7,
+        name: "调 top_n",
+        strategy_key: "momentum_rotation",
+        grid: { top_n: [1, 2] },
+        created_at: "2026-01-01T00:00:00Z",
+        total_points: 2,
+        completed_points: 0,
+        failed_points: 0,
+      });
+    const onSweepCreated = vi.fn();
+
+    renderSweepForm(onSweepCreated);
+    await switchToSweep();
+    await fillMinimumValidForm();
+    await userEvent.type(screen.getByLabelText("扫描名称"), "调 top_n");
+    await userEvent.type(screen.getByLabelText("top_n 取值"), "1,2");
+
+    await userEvent.click(screen.getByRole("button", { name: /开始扫描/ }));
+
+    await waitFor(() => expect(createSweep).toHaveBeenCalled());
+    const body = createSweep.mock.calls[0][0];
+    expect(body.name).toBe("调 top_n");
+    expect(body.grid).toEqual({ top_n: [1, 2] });
+    // 没被扫的参数仍然要以固定值传过去,否则策略拿不到完整参数。
+    expect(body.strategy_params.lookback).toBe(60);
+    expect(body.symbols).toEqual(["BTC/USDT:USDT"]);
+
+    // 扫描没有"就地看进度"这一步——几十个点的进度只有结果表读得懂。
+    await waitFor(() => expect(onSweepCreated).toHaveBeenCalledWith(7));
+  });
+
+  it("切换策略时清空网格,避免残留一个新策略不认识的参数名", async () => {
+    renderSweepForm();
+    await switchToSweep();
+    await userEvent.type(screen.getByLabelText("lookback 取值"), "20,60");
+    expect(screen.getByTestId("sweep-combination-count")).toHaveTextContent("2 次回测");
+
+    // funding_carry 没有 lookback 这个参数。
+    await userEvent.selectOptions(screen.getByLabelText("策略"), "funding_carry");
+    expect(screen.queryByLabelText("lookback 取值")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("top_n 取值")).toHaveValue("");
+  });
+});

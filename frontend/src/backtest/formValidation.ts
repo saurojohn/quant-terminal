@@ -1,4 +1,4 @@
-import type { BacktestCreate } from "./types";
+import type { BacktestCreate, SweepCreate } from "./types";
 import type { ParamValues } from "./paramFields";
 
 export interface BacktestFormState {
@@ -70,6 +70,16 @@ export function validateForm(
   }
 
   return errors;
+}
+
+export function buildSweepRequest(
+  state: BacktestFormState,
+  name: string,
+  grid: Record<string, (string | number)[]>,
+): SweepCreate {
+  // 扫描请求就是普通回测请求外加 name/grid——除了被扫的那几个参数,一次扫描
+  // 的其余配置必须完全一致,否则各格之间的差异就不只来自参数了。
+  return { ...buildRequest(state), name, grid };
 }
 
 export function buildRequest(state: BacktestFormState): BacktestCreate {

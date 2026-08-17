@@ -201,11 +201,14 @@ def _valid_body(**overrides: object) -> dict:
 
 
 class TestListStrategies:
-    async def test_lists_the_three_built_ins(self, client: AsyncClient) -> None:
+    async def test_lists_the_built_ins(self, client: AsyncClient) -> None:
         response = await client.get("/api/strategies")
         assert response.status_code == 200
         keys = {s["key"] for s in response.json()}
-        assert keys == {"momentum_rotation", "volatility_adjusted_momentum", "funding_carry"}
+        assert keys == {
+            "momentum_rotation", "volatility_adjusted_momentum", "funding_carry",
+            "mean_reversion", "low_volatility", "breakout_momentum",
+        }
 
     async def test_each_entry_has_a_params_schema(self, client: AsyncClient) -> None:
         response = await client.get("/api/strategies")
@@ -543,3 +546,188 @@ class TestUniverseRepository:
 
         stranger_repo = UniverseRepository(db_session, STRANGER_USER_ID)
         assert await stranger_repo.get_symbols_at(universe.id, T0) == []
+
+
+class TestCreateSweep:
+    """参数扫描(功能 #5)的提交阶段。
+
+    这一层只验证"展开成了几个 run、参数对不对、坏输入有没有被挡下"——
+    真正跑回测仍然是 worker 的事,和 `TestCreateBacktest*` 同一个分工。
+    """
+
+    def _sweep_body(self, **overrides: object) -> dict:
+        body = _valid_body(name="扫描 top_n × lookback", grid={"top_n": [1, 2]})
+        body.update(overrides)
+        return body
+
+    async def test_expands_into_one_run_per_grid_point(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtest-sweeps",
+            json=self._sweep_body(grid={"top_n": [1, 2], "lookback": [10, 20]}),
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["total_points"] == 4
+
+        detail = await client.get(f"/api/backtest-sweeps/{response.json()['id']}")
+        points = detail.json()["points"]
+        assert len(points) == 4
+        assert [p["params"] for p in points] == [
+            {"lookback": 10, "top_n": 1},
+            {"lookback": 10, "top_n": 2},
+            {"lookback": 20, "top_n": 1},
+            {"lookback": 20, "top_n": 2},
+        ]
+
+    async def test_fixed_params_are_merged_but_not_echoed_as_swept(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """没被扫的参数每一格都一样,重复列出来只会把表撑宽——但它必须
+        真的传给了策略,所以要去子 run 的完整参数里确认。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (
+            await client.post(
+                "/api/backtest-sweeps",
+                json=self._sweep_body(
+                    strategy_params={"lookback": 30}, grid={"top_n": [1, 2]}
+                ),
+            )
+        ).json()
+
+        detail = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        assert detail["points"][0]["params"] == {"top_n": 1}, "只回被扫的键"
+
+        run = (
+            await client.get(f"/api/backtests/{detail['points'][0]['run_id']}")
+        ).json()
+        assert run["params"]["strategy_params"] == {"lookback": 30, "top_n": 1}
+
+    async def test_grid_value_overrides_the_fixed_value_of_the_same_param(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (
+            await client.post(
+                "/api/backtest-sweeps",
+                json=self._sweep_body(strategy_params={"top_n": 99}, grid={"top_n": [1]}),
+            )
+        ).json()
+        detail = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        run = (await client.get(f"/api/backtests/{detail['points'][0]['run_id']}")).json()
+        assert run["params"]["strategy_params"]["top_n"] == 1
+
+    async def test_one_invalid_grid_point_rejects_the_whole_batch(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**要么整批成立,要么一个都不建。** 第二个点非法却已经把第一个
+        点排进队列的话,要么留一半垃圾数据,要么去撤已经在跑的任务。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtest-sweeps", json=self._sweep_body(grid={"top_n": [1, -5]})
+        )
+        assert response.status_code == 422
+
+        assert (await client.get("/api/backtest-sweeps")).json() == []
+        assert (await client.get("/api/backtests")).json() == []
+
+    async def test_grid_over_the_cap_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtest-sweeps",
+            # 9 × 9 = 81 > MAX_SWEEP_POINTS(64)
+            json=self._sweep_body(
+                grid={"top_n": list(range(1, 10)), "lookback": list(range(10, 100, 10))}
+            ),
+        )
+        assert response.status_code == 422
+        assert "超过上限" in response.text
+
+    async def test_empty_grid_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post("/api/backtest-sweeps", json=self._sweep_body(grid={}))
+        assert response.status_code == 422
+
+
+class TestSweepListing:
+    async def test_grid_points_do_not_pollute_the_plain_backtest_list(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """一次扫描能生成几十行只差一格参数的 run;混进历史列表会把真正
+        单独提交的回测全部挤走。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        standalone = (await client.post("/api/backtests", json=_valid_body())).json()
+        await client.post(
+            "/api/backtest-sweeps",
+            json=_valid_body(name="s", grid={"top_n": [1, 2, 3]}),
+        )
+
+        listed = (await client.get("/api/backtests")).json()
+        assert [r["id"] for r in listed] == [standalone["id"]]
+
+    async def test_progress_counts_are_derived_from_the_child_runs(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**扫描表不存进度。** 存了就有"扫描说完成了、子任务其实还在跑"
+        这种两份状态对不上的可能;这里现算,永远对得上。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (
+            await client.post(
+                "/api/backtest-sweeps",
+                json=_valid_body(name="s", grid={"top_n": [1, 2, 3]}),
+            )
+        ).json()
+        assert (created["completed_points"], created["failed_points"]) == (0, 0)
+
+        detail = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        repo = BacktestRunRepository(db_session, (await seed_default_user(db_session)).id)
+        await repo.mark_completed(detail["points"][0]["run_id"], finished_at=T0)
+        await repo.mark_failed(detail["points"][1]["run_id"], error="炸了", finished_at=T0)
+        await db_session.flush()
+
+        after = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        assert after["total_points"] == 3
+        assert after["completed_points"] == 1
+        assert after["failed_points"] == 1
+        assert after["points"][1]["error"] == "炸了"
+
+    async def test_another_users_sweep_is_a_404(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """跨用户访问表现为"不存在",不是 403——403 会确认这个 id 真实存在
+        且属于别人,那本身就是一条不该泄露的信息。"""
+        from app.models.user import User
+        from app.repositories.backtest import BacktestSweepRepository
+
+        other = User(email="sweep-stranger@example.com", password_hash="unset")
+        db_session.add(other)
+        await db_session.flush()
+
+        stranger = BacktestSweepRepository(db_session, other.id)
+        sweep = await stranger.create_sweep(
+            name="别人的", strategy_key="momentum_rotation", grid={}
+        )
+        await db_session.flush()
+
+        assert (await client.get(f"/api/backtest-sweeps/{sweep.id}")).status_code == 404

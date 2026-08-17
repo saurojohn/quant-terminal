@@ -5,7 +5,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Numeric, SmallInteger, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,8 +47,43 @@ class Strategy(Base):
     params_schema: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
 
 
+class BacktestSweep(Base):
+    """一次参数扫描:同一份回测配置 × 一组策略参数的笛卡尔积。
+
+    **这张表只存"这次扫描是什么",不存任何结果**——每个网格点都是一行
+    普通的 `backtest_runs`,通过 `backtest_runs.sweep_id` 指回来。这样扫描
+    的进度和结论全部是从子任务实时算出来的,不存在"扫描表说完成了、子任务
+    其实还在跑"这种两份状态对不上的可能;结果详情/对比视图这些既有功能
+    对扫描出来的 run 也直接可用,不需要为它们另开一条读取路径。
+    """
+
+    __tablename__ = "backtest_sweeps"
+    __table_args__ = (Index("ix_backtest_sweeps_user_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    strategy_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    grid: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    """`{参数名: [取值...]}`。展开出来的每个点的实际参数存在子 run 的
+    `params.strategy_params` 里;这里留着原始网格是为了知道**哪几个参数
+    是被扫的**——只看子 run 的参数字典分不出哪些是变量、哪些是固定值。"""
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class BacktestRun(Base):
     __tablename__ = "backtest_runs"
+    __table_args__ = (
+        # `ScopedRepository` 的每一次查询都带 user_id 过滤,外加删用户时的
+        # ON DELETE CASCADE——Postgres 不会为外键自动建索引。
+        Index("ix_backtest_runs_user_id", "user_id"),
+        Index("ix_backtest_runs_sweep_id", "sweep_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
@@ -50,6 +95,13 @@ class BacktestRun(Base):
     universe_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("universes.id", ondelete="CASCADE"), nullable=False
     )
+    sweep_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("backtest_sweeps.id", ondelete="CASCADE"), nullable=True
+    )
+    """属于哪次参数扫描;单独提交的回测为 `NULL`。删掉扫描会连带删掉它的
+    全部网格点——那些 run 单独看没有意义,留着只会让历史列表被几十行
+    参数只差一格的记录淹没。"""
+
     params: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

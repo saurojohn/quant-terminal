@@ -158,3 +158,36 @@ export interface BacktestDetailOut extends BacktestSummaryOut {
   slippage_config: Record<string, unknown>;
   result: BacktestResultOut | null;
 }
+
+// --- 参数扫描(功能 #5)。一次扫描 = 同一份配置 × 一组策略参数的笛卡尔积。 ---
+
+export interface SweepCreate extends BacktestCreate {
+  name: string;
+  /** {策略参数名: [取值...]}。没出现在这里的参数用 `strategy_params` 的固定值。 */
+  grid: Record<string, (string | number | boolean)[]>;
+}
+
+export interface SweepPointOut {
+  run_id: number;
+  status: BacktestStatus;
+  progress_pct: number;
+  /** 只含被扫的参数——固定参数每格都一样,后端不重复回。 */
+  params: Record<string, string | number | boolean>;
+  metrics: PerformanceReportOut | null;
+  error: string | null;
+}
+
+export interface SweepSummaryOut {
+  id: number;
+  name: string;
+  strategy_key: string;
+  grid: Record<string, (string | number | boolean)[]>;
+  created_at: string;
+  total_points: number;
+  completed_points: number;
+  failed_points: number;
+}
+
+export interface SweepDetailOut extends SweepSummaryOut {
+  points: SweepPointOut[];
+}

@@ -6,17 +6,18 @@
 就是异步的。
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import build_current_user_dependency
 from app.db import get_session
-from app.models.strategy import BacktestRun
+from app.models.strategy import BacktestRun, BacktestStatus, BacktestSweep
 from app.models.user import User
 from app.queue import get_arq_pool
-from app.repositories.backtest import BacktestRunRepository
+from app.repositories.backtest import BacktestRunRepository, BacktestSweepRepository
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.strategy import seed_builtin_strategies
 from app.repositories.universe import UniverseRepository
@@ -25,7 +26,12 @@ from app.schemas.backtest import (
     BacktestDetailOut,
     BacktestSummaryOut,
     StrategyOut,
+    SweepCreate,
+    SweepDetailOut,
+    SweepPointOut,
+    SweepSummaryOut,
 )
+from app.services.sweep_grid import SweepGridError, expand_grid
 from app.strategies.registry import (
     InvalidStrategyParamsError,
     UnknownStrategyError,
@@ -66,11 +72,40 @@ async def create_backtest(
 ) -> BacktestSummaryOut:
     # 先校验、后落库:参数错了应当在这里就 422,而不是排进队列、等 worker
     # 跑起来才发现,那样用户要多等一轮轮询才知道自己传错了参数。
+    _validate_params(body.strategy_key, body.strategy_params)
+    strategy_id, universe_id = await _resolve_targets(session, body, user.id)
+
+    run = await BacktestRunRepository(session, user.id).create_run(
+        strategy_id=strategy_id,
+        universe_id=universe_id,
+        params=_run_params(body, body.strategy_params),
+        start=body.start,
+        end=body.end,
+        initial_capital=body.initial_capital,
+        fee_config=body.fee_config.model_dump(mode="json"),
+        slippage_config=body.slippage_config.model_dump(mode="json"),
+    )
+    await session.commit()
+
+    pool = await get_arq_pool()
+    await pool.enqueue_job("run_backtest", run.id, user.id)
+
+    return _to_summary(run)
+
+
+def _validate_params(strategy_key: str, params: dict[str, Any]) -> None:
+    """构造一次策略实例当作校验——参数错了应当在这里就 422,而不是排进
+    队列、等 worker 跑起来才发现。"""
     try:
-        build_strategy(body.strategy_key, body.strategy_params)
+        build_strategy(strategy_key, params)
     except (UnknownStrategyError, InvalidStrategyParamsError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+
+async def _resolve_targets(
+    session: AsyncSession, body: BacktestCreate, user_id: int
+) -> tuple[int, int]:
+    """把请求里的 `exchange`/`symbols` 解析成 `(strategy_id, universe_id)`。"""
     instrument_repo = InstrumentRepository(session)
     instrument_ids: list[int] = []
     unknown_symbols: list[str] = []
@@ -86,35 +121,23 @@ async def create_backtest(
             detail=f"未知合约:{body.exchange}/{', '.join(unknown_symbols)}",
         )
 
-    strategy_ids = await seed_builtin_strategies(session, user.id)
-    universe = await UniverseRepository(session, user.id).get_or_create_adhoc(
+    strategy_ids = await seed_builtin_strategies(session, user_id)
+    universe = await UniverseRepository(session, user_id).get_or_create_adhoc(
         instrument_ids, body.start
     )
+    return strategy_ids[body.strategy_key], universe.id
 
-    run = await BacktestRunRepository(session, user.id).create_run(
-        strategy_id=strategy_ids[body.strategy_key],
-        universe_id=universe.id,
-        params={
-            "interval": body.interval,
-            "leverage": body.leverage,
-            "strategy_params": body.strategy_params,
-            # exchange/symbols 只在这里存档:universe 表只记 instrument_id,
-            # 不看这份记录就不知道当初请求的是哪个交易所、哪些标的字符串。
-            "exchange": body.exchange,
-            "symbols": body.symbols,
-        },
-        start=body.start,
-        end=body.end,
-        initial_capital=body.initial_capital,
-        fee_config=body.fee_config.model_dump(mode="json"),
-        slippage_config=body.slippage_config.model_dump(mode="json"),
-    )
-    await session.commit()
 
-    pool = await get_arq_pool()
-    await pool.enqueue_job("run_backtest", run.id, user.id)
-
-    return _to_summary(run)
+def _run_params(body: BacktestCreate, strategy_params: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "interval": body.interval,
+        "leverage": body.leverage,
+        "strategy_params": strategy_params,
+        # exchange/symbols 只在这里存档:universe 表只记 instrument_id,
+        # 不看这份记录就不知道当初请求的是哪个交易所、哪些标的字符串。
+        "exchange": body.exchange,
+        "symbols": body.symbols,
+    }
 
 
 @router.get("/backtests/{run_id}", response_model=BacktestDetailOut)
@@ -155,6 +178,139 @@ async def list_backtests(
 ) -> list[BacktestSummaryOut]:
     runs = await BacktestRunRepository(session, user.id).list_runs()
     return [_to_summary(run) for run in runs]
+
+
+# ----------------------------------------------------------------------
+# 参数扫描(功能 #5)
+# ----------------------------------------------------------------------
+
+
+@router.post("/backtest-sweeps", response_model=SweepSummaryOut, status_code=201)
+async def create_sweep(
+    body: SweepCreate,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> SweepSummaryOut:
+    """展开网格 → 建父记录 → 每个点建一行普通 `backtest_runs` → 全部入队。
+
+    **每个网格点都要单独过一遍策略参数校验**,而且是在写库之前全部过完:
+    第 40 个点的 `top_n` 传成负数,不能等前 39 个已经排进队列跑起来了才
+    报错——那时候要么留着一半的垃圾数据,要么去撤已经在跑的任务,两条路
+    都很难看。要么整批成立,要么一个都不建。
+    """
+    try:
+        points = expand_grid(body.grid)
+    except SweepGridError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # 网格里的键覆盖固定参数;逐点校验,任何一点不合法就整批拒绝。
+    point_params = [{**body.strategy_params, **point} for point in points]
+    for params in point_params:
+        _validate_params(body.strategy_key, params)
+
+    strategy_id, universe_id = await _resolve_targets(session, body, user.id)
+
+    sweep_repo = BacktestSweepRepository(session, user.id)
+    sweep = await sweep_repo.create_sweep(
+        name=body.name, strategy_key=body.strategy_key, grid=body.grid
+    )
+
+    run_repo = BacktestRunRepository(session, user.id)
+    run_ids: list[int] = []
+    for params in point_params:
+        run = await run_repo.create_run(
+            strategy_id=strategy_id,
+            universe_id=universe_id,
+            sweep_id=sweep.id,
+            params=_run_params(body, params),
+            start=body.start,
+            end=body.end,
+            initial_capital=body.initial_capital,
+            fee_config=body.fee_config.model_dump(mode="json"),
+            slippage_config=body.slippage_config.model_dump(mode="json"),
+        )
+        run_ids.append(run.id)
+    await session.commit()
+
+    # **先提交再入队**:反过来的话 worker 可能在事务提交之前就抢到任务,
+    # 查不到那行 run 直接放弃(`run_backtest` 找不到就 return),整个网格点
+    # 会永远停在 pending。
+    pool = await get_arq_pool()
+    for run_id in run_ids:
+        await pool.enqueue_job("run_backtest", run_id, user.id)
+
+    return SweepSummaryOut(
+        id=sweep.id,
+        name=sweep.name,
+        strategy_key=sweep.strategy_key,
+        grid=body.grid,
+        created_at=sweep.created_at,
+        total_points=len(run_ids),
+        completed_points=0,
+        failed_points=0,
+    )
+
+
+@router.get("/backtest-sweeps", response_model=list[SweepSummaryOut])
+async def list_sweeps(
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> list[SweepSummaryOut]:
+    repo = BacktestSweepRepository(session, user.id)
+    out: list[SweepSummaryOut] = []
+    for sweep in await repo.list_sweeps():
+        runs = await repo.list_points(sweep.id)
+        out.append(_to_sweep_summary(sweep, runs))
+    return out
+
+
+@router.get("/backtest-sweeps/{sweep_id}", response_model=SweepDetailOut)
+async def get_sweep(
+    sweep_id: int,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> SweepDetailOut:
+    repo = BacktestSweepRepository(session, user.id)
+    sweep = await repo.get_by_id(sweep_id)
+    if sweep is None:
+        raise HTTPException(status_code=404, detail=f"参数扫描 {sweep_id} 不存在")
+
+    runs = await repo.list_points(sweep_id)
+    metrics = await repo.metrics_by_run_id([run.id for run in runs])
+    swept_keys = set(sweep.grid)
+
+    points = [
+        SweepPointOut(
+            run_id=run.id,
+            status=run.status,
+            progress_pct=run.progress_pct,
+            # 只回被扫的那几个键——固定参数每一格都一样,几十行重复的
+            # 相同键值对只会把表撑宽,读的人要的是"这一格和别格差在哪"。
+            params={
+                key: value
+                for key, value in run.params.get("strategy_params", {}).items()
+                if key in swept_keys
+            },
+            metrics=metrics.get(run.id),
+            error=run.error,
+        )
+        for run in runs
+    ]
+    return SweepDetailOut(**_to_sweep_summary(sweep, runs).model_dump(), points=points)
+
+
+def _to_sweep_summary(sweep: BacktestSweep, runs: Sequence[BacktestRun]) -> SweepSummaryOut:
+    """进度**从子任务现算**,不从扫描表读——见 `BacktestSweep` 的类文档。"""
+    return SweepSummaryOut(
+        id=sweep.id,
+        name=sweep.name,
+        strategy_key=sweep.strategy_key,
+        grid=sweep.grid,
+        created_at=sweep.created_at,
+        total_points=len(runs),
+        completed_points=sum(1 for r in runs if r.status is BacktestStatus.COMPLETED),
+        failed_points=sum(1 for r in runs if r.status is BacktestStatus.FAILED),
+    )
 
 
 def _to_summary(run: BacktestRun) -> BacktestSummaryOut:

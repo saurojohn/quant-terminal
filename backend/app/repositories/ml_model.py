@@ -82,6 +82,31 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         )
         return result.scalars().all()
 
+    async def list_stale_running(self, older_than: datetime) -> Sequence[MLModelRun]:
+        """`RUNNING` 且已经跑了太久的训练任务(僵尸行)。
+
+        **不跨用户过滤**——这是给 cron 用的全局清扫,`ScopedRepository` 的
+        用户作用域在这里没有意义:worker 被杀时不会只杀某一个用户的任务。
+        用的是 `created_at` 而不是"最后心跳",因为训练任务根本没有心跳;
+        这个方法能判断的只是"它 RUNNING 得不合常理地久",不是"它确实死了"
+        ——所以阈值必须远大于任何一次正常训练耗时。
+        """
+        result = await self.session.execute(
+            select(MLModelRun).where(
+                MLModelRun.status == MLModelStatus.RUNNING,
+                MLModelRun.created_at < older_than,
+            )
+        )
+        return result.scalars().all()
+
+    async def force_fail(self, model_id: int, *, error: str, finished_at: datetime) -> None:
+        """不带用户作用域的失败标记,只给上面那个清扫路径用。"""
+        await self.session.execute(
+            update(MLModelRun)
+            .where(MLModelRun.id == model_id)
+            .values(status=MLModelStatus.FAILED, error=error, finished_at=finished_at)
+        )
+
     async def mark_running(self, model_id: int) -> None:
         await self._set_status(model_id, status=MLModelStatus.RUNNING, progress_pct=0)
 

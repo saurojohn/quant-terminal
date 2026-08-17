@@ -10,8 +10,29 @@ fixture 提供的连接),在 pytest 进程里直接跑 `train_model()` 会写脏
 (与 arq worker 一起跑,见 tasks/todo.md 的实测发现)。
 """
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
+from sqlalchemy import text
+
+import app.worker as worker_module
+from app.models.ml import MLModelResult as _MLModelResultUnused  # noqa: F401
+from app.models.ml import MLModelRun as MLModelRunRow
+from app.models.ml import MLModelStatus
+
+
+def _fixed(session):
+    """把 `get_sessionmaker()` 换成"永远交出这个测试 session"的假工厂——
+    cron 自己开 session 的话会连到真实开发库,绕过测试事务。"""
+
+    @asynccontextmanager
+    async def _cm():
+        yield session
+
+    return lambda: _cm()
+
+
 from itertools import pairwise
 from pathlib import Path
 
@@ -325,3 +346,78 @@ class TestWalkForwardTraining:
         assert payload["val_metrics_json"]["walk_forward"]["folds"] == 1
         # 一个数没有离散程度可言——填 0 会假装它很稳定。
         assert payload["val_metrics_json"]["ic_mean_std"] is None
+
+
+class TestSweepStaleJobs:
+    """僵尸 `RUNNING` 行的清扫。
+
+    `run_backtest`/`train_model` 都是"先标 RUNNING、跑完再标终态"。worker 在
+    中间被 kill(部署、OOM、Ctrl-C)时那一行就永远停在 RUNNING——前端一直
+    转圈,用户既等不到结果也看不到失败原因。**实际发生过:一个训练任务卡在
+    RUNNING 六天。**
+    """
+
+    async def _make_running_model(
+        self, session: AsyncSession, ids: dict[str, int], *, age: timedelta
+    ) -> int:
+        run = await _make_run(session, ids)
+        await MLModelRunRepository(session, run.user_id).mark_running(run.id)
+        # `created_at` 是 server_default,建完之后才能改。
+        await session.execute(
+            text("UPDATE ml_models SET created_at = :ts WHERE id = :id"),
+            {"ts": datetime.now(UTC) - age, "id": run.id},
+        )
+        await session.flush()
+        return int(run.id)
+
+    async def test_an_old_running_row_is_marked_failed(
+        self, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ids = await _seed_two_symbols(db_session)
+        model_id = await self._make_running_model(db_session, ids, age=timedelta(days=6))
+        monkeypatch.setattr(worker_module, "get_sessionmaker", lambda: _fixed(db_session))
+
+        await worker_module.sweep_stale_jobs({})
+
+        row = await db_session.get(MLModelRunRow, model_id)
+        assert row is not None
+        assert row.status is MLModelStatus.FAILED
+        # 失败原因必须说明是"进程中断"而不是"计算失败"——两者的下一步动作
+        # 完全不同(重跑 vs 改配置)。
+        assert "进程中断" in (row.error or "")
+
+    async def test_a_freshly_started_run_is_left_alone(
+        self, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """**没有年龄门槛就会误杀正在跑的任务。** 与实盘那侧
+        `_SUBMITTING_GIVE_UP_AFTER` 是同一条约束。"""
+        ids = await _seed_two_symbols(db_session)
+        model_id = await self._make_running_model(db_session, ids, age=timedelta(minutes=1))
+        monkeypatch.setattr(worker_module, "get_sessionmaker", lambda: _fixed(db_session))
+
+        await worker_module.sweep_stale_jobs({})
+
+        row = await db_session.get(MLModelRunRow, model_id)
+        assert row is not None
+        assert row.status is MLModelStatus.RUNNING, "刚起步的任务不该被清掉"
+
+    async def test_completed_rows_are_untouched(
+        self, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """只清 RUNNING。终态行再老也不该被动。"""
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(db_session, ids)
+        repo = MLModelRunRepository(db_session, run.user_id)
+        await repo.mark_completed(run.id, artifact_path="/tmp/x.joblib", finished_at=T0)
+        await db_session.execute(
+            text("UPDATE ml_models SET created_at = :ts WHERE id = :id"),
+            {"ts": datetime.now(UTC) - timedelta(days=30), "id": run.id},
+        )
+        await db_session.flush()
+        monkeypatch.setattr(worker_module, "get_sessionmaker", lambda: _fixed(db_session))
+
+        await worker_module.sweep_stale_jobs({})
+
+        row = await db_session.get(MLModelRunRow, run.id)
+        assert row is not None
+        assert row.status is MLModelStatus.COMPLETED

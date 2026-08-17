@@ -70,6 +70,25 @@ class BacktestRunRepository(ScopedRepository[BacktestRun]):
         )
         return result.scalars().all()
 
+    async def list_stale_running(self, older_than: datetime) -> Sequence[BacktestRun]:
+        """`RUNNING` 且已经跑了太久的回测任务——与
+        `MLModelRunRepository.list_stale_running` 同一个理由与同样的局限。"""
+        result = await self.session.execute(
+            select(BacktestRun).where(
+                BacktestRun.status == BacktestStatus.RUNNING,
+                BacktestRun.created_at < older_than,
+            )
+        )
+        return result.scalars().all()
+
+    async def force_fail(self, run_id: int, *, error: str, finished_at: datetime) -> None:
+        """不带用户作用域的失败标记,只给上面那个清扫路径用。"""
+        await self.session.execute(
+            update(BacktestRun)
+            .where(BacktestRun.id == run_id)
+            .values(status=BacktestStatus.FAILED, error=error, finished_at=finished_at)
+        )
+
     async def mark_running(self, run_id: int) -> None:
         await self._set_status(run_id, status=BacktestStatus.RUNNING, progress_pct=0)
 

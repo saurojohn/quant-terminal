@@ -1218,6 +1218,62 @@ def _dump_artifact(estimator: RegressorMixin, artifact_path: str) -> None:
     joblib.dump(estimator, artifact_path)
 
 
+STALE_JOB_GIVE_UP_AFTER = timedelta(hours=2)
+"""一个 `RUNNING` 的回测/训练任务超过这么久就判定为僵尸。
+
+**这个阈值判断的是"久得不合常理",不是"确实死了"** —— 这两个任务都没有
+心跳机制,进程被 kill 之后没有任何东西会去改那一行。阈值取得远大于任何
+一次正常耗时(训练受 `MAX_SAMPLE_TIMESTAMPS=500` 与折数上限 12 约束,
+回测受 `MAX_PAGES` 约束,都远到不了两小时),宁可让一个真慢的任务多活
+一会儿,也不要把正在跑的任务误杀——误杀的代价是用户白等一场并且看到
+一条假的失败原因。
+"""
+
+
+async def sweep_stale_jobs(ctx: dict[str, Any]) -> None:
+    """把僵尸 `RUNNING` 行标成 FAILED。
+
+    **为什么需要这个:** `run_backtest`/`train_model` 都是"先标 RUNNING,
+    跑完再标终态"。worker 在中间被 kill(部署、OOM、Ctrl-C)时那行就永远
+    停在 RUNNING —— 前端会一直转圈,用户既等不到结果也看不到失败原因。
+    实际发生过:一个训练任务卡在 RUNNING 六天。
+
+    与实盘那侧的 `_SUBMITTING_GIVE_UP_AFTER` 是同一个模式,也同样必须带
+    年龄门槛,理由完全一样:没有门槛就会把正在跑的任务误杀。
+
+    **不重新入队。** 失败原因写清楚是"进程中断",让人自己决定要不要重跑
+    ——自动重试一个不知道为什么死掉的任务,很可能只是把同一个死法再演一遍。
+    """
+    cutoff = datetime.now(UTC) - STALE_JOB_GIVE_UP_AFTER
+    reason = (
+        f"任务在 RUNNING 状态停留超过 {STALE_JOB_GIVE_UP_AFTER},"
+        "判定为 worker 进程中断导致的僵尸记录(不是计算本身失败)。可以重新提交。"
+    )
+    async with get_sessionmaker()() as session:
+        backtests = BacktestRunRepository(session, user_id=0)
+        models = MLModelRunRepository(session, user_id=0)
+        now = datetime.now(UTC)
+        swept = 0
+        for backtest_row in await backtests.list_stale_running(cutoff):
+            await backtests.force_fail(backtest_row.id, error=reason, finished_at=now)
+            swept += 1
+            logger.warning(
+                "回测 %d 停在 RUNNING 超过 %s,判定为僵尸",
+                backtest_row.id, STALE_JOB_GIVE_UP_AFTER,
+                extra={"run_id": backtest_row.id, "event": "stale_job_swept"},
+            )
+        for model_row in await models.list_stale_running(cutoff):
+            await models.force_fail(model_row.id, error=reason, finished_at=now)
+            swept += 1
+            logger.warning(
+                "模型 %d 停在 RUNNING 超过 %s,判定为僵尸",
+                model_row.id, STALE_JOB_GIVE_UP_AFTER,
+                extra={"model_id": model_row.id, "event": "stale_job_swept"},
+            )
+        if swept:
+            await session.commit()
+
+
 class WorkerSettings:
     functions = (run_backtest, train_model)
     cron_jobs: ClassVar[list[CronJob]] = [
@@ -1225,6 +1281,8 @@ class WorkerSettings:
         cron(sweep_liquidations),
         cron(run_auto_trading, minute=set(range(0, 60, 5))),
         cron(sweep_live_reconciliation, second=set(range(0, 60, 30))),
+        # 每小时一次就够:它清的是"两小时前就该结束"的行,不是时间敏感的事。
+        cron(sweep_stale_jobs, minute={7}),
     ]
     """`settle_paper_funding` 每 5 分钟扫一轮——资金费按小时级周期结算
     (最短 1h),5 分钟的检测延迟换来的是不用为每个账户/合约单独维护精确到

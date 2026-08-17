@@ -26,7 +26,9 @@ from app.domain.enums import (
     InstrumentStatus,
     MarginMode,
     MarginModel,
+    OrderSide,
     OrderStatus,
+    OrderType,
     PositionMode,
     PositionSide,
     TimeInForce,
@@ -365,3 +367,73 @@ class TestLiveExchangeErrorMappingThroughPaperApi:
         response = await client.get(f"/api/paper/accounts/{account_id}")
 
         assert response.status_code == 502
+
+
+class TestOrdersNeedingAttention:
+    """`SUBMISSION_UNKNOWN` 必须在界面上看得见。
+
+    这个状态的整个设计前提是"系统不猜、留给人处理"——但在此之前它只存在
+    于日志和 Prometheus 计数器里,用户在界面上完全看不到。一个必须由人接手
+    的状态却没有任何地方告诉人它发生了,等于没有接手。
+    """
+
+    async def _seed_unknown_order(
+        self, session: AsyncSession, account_id: int
+    ) -> tuple[int, str]:
+        from app.engine.orders import Order as DomainOrder
+
+        await _seed_instrument(session)
+        instrument = await InstrumentRepository(session).get_by_symbol("gateio", SYMBOL)
+        assert instrument is not None
+        order = DomainOrder(
+            symbol=SYMBOL,
+            side=OrderSide.BUY,
+            order_type=OrderType.MARKET,
+            qty=Decimal("0.1"),
+            client_order_id="cid-unknown-1",
+        )
+        order_id = await TradingRepository(session).create_order(
+            account_id=account_id,
+            instrument_id=instrument.id,
+            order=order,
+            status=OrderStatus.SUBMISSION_UNKNOWN,
+            created_at_bar=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        await session.flush()
+        return order_id, "cid-unknown-1"
+
+    async def test_lists_them_with_the_client_order_id(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        account_id = await _create_live_account(client)
+        order_id, client_order_id = await self._seed_unknown_order(db_session, account_id)
+
+        response = await client.get(f"/api/paper/accounts/{account_id}/orders/attention")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [row["order_id"] for row in body] == [order_id]
+        # **去交易所后台核对时用的就是这个**——exchange_order_id 恰恰是缺的
+        # 那个东西,client_order_id 是两边唯一能对上号的凭据。
+        assert body[0]["client_order_id"] == client_order_id
+        assert body[0]["symbol"] == SYMBOL
+
+    async def test_pending_orders_still_excludes_them(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """挂单表不能因为新增了这个端点就把它们放进来:列进去会让人以为
+        有一张可以撤的单,而撤单需要的正是它缺的 exchange_order_id。"""
+        account_id = await _create_live_account(client)
+        await self._seed_unknown_order(db_session, account_id)
+
+        pending = await client.get(f"/api/paper/accounts/{account_id}/orders")
+        assert pending.status_code == 200
+        assert pending.json() == []
+
+    async def test_a_healthy_account_returns_an_empty_list(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        account_id = await _create_live_account(client)
+        response = await client.get(f"/api/paper/accounts/{account_id}/orders/attention")
+        assert response.status_code == 200
+        assert response.json() == []

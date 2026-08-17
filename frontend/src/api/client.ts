@@ -17,6 +17,7 @@ import type {
 } from "../backtest/types";
 import type {
   AccountCreate,
+  AttentionOrderOut,
   AccountOut,
   AutoTradeConfigIn,
   AutoTradeConfigOut,
@@ -210,6 +211,10 @@ export function fetchBacktest(id: number): Promise<BacktestDetailOut> {
 
 export function fetchBacktests(): Promise<BacktestSummaryOut[]> {
   return getJSON<BacktestSummaryOut[]>("/api/backtests");
+}
+
+export function fetchOrdersNeedingAttention(accountId: number): Promise<AttentionOrderOut[]> {
+  return getJSON<AttentionOrderOut[]>(`/api/paper/accounts/${accountId}/orders/attention`);
 }
 
 export function createSweep(body: SweepCreate): Promise<SweepSummaryOut> {

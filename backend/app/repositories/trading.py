@@ -477,6 +477,33 @@ class TradingRepository:
         )
         return list(result.scalars())
 
+    async def list_orders_needing_attention(self, account_id: int) -> list[OrderRow]:
+        """提交结果不确定、**系统不会再自动处理**的订单行。
+
+        `SUBMISSION_UNKNOWN` 是整个下单状态机里唯一一个刻意"停在这里不动"
+        的状态:提交发出去了,响应没回来,连查询也失败——交易所那边到底
+        有没有成立这笔单,只有人去后台看才知道。系统不猜、不重试、不撤单,
+        因为每一种猜法都可能是"重复下了一笔真实资金的单"。
+
+        但"不自动处理"不等于"不给人看"。在此之前这个状态只存在于日志和
+        Prometheus 计数器里,用户在界面上完全看不到——一个必须由人接手的
+        状态,却没有任何地方告诉人它发生了。这个方法就是补这个缺口。
+
+        `SUBMITTING` 不在这里:它是正常的瞬时状态(提交中),几秒内就会
+        转成别的。真正卡住的 `SUBMITTING` 由 `app/worker.py` 的
+        `_SUBMITTING_GIVE_UP_AFTER` 兜底转成 `SUBMISSION_UNKNOWN`,到那时
+        自然会出现在这个列表里。
+        """
+        result = await self.session.execute(
+            select(OrderRow)
+            .where(
+                OrderRow.account_id == account_id,
+                OrderRow.status == OrderStatus.SUBMISSION_UNKNOWN,
+            )
+            .order_by(OrderRow.created_at.desc())
+        )
+        return list(result.scalars())
+
     async def list_live_pending_order_rows(self, account_id: int) -> list[OrderRow]:
         """实盘账户当前真正挂在交易所的订单行(实盘 Phase 5)。
 

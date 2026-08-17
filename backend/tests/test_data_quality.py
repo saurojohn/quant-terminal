@@ -473,11 +473,50 @@ class TestQualityCheckServiceAgainstDatabase:
         await self._seed(db_session, clean_series(10))
 
         report = await QualityCheckService(db_session).check(
-            "gateio", ["BTC/USDT:USDT"], ["1h"], cross_check_exchange="binance"
+            "gateio", ["BTC/USDT:USDT"], ["1h"], cross_check_exchanges=["binance"]
         )
 
         assert report.cross_exchange[0].note is not None
         assert "无法交叉验证" in (report.cross_exchange[0].note or "")
+
+    async def test_multiple_cross_check_exchanges_produce_one_pair_each(
+        self, db_session: AsyncSession
+    ) -> None:
+        """四家在手时最想问的是"谁跟谁对不上"——所以是逐对比较,不是把
+        其余三家合并成一个"共识价"再比。合并会把"A 和 B 差 2%"这条可操作的
+        信息压成一个无从下手的偏离度,而交易所之间的价差常常源于流动性/
+        合约规格差异,不是数据错误。"""
+        from app.services.quality_check import QualityCheckService
+
+        await self._seed(db_session, clean_series(10))
+
+        report = await QualityCheckService(db_session).check(
+            "gateio",
+            ["BTC/USDT:USDT"],
+            ["1h"],
+            cross_check_exchanges=["binance", "okx", "bybit"],
+        )
+
+        assert [c.right_exchange for c in report.cross_exchange] == [
+            "binance",
+            "okx",
+            "bybit",
+        ]
+
+    async def test_the_base_exchange_is_skipped_if_listed_as_a_counterpart(
+        self, db_session: AsyncSession
+    ) -> None:
+        """`-x gateio` 传给了 gateio 自己:跟自己比恒等于零偏离,是一行纯
+        噪音,直接跳过而不是产出一条"完美一致"的假安慰。"""
+        from app.services.quality_check import QualityCheckService
+
+        await self._seed(db_session, clean_series(10))
+
+        report = await QualityCheckService(db_session).check(
+            "gateio", ["BTC/USDT:USDT"], ["1h"], cross_check_exchanges=["gateio", "binance"]
+        )
+
+        assert [c.right_exchange for c in report.cross_exchange] == ["binance"]
 
     async def test_fill_gaps_closes_detected_gaps(
         self, db_session: AsyncSession

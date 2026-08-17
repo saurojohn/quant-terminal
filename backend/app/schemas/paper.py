@@ -139,6 +139,27 @@ class PendingOrderOut(BaseModel):
     time_in_force: TimeInForce
 
 
+class AttentionOrderOut(BaseModel):
+    """提交结果不确定、需要人去交易所后台核对的订单(实盘)。
+
+    与 `PendingOrderOut` 分开是因为**它不是挂单**:这笔单在交易所那边到底
+    有没有成立还没有定论,列进挂单表会让人以为有一张可以撤的单,而撤单
+    需要 `exchange_order_id`——正是它缺的那个东西。
+    """
+
+    order_id: int
+    symbol: str
+    side: OrderSide
+    order_type: OrderType
+    qty: Decimal
+    price: Decimal | None
+    client_order_id: str
+    """**去交易所后台核对时用的就是这个。** 提交前就已经写进本地行,
+    所以即使 `exchange_order_id` 从未回填,它也一定存在。"""
+
+    created_at: datetime
+
+
 class PositionOut(BaseModel):
     """强平价/保证金率是随行情实时变动的派生量,不落库,每次查询现算。"""
 

@@ -102,8 +102,9 @@ def quality(
     interval: list[str] = typer.Option(  # noqa: B008 — Typer 的参数声明方式
         ["1h"], "--interval", "-i", help="K 线周期,可重复"
     ),
-    cross_check: str | None = typer.Option(
-        None, help="用于交叉验证的另一家交易所,例: binance"
+    cross_check: list[str] = typer.Option(  # noqa: B008 — Typer 的参数声明方式
+        [], "--cross-check", "-x",
+        help="用于交叉验证的其它交易所,可重复,例: -x binance -x okx",
     ),
     threshold: float = typer.Option(0.01, help="跨交易所价差告警阈值(相对值)"),
     fill_gaps: bool = typer.Option(False, help="检测后自动补齐缺口"),
@@ -111,7 +112,7 @@ def quality(
     """对已入库数据跑质量检查:缺口 / OHLC 逻辑 / 离群值 / 跨交易所价差。"""
     asyncio.run(
         _run_quality(
-            exchange, list(symbol), list(interval), cross_check, threshold, fill_gaps
+            exchange, list(symbol), list(interval), list(cross_check), threshold, fill_gaps
         )
     )
 
@@ -120,7 +121,7 @@ async def _run_quality(
     exchange: str,
     symbols: list[str],
     intervals: list[str],
-    cross_check: str | None,
+    cross_check: list[str],
     threshold: float,
     fill_gaps: bool,
 ) -> None:
@@ -135,7 +136,7 @@ async def _run_quality(
             exchange,
             symbols,
             intervals,
-            cross_check_exchange=cross_check,
+            cross_check_exchanges=cross_check,
             divergence_threshold=Decimal(str(threshold)),
         )
         typer.echo(report.render())

@@ -274,3 +274,18 @@ export interface AutoTradeRunOut {
   error: string | null;
   created_at: string;
 }
+
+/** 提交结果不确定、需要人去交易所后台核对的订单(实盘)。
+ * 与 `PendingOrderOut` 分开是因为它**不是挂单**:撤单需要 `exchange_order_id`,
+ * 而那正是它缺的东西。 */
+export interface AttentionOrderOut {
+  order_id: number;
+  symbol: string;
+  side: OrderSide;
+  order_type: OrderType;
+  qty: string;
+  price: string | null;
+  /** 去交易所后台核对时用的就是这个。 */
+  client_order_id: string;
+  created_at: string;
+}

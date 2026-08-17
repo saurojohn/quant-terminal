@@ -64,7 +64,7 @@ class QualityCheckService:
         symbols: Sequence[str],
         intervals: Sequence[str] = ("1h",),
         *,
-        cross_check_exchange: str | None = None,
+        cross_check_exchanges: Sequence[str] = (),
         divergence_threshold: Decimal = Decimal("0.01"),
     ) -> QualityReport:
         """对已入库的数据跑全部检查,产出报告。"""
@@ -99,13 +99,19 @@ class QualityCheckService:
                 series.findings.extend(find_price_outliers(klines))
                 report.series.append(series)
 
-                if cross_check_exchange:
+                # **逐对比较,不做"多数派即真相"的合并。** 四家在手时很容易
+                # 想算个中位数当基准,但那等于宣称"少数服从多数"——交易所
+                # 之间的价差常常源于流动性/合约规格差异而不是数据错误,合并
+                # 会把"A 和 B 差 2%"这条可操作的信息压成一个无从下手的偏离度。
+                for right in cross_check_exchanges:
+                    if right == exchange:
+                        continue  # 自己跟自己比没有意义
                     report.cross_exchange.append(
                         await self._cross_check(
                             symbol,
                             interval,
                             exchange,
-                            cross_check_exchange,
+                            right,
                             klines,
                             divergence_threshold,
                         )

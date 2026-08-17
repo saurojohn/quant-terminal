@@ -29,6 +29,7 @@ from app.repositories.trading import PendingOrder, TradingRepository
 from app.schemas.paper import (
     AccountCreate,
     AccountOut,
+    AttentionOrderOut,
     FillOut,
     FundingPaymentOut,
     LeverageChangeIn,
@@ -438,6 +439,49 @@ async def list_pending_orders(
 ) -> list[PendingOrderOut]:
     async with _load_engine(account_id, session, user.id) as engine:
         return [_to_pending_order_out(item) for item in await engine.pending_orders()]
+
+
+@router.get(
+    "/accounts/{account_id}/orders/attention", response_model=list[AttentionOrderOut]
+)
+async def list_orders_needing_attention(
+    account_id: int,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> list[AttentionOrderOut]:
+    """提交结果不确定、系统不会再自动处理的订单。
+
+    **不经引擎,直接读库。** `SUBMISSION_UNKNOWN` 的本质是"本地记录与交易所
+    状态可能不一致",而引擎的职责是维护那个一致性——让它来报告自己没能
+    处理的情形,等于让被怀疑的一方出具证明。模拟盘账户永远返回空列表:
+    这个状态只可能由真实网络提交产生。
+
+    路由必须排在 `/orders/{order_id}` 之类的动态段之前,否则 "attention"
+    会被当成一个订单 id 去解析。这里它排在 `/orders` 之后、`/fills` 之前,
+    而 `/orders/{...}` 的写法只有 DELETE,不冲突。
+    """
+    await authorize_account(account_id, session, user.id)
+    repo = TradingRepository(session)
+    rows = await repo.list_orders_needing_attention(account_id)
+    if not rows:
+        return []
+    instruments = await InstrumentRepository(session).get_by_ids(
+        list({row.instrument_id for row in rows})
+    )
+    symbol_by_id = {iid: inst.symbol for iid, inst in instruments.items()}
+    return [
+        AttentionOrderOut(
+            order_id=row.id,
+            symbol=symbol_by_id.get(row.instrument_id, str(row.instrument_id)),
+            side=row.side,
+            order_type=row.type,
+            qty=row.qty,
+            price=row.price,
+            client_order_id=row.client_order_id,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
 
 
 @router.get("/accounts/{account_id}/fills", response_model=list[FillOut])

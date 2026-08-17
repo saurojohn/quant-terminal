@@ -8,6 +8,7 @@ import { AccountOverview } from "./AccountOverview";
 import { OrderForm } from "./OrderForm";
 import { PositionsTable } from "./PositionsTable";
 import { PendingOrdersTable } from "./PendingOrdersTable";
+import { AttentionOrders } from "./AttentionOrders";
 import { FillsHistoryTable } from "./FillsHistoryTable";
 import { FundingHistoryTable } from "./FundingHistoryTable";
 import { AutoTradeConfigForm } from "./AutoTradeConfigForm";
@@ -101,6 +102,10 @@ export function PaperPanel() {
           ⚠ 当前是实盘账户({accountQuery.data.exchange})——这里的下单会用真实资金在交易所成交。
         </p>
       )}
+      {/* 紧跟在实盘警示横幅之后:提交结果不确定的订单是这一页上唯一
+          "必须由人立刻处理"的东西,排在持仓/挂单之后会被滚动条藏起来。
+          没有这类订单时该组件自己不渲染,不占位。 */}
+      {isLive && <AttentionOrders accountId={accountId} />}
       <div className="paper-panel-body">
         <AccountOverview account={accountQuery.data} />
         <OrderForm

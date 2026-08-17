@@ -59,3 +59,40 @@ class TestInsecureKeyRejection:
         会悄悄用一个"不在拒绝名单里"的默认值加密,校验形同虚设。
         """
         assert Settings().credential_encryption_key == "dev-insecure-credential-key-change-me-in-production"
+
+
+class TestDecryptionErrorType:
+    """解密失败要有自己的类型,不能是裸 `ValueError`。
+
+    上层把 `ValueError` 统一映射成 404「账户不存在」,而这两件事性质完全
+    不同:账户不存在是客户端问题;解密失败是**服务端配置问题**,而且不是
+    某一个账户的问题——密钥被换掉意味着所有实盘账户的凭据都解不开了。
+    """
+
+    def test_it_is_a_distinct_type(self) -> None:
+        from app.auth.credential_crypto import CredentialDecryptionError, decrypt_secret
+
+        settings = Settings(credential_encryption_key="a-real-key-not-the-placeholder")
+        with pytest.raises(CredentialDecryptionError):
+            decrypt_secret("not-a-valid-fernet-token", settings)
+
+    def test_it_still_subclasses_value_error(self) -> None:
+        """既有的 `except ValueError` 调用点不能因为这次收窄而漏接。"""
+        from app.auth.credential_crypto import CredentialDecryptionError
+
+        assert issubclass(CredentialDecryptionError, ValueError)
+
+    def test_a_rotated_key_produces_it_too(self) -> None:
+        """最真实的触发场景:密文没坏,是密钥换了。"""
+        from app.auth.credential_crypto import (
+            CredentialDecryptionError,
+            decrypt_secret,
+            encrypt_secret,
+        )
+
+        old = Settings(credential_encryption_key="key-used-when-encrypting")
+        new = Settings(credential_encryption_key="a-different-key-set-later")
+        ciphertext = encrypt_secret("my-api-secret", old)
+
+        with pytest.raises(CredentialDecryptionError, match="重新录入"):
+            decrypt_secret(ciphertext, new)

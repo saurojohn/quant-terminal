@@ -58,10 +58,29 @@ def encrypt_secret(plaintext: str, settings: Settings) -> str:
     return _fernet(settings).encrypt(plaintext.encode("utf-8")).decode("ascii")
 
 
+class CredentialDecryptionError(ValueError):
+    """密文解不开——密钥被换过,或者这一行密文损坏了。
+
+    **单独一个类型,不是裸 `ValueError`。** 上层(`app/api/paper.py::
+    _load_engine`)把 `ValueError` 统一映射成 404「账户不存在」,而这两件事
+    的性质完全不同:
+
+      - 账户不存在 → 客户端问题,404 合适,前端静默退回账户选择器也合理。
+      - 解密失败 → **服务端配置问题**,而且不是这一个账户的问题:密钥被换掉
+        意味着**所有**实盘账户的凭据都解不开了。把它显示成"账户不存在",
+        用户会去找一个并不存在的数据问题,真正的原因(换了密钥)一个字都
+        看不到。
+
+    实际踩过:库里几个实盘账户在换过 `CREDENTIAL_ENCRYPTION_KEY` 之后,
+    界面上表现为"点了账户没反应、退回选择器",看不出任何线索。
+    """
+
+
 def decrypt_secret(ciphertext: str, settings: Settings) -> str:
     try:
         return _fernet(settings).decrypt(ciphertext.encode("ascii")).decode("utf-8")
     except InvalidToken as exc:
-        raise ValueError(
-            "凭据解密失败——密文损坏,或 CREDENTIAL_ENCRYPTION_KEY 自加密以来被更换过"
+        raise CredentialDecryptionError(
+            "凭据解密失败——密文损坏,或 CREDENTIAL_ENCRYPTION_KEY 自加密以来被更换过。"
+            "若最近换过密钥,所有实盘账户都需要重新录入 API Key。"
         ) from exc

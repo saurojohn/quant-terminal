@@ -437,3 +437,60 @@ class TestOrdersNeedingAttention:
         response = await client.get(f"/api/paper/accounts/{account_id}/orders/attention")
         assert response.status_code == 200
         assert response.json() == []
+
+
+class TestCredentialDecryptionSurfacing:
+    """密钥换过之后,实盘账户必须给出**能看懂的**错误,而不是静默消失。
+
+    实际踩过:库里几个实盘账户在换过 CREDENTIAL_ENCRYPTION_KEY 之后,
+    后端把解密失败报成 404,前端的 `accountNotFound` 分支据此静默退回账户
+    选择器——界面上的表现是"点了账户没反应",真正的原因一个字都看不到。
+    """
+
+    async def test_a_rotated_key_is_a_500_not_a_404(
+        self, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """**不是 404。** 404 的含义是"这个账户不存在",而账户好端端地在那儿;
+        真正坏掉的是服务端的密钥配置,而且所有实盘账户都一样坏。"""
+        import app.services.live_adapter_factory as factory_module
+
+        account_id = await _create_live_account(client)
+        # 换一把密钥:凭据是用测试密钥加密的,现在拿另一把去解。
+        monkeypatch.setattr(
+            factory_module,
+            "get_settings",
+            lambda: Settings(credential_encryption_key="a-completely-different-key"),
+        )
+
+        response = await client.get(f"/api/paper/accounts/{account_id}")
+
+        assert response.status_code == 500, response.text
+        assert "CREDENTIAL_ENCRYPTION_KEY" in response.json()["detail"]
+        # 还要说清楚这不是一个账户的问题,而是全部都要重新录入。
+        assert "重新录入" in response.json()["detail"]
+
+    async def test_test_connection_also_explains_itself(
+        self, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """"测试连接"是用户排查凭据问题时第一个会点的按钮——它返回一个
+        没有 body 的通用 500 是最糟糕的结果。"""
+        import app.services.live_adapter_factory as factory_module
+
+        account_id = await _create_live_account(client)
+        monkeypatch.setattr(
+            factory_module,
+            "get_settings",
+            lambda: Settings(credential_encryption_key="a-completely-different-key"),
+        )
+
+        response = await client.post(f"/api/live-accounts/{account_id}/test-connection")
+
+        assert response.status_code == 500
+        assert "CREDENTIAL_ENCRYPTION_KEY" in response.json()["detail"]
+
+    async def test_a_genuinely_missing_account_is_still_a_404(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """收窄之后,真正的"账户不存在"不能被误升级成 500。"""
+        response = await client.get("/api/paper/accounts/999999999")
+        assert response.status_code == 404

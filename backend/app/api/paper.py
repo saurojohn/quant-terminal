@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.credential_crypto import CredentialDecryptionError
 from app.auth.dependencies import build_current_user_dependency
 from app.auth.rate_limit import enforce_rate_limit
 from app.db import get_session
@@ -133,6 +134,12 @@ async def _load_engine(
             account_id, InstrumentRepository(session), trading_repo, redis=get_redis(),
             instrument_cache=instrument_cache,
         )
+    except CredentialDecryptionError as exc:
+        # **必须先于下面的 ValueError 分支**(它是 ValueError 的子类)。
+        # 500 而不是 404:这不是"这个账户有问题",是服务端的密钥配置有问题
+        # ——所有实盘账户都会同样失败。报成 404 会让前端静默退回账户选择器,
+        # 用户看到的是"点了没反应",真正的原因一个字都看不到。
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     try:

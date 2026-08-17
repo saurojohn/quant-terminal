@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.paper import _live_exchange_error_to_http, authorize_account
-from app.auth.credential_crypto import encrypt_secret
+from app.auth.credential_crypto import CredentialDecryptionError, encrypt_secret
 from app.auth.dependencies import build_current_user_dependency
 from app.config import get_settings
 from app.db import get_session
@@ -125,7 +125,13 @@ async def test_connection(
     user: User = Depends(_current_user),
 ) -> TestConnectionOut:
     row, credentials = await _authorize_live_account(account_id, session, user.id)
-    adapter = build_authenticated_adapter(row, credentials)
+    try:
+        adapter = build_authenticated_adapter(row, credentials)
+    except CredentialDecryptionError as exc:
+        # 不接住的话 FastAPI 会返回一个没有 body 的通用 500,用户点了"测试
+        # 连接"只看到"失败"两个字——而这恰恰是最需要把原因说清楚的时刻:
+        # 密钥换过了,所有实盘账户都得重新录入凭据,不是这一家交易所的问题。
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     try:
         balance = await adapter.fetch_balance()
     except ccxt.BaseError as exc:

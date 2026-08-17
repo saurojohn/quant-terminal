@@ -1,0 +1,89 @@
+name: CI
+
+# 后端测试**必须**连真实的 Postgres + Redis 才能跑——这个项目从 Task 3 起
+# 就刻意不用 SQLite/mock 替代数据库(`tests/conftest.py` 直接跑 alembic
+# 迁移建 schema,理由是"`Base.metadata.create_all()` 建出的 schema 与迁移
+# 脚本可能不一致")。因此 CI 用 service containers 起真库,不做任何降级。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  # 同一分支上新推送直接取消上一次还在跑的——这个仓库的测试要跑一分多钟,
+  # 连续推送时排队等旧的跑完没有意义。
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # 与 docker-compose.yml 同一个镜像——本项目用了 TimescaleDB 的
+        # hypertable(K 线表),普通 postgres 镜像跑不了迁移。
+        image: timescale/timescaledb:latest-pg17
+        env:
+          POSTGRES_USER: quant
+          POSTGRES_PASSWORD: quant
+          POSTGRES_DB: quant_terminal
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U quant -d quant_terminal"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: quant
+      POSTGRES_PASSWORD: quant
+      POSTGRES_DB: quant_terminal
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+
+      # 三道门各自独立跑,不用 `&&` 串起来——串起来的话第一道失败就看不到
+      # 后面两道的结果,而"类型错了同时还有 5 个测试挂了"比"类型错了"信息量大。
+      - name: Lint (ruff)
+        run: uv run ruff check .
+      - name: Types (mypy --strict)
+        run: uv run mypy app --strict
+      - name: Tests (pytest)
+        run: uv run pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint (oxlint)
+        run: npm run lint
+      - name: Types + build (tsc -b && vite build)
+        # `build` 里的 `tsc -b` 就是类型检查这一关,不额外单跑一次。
+        run: npm run build
+      - name: Tests (vitest)
+        run: npm test

@@ -231,9 +231,16 @@ async def _run_collect(
 
 def _make_adapter(exchange: str) -> "ExchangeAdapter":
     from app.exchanges.binance import BinanceAdapter
+    from app.exchanges.bybit import BybitAdapter
     from app.exchanges.gateio import GateioAdapter
+    from app.exchanges.okx import OkxAdapter
 
-    adapters = {"gateio": GateioAdapter, "binance": BinanceAdapter}
+    adapters = {
+        "gateio": GateioAdapter,
+        "binance": BinanceAdapter,
+        "okx": OkxAdapter,
+        "bybit": BybitAdapter,
+    }
     if exchange not in adapters:
         raise typer.BadParameter(f"未知交易所 {exchange!r},可选: {', '.join(adapters)}")
     return adapters[exchange]()

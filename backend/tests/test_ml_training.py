@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument
 from app.domain.market_data import Kline
-from app.models.ml import MLAlgorithm
+from app.models.ml import MLAlgorithm, WalkForwardScheme
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.ml_model import MLModelRunRepository
@@ -202,3 +202,148 @@ class TestAssembleTrainingMatrix:
             assert "not_a_real_factor" in str(exc)
         else:
             raise AssertionError("引用不存在的因子应该报错")
+
+
+class TestSliceMatrixForFolds:
+    """把整块面板切成一折的训练/测试矩阵(功能 #6)。
+
+    `assemble_panel` 里那些昂贵的取数只做一遍,折数增加只增加 `fit` 次数
+    ——这里验证的是切出来的边界对不对,以及"整块面板 + 单折切片"确实与
+    切分前的 `assemble_training_matrix` 等价。
+    """
+
+    async def test_single_fold_slice_equals_the_pre_split_matrix(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**这条是 walk-forward 不改变既有语义的直接证据。**"""
+        from app.services.ml_training import assemble_panel, slice_matrix
+        from app.services.walk_forward import build_folds
+
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(
+            db_session, ids,
+            train_start=T0 + 10 * HOUR, train_end=T0 + 60 * HOUR,
+            val_start=T0 + 60 * HOUR, val_end=T0 + 90 * HOUR,
+        )
+
+        reference = await assemble_training_matrix(db_session, run.user_id, run)
+
+        panel = await assemble_panel(db_session, run.user_id, run)
+        [fold] = build_folds(
+            train_start=run.train_start, train_end=run.train_end,
+            val_start=run.val_start, val_end=run.val_end,
+            folds=1, scheme=WalkForwardScheme.EXPANDING,
+        )
+        sliced = slice_matrix(
+            panel,
+            train_start=fold.train_start, train_end=fold.train_end,
+            test_start=fold.test_start, test_end=fold.test_end,
+        )
+
+        assert sliced.X_train.equals(reference.X_train)
+        assert sliced.y_train.equals(reference.y_train)
+        assert sliced.X_val.equals(reference.X_val)
+        assert sliced.y_val.equals(reference.y_val)
+
+    async def test_folds_partition_the_validation_range_without_overlap(
+        self, db_session: AsyncSession
+    ) -> None:
+        from app.services.ml_training import assemble_panel, slice_matrix
+        from app.services.walk_forward import build_folds
+
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(
+            db_session, ids,
+            train_start=T0 + 10 * HOUR, train_end=T0 + 50 * HOUR,
+            val_start=T0 + 50 * HOUR, val_end=T0 + 110 * HOUR,
+            sample_interval_hours=2,
+        )
+        panel = await assemble_panel(db_session, run.user_id, run)
+        folds = build_folds(
+            train_start=run.train_start, train_end=run.train_end,
+            val_start=run.val_start, val_end=run.val_end,
+            folds=3, scheme=WalkForwardScheme.EXPANDING,
+        )
+
+        seen_test_ts: set = set()
+        for fold in folds:
+            matrix = slice_matrix(
+                panel,
+                train_start=fold.train_start, train_end=fold.train_end,
+                test_start=fold.test_start, test_end=fold.test_end,
+            )
+            assert len(matrix.X_train) > 0, f"第 {fold.index} 折训练集为空"
+            assert len(matrix.X_val) > 0, f"第 {fold.index} 折测试集为空"
+
+            train_ts = set(matrix.X_train.index.get_level_values(0))
+            test_ts = set(matrix.X_val.index.get_level_values(0))
+            # 同一折内训练与测试不相交——最直接的"没有偷看"证据。
+            assert train_ts.isdisjoint(test_ts), f"第 {fold.index} 折训练/测试重叠"
+            # 后一折的训练集会包含前一折的测试集(expanding 的本意),但各折的
+            # 测试集彼此不能重叠,否则同一段数据被评估两次、汇总时被重复计数。
+            #
+            # 段边界上的时间戳会同时落在相邻两折(闭区间),这里只要求没有
+            # **整段**重叠,用差集判断更贴近实际关心的事。
+            assert len(test_ts - seen_test_ts) > 0, f"第 {fold.index} 折测试集被前面吃光了"
+            seen_test_ts |= test_ts
+
+    async def test_expanding_folds_have_monotonically_growing_training_sets(
+        self, db_session: AsyncSession
+    ) -> None:
+        from app.services.ml_training import assemble_panel, slice_matrix
+        from app.services.walk_forward import build_folds
+
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(
+            db_session, ids,
+            train_start=T0 + 10 * HOUR, train_end=T0 + 50 * HOUR,
+            val_start=T0 + 50 * HOUR, val_end=T0 + 110 * HOUR,
+            sample_interval_hours=2,
+        )
+        panel = await assemble_panel(db_session, run.user_id, run)
+        sizes = []
+        for fold in build_folds(
+            train_start=run.train_start, train_end=run.train_end,
+            val_start=run.val_start, val_end=run.val_end,
+            folds=3, scheme=WalkForwardScheme.EXPANDING,
+        ):
+            matrix = slice_matrix(
+                panel,
+                train_start=fold.train_start, train_end=fold.train_end,
+                test_start=fold.test_start, test_end=fold.test_end,
+            )
+            sizes.append(len(matrix.X_train))
+        assert sizes == sorted(sizes) and sizes[0] < sizes[-1], sizes
+
+    async def test_the_boundary_timestamp_never_lands_in_both_train_and_test(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**回归**:不留隔离带时 `train_end == test_start`,那一刻的样本
+        一度同时进了训练集和测试集——模型在自己训练过的行上被评估。
+
+        这个泄漏只有一个时间点宽,原来的测试之所以没抓到,纯粹是因为采样
+        步长(4h)正好跳过了边界那一刻;这里把步长设成能整除到边界的 2h,
+        让那一刻确实有样本。
+        """
+        from app.services.ml_training import assemble_panel, slice_matrix
+
+        ids = await _seed_two_symbols(db_session)
+        boundary = T0 + 50 * HOUR
+        run = await _make_run(
+            db_session, ids,
+            train_start=T0 + 10 * HOUR, train_end=boundary,
+            val_start=boundary, val_end=T0 + 90 * HOUR,
+            sample_interval_hours=2,  # 10, 12, ... 50 —— 边界上确实有样本
+        )
+        panel = await assemble_panel(db_session, run.user_id, run)
+        matrix = slice_matrix(
+            panel,
+            train_start=run.train_start, train_end=run.train_end,
+            test_start=run.val_start, test_end=run.val_end,
+        )
+
+        train_ts = set(matrix.X_train.index.get_level_values(0))
+        test_ts = set(matrix.X_val.index.get_level_values(0))
+        assert boundary in train_ts, "边界时刻属于训练集(train_end 是闭区间)"
+        assert boundary not in test_ts, "边界时刻绝不能同时出现在测试集里"
+        assert train_ts.isdisjoint(test_ts)

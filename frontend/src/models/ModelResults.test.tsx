@@ -35,6 +35,8 @@ function baseModel(overrides: Partial<MLModelDetailOut> = {}): MLModelDetailOut 
     val_start: "2026-08-09T00:00:00Z",
     val_end: "2026-08-11T00:00:00Z",
     sample_interval_hours: 4,
+    walk_forward_folds: 1,
+    walk_forward_scheme: "expanding",
     hyperparams: {},
     result: null,
     ...overrides,
@@ -91,6 +93,9 @@ describe("<ModelResults />", () => {
           },
           feature_importance: { rsi_14: 0.10495630700267711, momentum_7: -0.00037509232336891963 },
           ic_series: {},
+          // 这条记录来自切分功能上线之前的真实训练——那时没有逐折数据,
+          // null 是它的真实形态,不是省略。
+          fold_metrics: null,
         },
       }),
     );

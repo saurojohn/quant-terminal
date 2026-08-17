@@ -53,6 +53,8 @@ async def create_ml_model(
         val_start=body.val_start,
         val_end=body.val_end,
         sample_interval_hours=body.sample_interval_hours,
+        walk_forward_folds=body.walk_forward_folds,
+        walk_forward_scheme=body.walk_forward_scheme,
         hyperparams=body.hyperparams,
     )
     await session.commit()
@@ -81,6 +83,9 @@ async def get_ml_model(
             "val_metrics": result_row.val_metrics_json,
             "feature_importance": result_row.feature_importance_json,
             "ic_series": result_row.ic_series_json,
+            # 可能是 None:切分功能上线之前训练的模型没有逐折数据,
+            # 编一个"单折"回填等于伪造历史。
+            "fold_metrics": result_row.fold_metrics_json,
         }
 
     return MLModelDetailOut(
@@ -92,6 +97,8 @@ async def get_ml_model(
         val_start=run.val_start,
         val_end=run.val_end,
         sample_interval_hours=run.sample_interval_hours,
+        walk_forward_folds=run.walk_forward_folds,
+        walk_forward_scheme=run.walk_forward_scheme,
         hyperparams=run.hyperparams,
         result=result_payload,
     )

@@ -1,4 +1,7 @@
-import type { MLAlgorithm, MLModelCreate } from "./types";
+import type { MLAlgorithm, MLModelCreate, WalkForwardScheme } from "./types";
+
+/** 与后端 `app/services/walk_forward.py::MAX_WALK_FORWARD_FOLDS` 一致。 */
+export const MAX_WALK_FORWARD_FOLDS = 12;
 
 export interface MLModelFormState {
   name: string;
@@ -15,6 +18,8 @@ export interface MLModelFormState {
   valStart: string;
   valEnd: string;
   sampleIntervalHours: number;
+  walkForwardFolds: number;
+  walkForwardScheme: WalkForwardScheme;
   hyperparamsText: string;
 }
 
@@ -31,6 +36,10 @@ export function emptyModelFormState(): MLModelFormState {
     valStart: "",
     valEnd: "",
     sampleIntervalHours: 4,
+    // 默认 1 折 = 切分之前的单窗口行为,不擅自替既有用法改语义;要多折
+    // 得自己挑,那是一个应该有意识做出的选择。
+    walkForwardFolds: 1,
+    walkForwardScheme: "expanding",
     hyperparamsText: "",
   };
 }
@@ -69,6 +78,14 @@ export function validateModelForm(state: MLModelFormState): Record<string, strin
     errors.valStart = "不能早于训练集结束时间——验证集不能与训练集重叠";
   }
 
+  if (
+    !Number.isInteger(state.walkForwardFolds) ||
+    state.walkForwardFolds < 1 ||
+    state.walkForwardFolds > MAX_WALK_FORWARD_FOLDS
+  ) {
+    errors.walkForwardFolds = `必须是 1 到 ${MAX_WALK_FORWARD_FOLDS} 之间的整数`;
+  }
+
   if (state.hyperparamsText.trim() !== "") {
     try {
       const parsed: unknown = JSON.parse(state.hyperparamsText);
@@ -98,6 +115,8 @@ export function buildModelCreateRequest(state: MLModelFormState): MLModelCreate 
     val_start: new Date(state.valStart).toISOString(),
     val_end: new Date(state.valEnd).toISOString(),
     sample_interval_hours: state.sampleIntervalHours,
+    walk_forward_folds: state.walkForwardFolds,
+    walk_forward_scheme: state.walkForwardScheme,
     hyperparams,
   };
 }

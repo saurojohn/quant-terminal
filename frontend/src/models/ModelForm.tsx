@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createMLModel, fetchFactors, fetchMLModel, fetchUniverses } from "../api/client";
 import {
+  MAX_WALK_FORWARD_FOLDS,
   buildModelCreateRequest,
   emptyModelFormState,
   validateModelForm,
   type MLModelFormState,
 } from "./modelFormState";
-import type { MLAlgorithm } from "./types";
+import type { MLAlgorithm, WalkForwardScheme } from "./types";
 import "./ModelForm.css";
 
 const INTERVALS = ["1m", "5m", "15m", "30m", "1h", "4h", "8h", "1d"] as const;
@@ -200,6 +201,42 @@ export function ModelForm({ onCompleted }: { onCompleted?: (modelId: number) => 
         />
         {formErrors.sampleIntervalHours && <span className="model-form-error">{formErrors.sampleIntervalHours}</span>}
       </div>
+
+      <fieldset className="model-form-walk-forward">
+        <legend>滚动样本外验证</legend>
+        <p className="model-form-hint">
+          把验证区间切成 N 段,每段都用它之前的数据训练、在它自己身上评估——
+          得到 N 个互相独立的样本外观测。1 折等于单窗口验证:平均表现好看,
+          但分不出"模型有效"和"那段行情碰巧适合它"。
+        </p>
+        <div className="model-form-row">
+          <label htmlFor="mf-wf-folds">折数</label>
+          <input
+            id="mf-wf-folds"
+            type="number"
+            min="1"
+            max={MAX_WALK_FORWARD_FOLDS}
+            value={form.walkForwardFolds}
+            onChange={(e) => setForm((f) => ({ ...f, walkForwardFolds: Number(e.target.value) }))}
+          />
+          {formErrors.walkForwardFolds && (
+            <span className="model-form-error">{formErrors.walkForwardFolds}</span>
+          )}
+        </div>
+        <div className="model-form-row">
+          <label htmlFor="mf-wf-scheme">训练窗口</label>
+          <select
+            id="mf-wf-scheme"
+            value={form.walkForwardScheme}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, walkForwardScheme: e.target.value as WalkForwardScheme }))
+            }
+          >
+            <option value="expanding">累积扩张(每折都用上全部历史)</option>
+            <option value="rolling">定长滑动(只用最近的一段历史)</option>
+          </select>
+        </div>
+      </fieldset>
 
       <fieldset className="model-form-windows">
         <legend>训练 / 验证窗口</legend>

@@ -12,6 +12,7 @@ fixture 提供的连接),在 pytest 进程里直接跑 `train_model()` 会写脏
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ from app.config import get_settings
 from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument
 from app.domain.market_data import Kline
-from app.models.ml import MLAlgorithm
+from app.models.ml import MLAlgorithm, WalkForwardScheme
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.ml_model import MLModelRunRepository
@@ -92,6 +93,8 @@ async def _make_run(
     *,
     algorithm: MLAlgorithm = MLAlgorithm.RIDGE,
     hyperparams: dict | None = None,
+    walk_forward_folds: int = 1,
+    walk_forward_scheme: WalkForwardScheme = WalkForwardScheme.EXPANDING,
 ):
     user = await seed_default_user(session)
     train_start = T0 + 10 * HOUR
@@ -107,6 +110,7 @@ async def _make_run(
         train_start=train_start, train_end=train_end,
         val_start=train_end, val_end=val_end,
         sample_interval_hours=4, hyperparams=hyperparams or {},
+        walk_forward_folds=walk_forward_folds, walk_forward_scheme=walk_forward_scheme,
     )
 
 
@@ -121,6 +125,7 @@ class TestExecuteTraining:
 
         assert set(payload) == {
             "artifact_path", "val_metrics_json", "feature_importance_json", "ic_series_json",
+            "fold_metrics_json",
         }
         assert Path(payload["artifact_path"]).is_file(), "训练完必须真的落一个 .joblib 文件"
 
@@ -197,3 +202,126 @@ class TestExecuteTraining:
 
         with pytest.raises(TypeError):
             await _execute_training(db_session, run)
+
+
+class TestWalkForwardTraining:
+    """滚动样本外验证(功能 #6)。
+
+    这一层要证明的是"K 折确实各训各的、各评各的",以及汇总里那两个
+    walk-forward 独有的数字(离散程度、多少折为正)确实反映了逐折结果。
+    """
+
+    async def test_one_fold_per_split_each_with_its_own_windows(
+        self, db_session: AsyncSession
+    ) -> None:
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(db_session, ids, walk_forward_folds=3)
+
+        payload = await _execute_training(db_session, run)
+        folds = payload["fold_metrics_json"]
+
+        assert [f["fold"] for f in folds] == [0, 1, 2]
+        # 测试窗口首尾相接、覆盖整个验证区间。
+        assert folds[0]["test_start"] == run.val_start.isoformat()
+        assert folds[-1]["test_end"] == run.val_end.isoformat()
+        for a, b in pairwise(folds):
+            assert a["test_end"] == b["test_start"]
+
+    async def test_expanding_scheme_grows_the_training_set_fold_by_fold(
+        self, db_session: AsyncSession
+    ) -> None:
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(
+            db_session, ids, walk_forward_folds=3, walk_forward_scheme=WalkForwardScheme.EXPANDING
+        )
+
+        folds = (await _execute_training(db_session, run))["fold_metrics_json"]
+        counts = [f["train_row_count"] for f in folds]
+        assert counts == sorted(counts) and counts[0] < counts[-1], counts
+
+    async def test_rolling_scheme_keeps_the_training_window_length_constant(
+        self, db_session: AsyncSession
+    ) -> None:
+        from datetime import datetime
+
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(
+            db_session, ids, walk_forward_folds=3, walk_forward_scheme=WalkForwardScheme.ROLLING
+        )
+
+        folds = (await _execute_training(db_session, run))["fold_metrics_json"]
+        lengths = {
+            datetime.fromisoformat(f["train_end"]) - datetime.fromisoformat(f["train_start"])
+            for f in folds
+        }
+        assert len(lengths) == 1, f"滚动窗口长度应当恒定,实际有 {lengths}"
+
+    async def test_aggregate_metrics_average_the_folds_rather_than_report_one(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**汇总必须是各折的平均,不是最后一折的值。** 报最后一折等于
+        又回到了"单窗口一次观测",walk-forward 就白做了。"""
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(db_session, ids, walk_forward_folds=3)
+
+        payload = await _execute_training(db_session, run)
+        folds = payload["fold_metrics_json"]
+        aggregate = payload["val_metrics_json"]
+
+        expected_rmse = sum(f["rmse"] for f in folds) / len(folds)
+        assert aggregate["rmse"] == pytest.approx(expected_rmse)
+        # 行数是加总而不是平均——它回答的是"一共在多少样本上评估过"。
+        assert aggregate["val_row_count"] == sum(f["val_row_count"] for f in folds)
+
+    async def test_walk_forward_provenance_is_recorded_in_the_metrics(
+        self, db_session: AsyncSession
+    ) -> None:
+        """折数/方案/隔离带是否充分必须跟着结果一起存下来——否则半年后看到
+        一个 IC 数字,没人知道它是几折算出来的、有没有泄漏。"""
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(
+            db_session, ids, walk_forward_folds=2, walk_forward_scheme=WalkForwardScheme.ROLLING
+        )
+
+        wf = (await _execute_training(db_session, run))["val_metrics_json"]["walk_forward"]
+        assert wf["folds"] == 2
+        assert wf["scheme"] == "rolling"
+        # 这个夹具里 train_end == val_start(没留隔离带),target_horizon=1
+        # ——训练窗口最后一根 bar 的标签取自测试窗口内部,必须被如实记下。
+        assert wf["embargo_sufficient"] is False
+
+    async def test_a_sufficient_embargo_is_reported_as_such(
+        self, db_session: AsyncSession
+    ) -> None:
+        ids = await _seed_two_symbols(db_session)
+        user = await seed_default_user(db_session)
+        universe = await UniverseRepository(db_session, user.id).get_or_create_adhoc(
+            list(ids.values()), T0 + 10 * HOUR
+        )
+        run = await MLModelRunRepository(db_session, user.id).create_run(
+            name="embargoed", algorithm=MLAlgorithm.RIDGE,
+            feature_factor_names=["momentum_7", "rsi_14"], target_horizon=1,
+            universe_id=universe.id, interval="1h",
+            train_start=T0 + 10 * HOUR, train_end=T0 + 55 * HOUR,
+            val_start=T0 + 60 * HOUR,  # 留了 5 小时 > 1 根 1h bar
+            val_end=T0 + 90 * HOUR,
+            sample_interval_hours=4, hyperparams={},
+            walk_forward_folds=2,
+        )
+
+        wf = (await _execute_training(db_session, run))["val_metrics_json"]["walk_forward"]
+        assert wf["embargo_sufficient"] is True
+
+    async def test_single_fold_still_produces_exactly_one_fold_entry(
+        self, db_session: AsyncSession
+    ) -> None:
+        """单折不是"关闭 walk-forward",是"只有一折"——`fold_metrics_json`
+        照样有内容,前端不需要为它准备一条 None 分支。"""
+        ids = await _seed_two_symbols(db_session)
+        run = await _make_run(db_session, ids, walk_forward_folds=1)
+
+        payload = await _execute_training(db_session, run)
+        assert len(payload["fold_metrics_json"]) == 1
+        assert payload["val_metrics_json"]["walk_forward"]["folds"] == 1
+        # 一个数没有离散程度可言——填 0 会假装它很稳定。
+        assert payload["val_metrics_json"]["ic_mean_std"] is None

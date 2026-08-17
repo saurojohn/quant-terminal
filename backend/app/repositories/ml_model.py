@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus
+from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus, WalkForwardScheme
 from app.models.ml import MLModelResult as MLModelResultRow
 from app.repositories.base import ScopedRepository
 
@@ -38,6 +38,8 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         val_end: datetime,
         sample_interval_hours: int,
         hyperparams: dict[str, Any],
+        walk_forward_folds: int = 1,
+        walk_forward_scheme: WalkForwardScheme = WalkForwardScheme.EXPANDING,
     ) -> MLModelRun:
         run = MLModelRun(
             user_id=self.user_id,
@@ -53,6 +55,8 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
             val_end=val_end,
             sample_interval_hours=sample_interval_hours,
             hyperparams=hyperparams,
+            walk_forward_folds=walk_forward_folds,
+            walk_forward_scheme=walk_forward_scheme,
             status=MLModelStatus.PENDING,
         )
         self.session.add(run)
@@ -129,12 +133,14 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         val_metrics_json: dict[str, Any],
         feature_importance_json: dict[str, Any],
         ic_series_json: dict[str, Any],
+        fold_metrics_json: list[Any] | None = None,
     ) -> None:
         insert_stmt = pg_insert(MLModelResultRow).values(
             model_id=model_id,
             val_metrics_json=val_metrics_json,
             feature_importance_json=feature_importance_json,
             ic_series_json=ic_series_json,
+            fold_metrics_json=fold_metrics_json,
         )
         upsert_stmt = insert_stmt.on_conflict_do_update(
             index_elements=["model_id"],
@@ -142,6 +148,7 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
                 "val_metrics_json": insert_stmt.excluded.val_metrics_json,
                 "feature_importance_json": insert_stmt.excluded.feature_importance_json,
                 "ic_series_json": insert_stmt.excluded.ic_series_json,
+                "fold_metrics_json": insert_stmt.excluded.fold_metrics_json,
             },
         )
         await self.session.execute(upsert_stmt)

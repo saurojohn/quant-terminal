@@ -11,7 +11,8 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.exchanges.retention import INTERVAL_SECONDS
-from app.models.ml import MLAlgorithm, MLModelStatus
+from app.models.ml import MLAlgorithm, MLModelStatus, WalkForwardScheme
+from app.services.walk_forward import MAX_WALK_FORWARD_FOLDS
 
 
 class MLModelCreate(BaseModel):
@@ -28,6 +29,20 @@ class MLModelCreate(BaseModel):
     val_start: datetime
     val_end: datetime
     sample_interval_hours: int = Field(default=24, gt=0)
+
+    walk_forward_folds: int = Field(
+        default=1,
+        ge=1,
+        le=MAX_WALK_FORWARD_FOLDS,
+        description=(
+            "把验证区间切成几段做滚动样本外验证。1 = 切分前的单窗口行为(逐字等价);"
+            "≥2 得到多个互相独立的样本外观测,才看得出表现稳不稳定"
+        ),
+    )
+    walk_forward_scheme: WalkForwardScheme = Field(
+        default=WalkForwardScheme.EXPANDING,
+        description="expanding=训练窗口不断变长(用全部历史);rolling=定长窗口往后滑(只用近期)",
+    )
 
     hyperparams: dict[str, Any] = Field(default_factory=dict)
 
@@ -70,6 +85,8 @@ class MLModelDetailOut(MLModelSummaryOut):
     val_start: datetime
     val_end: datetime
     sample_interval_hours: int
+    walk_forward_folds: int
+    walk_forward_scheme: WalkForwardScheme
     hyperparams: dict[str, Any]
     result: dict[str, Any] | None = None
     """存在时形如 `{val_metrics, feature_importance, ic_series}`——只有

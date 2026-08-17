@@ -118,3 +118,25 @@
   padding: 0.75rem 1rem;
   font-size: 0.9rem;
 }
+
+/* --- 滚动样本外验证(功能 #6) --- */
+
+.model-form-walk-forward {
+  border: 1px solid #2a3a3a;
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin: 0;
+}
+
+.model-form-walk-forward legend {
+  color: #2dd4bf;
+  font-size: 0.82rem;
+  padding: 0 0.35rem;
+}
+
+.model-form-hint {
+  margin: 0 0 0.6rem;
+  color: #888;
+  font-size: 0.74rem;
+  line-height: 1.6;
+}

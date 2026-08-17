@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.api.live_accounts as live_accounts_module
 import app.services.live_adapter_factory as live_adapter_factory_module
 from app.api.live_accounts import _session
+from app.api.paper import _session as _paper_session
 from app.auth.credential_crypto import decrypt_secret
 from app.config import Settings
 from app.domain.enums import MarginMode, PositionMode
@@ -37,13 +38,21 @@ async def client(db_session: AsyncSession):
     async def override() -> AsyncSession:
         return db_session
 
+    # **两个 `_session` 都要覆盖。** `app/api/live_accounts.py` 与
+    # `app/api/paper.py` 各自定义了一个同名的依赖函数,它们是**不同的函数
+    # 对象**,按其中一个覆盖不会命中另一个。本文件有测试会打 `/api/paper/...`
+    # ——漏掉 paper 那个,那个请求就会绕过测试库、连到真实开发库上去。
+    # 本地开发库恰好是迁移过的,所以一直是绿的;CI 上是一个全新的空库,
+    # 立刻炸成 `relation "users" does not exist`。
     app.dependency_overrides[_session] = override
+    app.dependency_overrides[_paper_session] = override
     try:
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             yield ac
     finally:
         app.dependency_overrides.pop(_session, None)
+        app.dependency_overrides.pop(_paper_session, None)
 
 
 def _valid_body(**overrides: object) -> dict[str, Any]:

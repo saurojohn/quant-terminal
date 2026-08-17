@@ -401,6 +401,16 @@ class TestConnectionCap:
         client = TestClient(app)
         with client.websocket_connect("/ws/market"):
             pass
+        # **每条 TestClient 连接都跑在自己的线程 + 事件循环里**,而
+        # `get_redis()` 缓存的客户端绑定在首次调用它的那个循环上。
+        # `_require_redis` 只在每个测试**之前**清一次,对"同一个测试里开
+        # 两条连接"这种情况不够——第二条会拿到第一条那个循环上的客户端,
+        # 其内部 Future 属于已经结束的循环,`pubsub.listen()` 一 await 就报
+        # "attached to a different loop"。
+        #
+        # 本机跑得快、第一条的转发任务通常已经彻底收尾,所以一直是绿的;
+        # CI 上第一次就炸了出来。
+        get_redis.cache_clear()
         # 第一条已经关了,第二条应该能正常连上。
         with client.websocket_connect("/ws/market") as ws:
             ws.send_json({

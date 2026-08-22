@@ -2365,3 +2365,26 @@ ML 收益预测因子从"训练一个模型"到"这个模型自主驱动模拟�
 3. **`model_id` 故意不建外键**——审计流水不该因为模型被删就跟着消失(CASCADE),也不该反过来把模型钉死删不掉(RESTRICT)。查不到就说明那个模型已经不在了,这本身也是一条有用的信息。
 
 **Scope:** M
+
+### 对账差异台账与人工核销
+
+**Description:** `alembic/versions/0018_reconciliation_breaks.py` + `app/models/reconciliation.py` + `app/repositories/reconciliation.py` + `app/services/reconciliation_ledger.py`(纯决策函数)+ `app/api/reconciliation.py`(列台账 / 核销)+ 前端 `ReconciliationPanel.tsx`。`_check_position_drift` 改为把差异写进台账,由纯函数决定通知与否。
+
+**Acceptance criteria:**
+- [x] 同一条差异只在第一次出现(或核销后差额变化)时通知
+- [x] `first_seen_at` 在后续轮次里不动
+- [x] 核销记下当时的差额;差额没变继续静默,一变重新报
+- [x] 部分唯一索引:同时最多一条未核销,历史记录不限条数
+- [x] `acknowledged` 与 `disappeared` 分开
+- [x] 核销说明必填;重复核销 409;`resolve()` 拒绝改写已核销的行
+- [x] 跨账户越权返回 404
+- [x] 核销不修改任何财务数据
+
+**Verification:**
+- [x] 把"只在该报时报"退回成"每轮都报",测试报出「同一条差异通知了 3 次」
+- [x] 浏览器 + 真实后端跑完整生命周期:空说明按钮禁用 → 填写 → 核销 → 台账落 `acknowledged_delta=-22.615` → 未处理列表清空 → 勾选「显示已处理的」看到带说明的历史记录
+- [x] 后端 1639 / 前端 498 用例全过,CI 绿
+
+**实测发现:** 这个功能真正的设计难点不是"记一张表",而是**核销的语义**。最初的想法是"核销 = 这条差异处理完了",但那样一次核销就等于永久静音这个合约——在已知缺口之上又发生的新事再也没人会知道,而那正是最危险的形状。改成"核销的是**当时那个数额**"之后语义才立得住:差额没变继续闭嘴,一变就重新报。另外 `acknowledged`(人看过、认了)和 `disappeared`(这一轮碰巧对上了)必须分成两个值——后者完全不代表有人弄明白过发生了什么,混成一句话会让人以为问题查清楚了。
+
+**Scope:** M

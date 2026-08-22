@@ -171,6 +171,36 @@ class EquityPointOut(BaseModel):
     margin_ratio: Decimal | None
 
 
+class SymbolAttributionOut(BaseModel):
+    symbol: str
+    price_pnl: Decimal
+    fees: Decimal
+    """正数 = 成本(maker 返佣会让它为负)。"""
+
+    funding: Decimal
+    """正数 = 收到(净多头在正费率下通常为负)。"""
+
+    net: Decimal
+    fill_count: int
+
+
+class AttributionOut(BaseModel):
+    """盈亏归因。符号约定与回测报告(`compute_report`)逐字一致,两份可以
+    直接并排比较——否则"实盘比回测差"永远说不清是策略退化还是口径不同。"""
+
+    since: datetime
+    until: datetime
+    price_pnl: Decimal
+    fees: Decimal
+    funding: Decimal
+    net: Decimal
+    dominant_cost: str | None
+    """三项里拖累最大的那一项(`price_pnl`/`fees`/`funding`)。账户纯赚时
+    为 null——那时不存在"最大拖累"这个问题。"""
+
+    by_symbol: list[SymbolAttributionOut]
+
+
 class PositionOut(BaseModel):
     """强平价/保证金率是随行情实时变动的派生量,不落库,每次查询现算。"""
 

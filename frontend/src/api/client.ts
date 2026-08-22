@@ -19,6 +19,7 @@ import type {
   AccountCreate,
   AccountEquityPointOut,
   AttentionOrderOut,
+  AttributionOut,
   AccountOut,
   AutoTradeConfigIn,
   AutoTradeConfigOut,
@@ -228,6 +229,10 @@ export function fetchEquityHistory(
     `/api/paper/accounts/${accountId}/equity-history`,
     { days },
   );
+}
+
+export function fetchAttribution(accountId: number, days = 30): Promise<AttributionOut> {
+  return getJSON<AttributionOut>(`/api/paper/accounts/${accountId}/attribution`, { days });
 }
 
 export function emergencyStopAll(): Promise<EmergencyStopAllOut> {

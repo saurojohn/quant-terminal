@@ -31,6 +31,7 @@ from app.schemas.paper import (
     AccountCreate,
     AccountOut,
     AttentionOrderOut,
+    AttributionOut,
     EquityPointOut,
     FillOut,
     FundingPaymentOut,
@@ -41,7 +42,9 @@ from app.schemas.paper import (
     OrderPreviewOut,
     PendingOrderOut,
     PositionOut,
+    SymbolAttributionOut,
 )
+from app.services import attribution
 from app.services.live_engine import LiveExchangeUnavailableError, LiveTradingEngine
 from app.services.paper_engine import (
     AccountSnapshot,
@@ -523,15 +526,83 @@ async def list_equity_history(
     ]
 
 
+@router.get("/accounts/{account_id}/attribution", response_model=AttributionOut)
+async def get_attribution(
+    account_id: int,
+    days: int = 30,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> AttributionOut:
+    """盈亏归因:把这段区间的收益拆成价格盈亏 / 手续费 / 资金费,并按合约分解。
+
+    **回测早就能回答"靠什么赚钱",真金白银的账户此前不能。** 账户一个月
+    回撤 3%,查不出是长期净多头被资金费放血、还是每小时调仓的手续费磨损、
+    还是模型真看错了方向——三者的处理完全相反。
+
+    符号约定与 `app/backtest/metrics.py::compute_report` 逐字一致,所以这份
+    分解可以直接跟当初那份回测报告并排比较。
+
+    **实盘的交易所强平会以普通成交的形式出现在 `fills` 里**(本地的
+    `liquidation_events` 只覆盖模拟盘),因此它的盈亏已经计入 `price_pnl`,
+    不另列一项——另列会重复计算。
+    """
+    await authorize_account(account_id, session, user.id)
+    until = datetime.now(UTC)
+    since = until - timedelta(days=max(1, min(days, 365)))
+
+    repo = TradingRepository(session)
+    rows = await repo.attribution_by_instrument(account_id, since=since, until=until)
+    instruments = await InstrumentRepository(session).get_by_ids(
+        list({instrument_id for instrument_id, *_ in rows})
+    )
+    result = attribution.build(
+        rows, {iid: inst.symbol for iid, inst in instruments.items()}
+    )
+    return AttributionOut(
+        since=since,
+        until=until,
+        price_pnl=result.price_pnl,
+        fees=result.fees,
+        funding=result.funding,
+        net=result.net,
+        dominant_cost=result.dominant_cost,
+        by_symbol=[
+            SymbolAttributionOut(
+                symbol=item.symbol,
+                price_pnl=item.price_pnl,
+                fees=item.fees,
+                funding=item.funding,
+                net=item.net,
+                fill_count=item.fill_count,
+            )
+            for item in result.by_symbol
+        ],
+    )
+
+
 @router.get("/accounts/{account_id}/fills", response_model=list[FillOut])
 async def list_fills(
     account_id: int,
+    days: int | None = None,
+    limit: int = 200,
     session: AsyncSession = Depends(_session),
     user: User = Depends(_current_user),
 ) -> list[FillOut]:
+    """成交流水。
+
+    **`days`/`limit` 在此之前根本不存在**:仓储里写死 `limit=200`,端点连
+    这个参数都不暴露。跑了几周的账户,那可能只覆盖两天——想核对上个月某一天
+    到底发生了什么,做不到。
+
+    `limit` 上限 5000:再多的话响应体本身就成了问题,那种规模的分析应该
+    走归因端点(它在数据库里聚合)而不是把几万行原始成交拉到浏览器里。
+    """
     await authorize_account(account_id, session, user.id)
     instrument_repo = InstrumentRepository(session)
-    rows = await TradingRepository(session).list_fills(account_id)
+    since = None if days is None else datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
+    rows = await TradingRepository(session).list_fills(
+        account_id, limit=max(1, min(limit, 5000)), since=since
+    )
     symbol_cache: dict[int, str] = {}
     out = []
     for fill, order in rows:

@@ -25,6 +25,7 @@ from app.domain.enums import (
     PositionMode,
 )
 from app.domain.instruments import Instrument, MarginTier
+from app.engine.funding import FundingPayment
 from app.main import app
 from app.models.ml import MLAlgorithm
 from app.redis_client import get_redis
@@ -395,3 +396,122 @@ class TestEquityHistory:
     ) -> None:
         response = await client.get("/api/paper/accounts/999999999/equity-history")
         assert response.status_code == 404
+
+
+class TestAttributionEndpoint:
+    """盈亏归因的取数与聚合(端到端到真实 Postgres)。
+
+    纯函数那一层在 `test_attribution.py`;这里验证的是"数据库里真的这么
+    聚合出来"——尤其是资金费与成交分属两张表、时间列还不同名这一点。
+    """
+
+    async def test_splits_a_real_account_into_the_three_sources(
+        self, client: AsyncClient, db_session: AsyncSession, real_redis: Redis
+    ) -> None:
+        from app.repositories.instrument import InstrumentRepository
+        from app.repositories.trading import TradingRepository
+
+        await seed_default_user(db_session)
+        await _seed_instrument(db_session)
+        await _seed_price(real_redis)
+        account_id = await _account(client)
+        await _open_position(client, account_id)
+        await client.post(
+            f"/api/paper/accounts/{account_id}/orders",
+            json={
+                "exchange": EXCHANGE, "symbol": BTC, "side": "sell",
+                "order_type": "market", "qty": "0.5",
+            },
+        )
+
+        # 补一笔资金费——它来自另一张表、时间列也不同名,是这个聚合最容易
+        # 漏掉的一半。
+        instrument = await InstrumentRepository(db_session).get_by_symbol(EXCHANGE, BTC)
+        assert instrument is not None
+        await TradingRepository(db_session).record_funding_payment(
+            account_id,
+            instrument.id,
+            FundingPayment(
+                symbol=BTC, funding_time=datetime.now(UTC),
+                rate=Decimal("0.0001"), position_qty=Decimal("0.5"),
+                mark_price=Decimal(60000), amount=Decimal(-3),
+            ),
+        )
+        await db_session.commit()
+
+        response = await client.get(f"/api/paper/accounts/{account_id}/attribution")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert len(body["by_symbol"]) == 1
+        row = body["by_symbol"][0]
+        assert row["symbol"] == BTC
+        assert row["fill_count"] == 2
+        assert Decimal(row["funding"]) == Decimal(-3)
+        # 手续费是成本(taker 0.075%),两笔成交都该计入。
+        assert Decimal(row["fees"]) > 0
+        # 分项之和必须等于账户总数——对不上说明归因漏了一条路径。
+        assert Decimal(body["net"]) == Decimal(row["net"])
+
+    async def test_a_symbol_with_only_funding_still_appears(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """长期持有不动的仓位,全部盈亏来源就是资金费——漏掉它,分项之和
+        就对不上账户总数。这半边完全来自另一张表,最容易被 JOIN 掉。"""
+        from app.repositories.instrument import InstrumentRepository
+        from app.repositories.trading import TradingRepository
+
+        await seed_default_user(db_session)
+        await _seed_instrument(db_session)
+        account_id = await _account(client)
+        instrument = await InstrumentRepository(db_session).get_by_symbol(EXCHANGE, BTC)
+        assert instrument is not None
+        await TradingRepository(db_session).record_funding_payment(
+            account_id,
+            instrument.id,
+            FundingPayment(
+                symbol=BTC, funding_time=datetime.now(UTC),
+                rate=Decimal("0.0001"), position_qty=Decimal(1),
+                mark_price=Decimal(60000), amount=Decimal(-12),
+            ),
+        )
+        await db_session.commit()
+
+        body = (
+            await client.get(f"/api/paper/accounts/{account_id}/attribution")
+        ).json()
+
+        assert [s["symbol"] for s in body["by_symbol"]] == [BTC]
+        assert Decimal(body["funding"]) == Decimal(-12)
+        assert body["dominant_cost"] == "funding"
+
+    async def test_an_empty_account_returns_zeros_not_an_error(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await seed_default_user(db_session)
+        account_id = await _account(client)
+
+        body = (await client.get(f"/api/paper/accounts/{account_id}/attribution")).json()
+
+        assert body["by_symbol"] == []
+        assert Decimal(body["net"]) == 0
+        assert body["dominant_cost"] is None
+
+    async def test_fills_endpoint_now_accepts_a_range_and_limit(
+        self, client: AsyncClient, db_session: AsyncSession, real_redis: Redis
+    ) -> None:
+        """**此前仓储里写死 `limit=200`,端点连参数都不暴露**——跑了几周的
+        账户可能只覆盖两天。"""
+        await seed_default_user(db_session)
+        await _seed_instrument(db_session)
+        await _seed_price(real_redis)
+        account_id = await _account(client)
+        await _open_position(client, account_id, qty="0.1")
+        await _open_position(client, account_id, qty="0.1")
+
+        assert len((await client.get(f"/api/paper/accounts/{account_id}/fills")).json()) == 2
+        capped = await client.get(f"/api/paper/accounts/{account_id}/fills?limit=1")
+        assert len(capped.json()) == 1
+        # 一个把区间限制到"最近 1 天"的查询仍然能看到刚刚的成交。
+        recent = await client.get(f"/api/paper/accounts/{account_id}/fills?days=1")
+        assert len(recent.json()) == 2

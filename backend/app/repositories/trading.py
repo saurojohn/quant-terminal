@@ -614,16 +614,34 @@ class TradingRepository:
         )
         return list(result.scalars())
 
-    async def list_fills(self, account_id: int, *, limit: int = 200) -> list[tuple[FillRow, OrderRow]]:
+    async def list_fills(
+        self,
+        account_id: int,
+        *,
+        limit: int = 200,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> list[tuple[FillRow, OrderRow]]:
         """`FillRow.account_id` 本身足够按账户过滤(见该列的文档字符串),
         但这里仍然 join `OrderRow`——调用方用它拿 `instrument_id`/`symbol`,
-        不必再单独查一次订单。"""
-        result = await self.session.execute(
+        不必再单独查一次订单。
+
+        **`since`/`until` 不是可有可无的便利参数。** 在它们之前这个方法只有
+        一个写死的 `limit=200`,而唯一的调用方(`GET /accounts/{id}/fills`)
+        连这个参数都不暴露——想看上个月的成交、想核对某一天到底发生了什么,
+        都做不到,只能拿到最近 200 笔。跑了几周的账户,那可能只覆盖两天。
+        """
+        stmt = (
             select(FillRow, OrderRow)
             .join(OrderRow, FillRow.order_id == OrderRow.id)
             .where(FillRow.account_id == account_id)
-            .order_by(FillRow.ts.desc())
-            .limit(limit)
+        )
+        if since is not None:
+            stmt = stmt.where(FillRow.ts >= since)
+        if until is not None:
+            stmt = stmt.where(FillRow.ts <= until)
+        result = await self.session.execute(
+            stmt.order_by(FillRow.ts.desc()).limit(limit)
         )
         return [(fill, order) for fill, order in result.all()]
 
@@ -778,6 +796,74 @@ class TradingRepository:
         """
         row = await self.session.get(FundingPaymentRow, (account_id, instrument_id, funding_time))
         return row is not None
+
+    async def attribution_by_instrument(
+        self, account_id: int, *, since: datetime, until: datetime
+    ) -> list[tuple[int, Decimal, Decimal, Decimal, int]]:
+        """按合约汇总盈亏来源:`(instrument_id, 价格盈亏, 手续费, 资金费净收, 成交笔数)`。
+
+        **在数据库里聚合,不是把几万行成交拉回来再用 Python 求和。** 这个
+        查询天生就是 `GROUP BY`,拉回来只是为了加起来纯属浪费——而且成交
+        流水是只增不减的,跑得越久拉得越多。
+
+        三项的符号约定与 `app/backtest/metrics.py::compute_report` **逐字
+        一致**,这是整个方法最要紧的地方:`realized_pnl` 是毛价格盈亏、
+        `fee` 正数表示成本、资金费 `amount` 正数表示**收到**。对齐之后
+        实盘归因与回测归因可以直接并排比较,而那正是做这件事的理由——
+        否则两边各有一套定义,"实盘比回测差"就永远说不清是策略退化还是
+        口径不同。
+
+        资金费与成交分别 `GROUP BY` 之后在 Python 里按 instrument_id 合并:
+        两张表的时间列不同(`fills.ts` / `funding_payments.funding_time`),
+        硬凑成一个 SQL 会得到一个既难读又容易在某一边缺行时丢数据的 FULL
+        OUTER JOIN。
+        """
+        fills_rows = await self.session.execute(
+            select(
+                OrderRow.instrument_id,
+                func.coalesce(func.sum(FillRow.realized_pnl), 0),
+                func.coalesce(func.sum(FillRow.fee), 0),
+                func.count(FillRow.id),
+            )
+            .join(OrderRow, FillRow.order_id == OrderRow.id)
+            .where(
+                FillRow.account_id == account_id,
+                FillRow.ts >= since,
+                FillRow.ts <= until,
+            )
+            .group_by(OrderRow.instrument_id)
+        )
+        funding_rows = await self.session.execute(
+            select(
+                FundingPaymentRow.instrument_id,
+                func.coalesce(func.sum(FundingPaymentRow.amount), 0),
+            )
+            .where(
+                FundingPaymentRow.account_id == account_id,
+                FundingPaymentRow.funding_time >= since,
+                FundingPaymentRow.funding_time <= until,
+            )
+            .group_by(FundingPaymentRow.instrument_id)
+        )
+        funding_by_instrument = {row[0]: row[1] for row in funding_rows}
+
+        merged: dict[int, tuple[Decimal, Decimal, Decimal, int]] = {}
+        for instrument_id, price_pnl, fees, fill_count in fills_rows:
+            merged[instrument_id] = (
+                price_pnl,
+                fees,
+                funding_by_instrument.pop(instrument_id, Decimal(0)),
+                fill_count,
+            )
+        # 只收过资金费、这段区间内没有成交的合约同样要出现——一个长期持有
+        # 不动的仓位,它的全部盈亏来源就是资金费,漏掉它归因就对不上账。
+        for instrument_id, amount in funding_by_instrument.items():
+            merged[instrument_id] = (Decimal(0), Decimal(0), amount, 0)
+
+        return [
+            (instrument_id, price_pnl, fees, funding, count)
+            for instrument_id, (price_pnl, fees, funding, count) in merged.items()
+        ]
 
     async def list_accounts_for_equity_sampling(self) -> list[int]:
         """需要定期记录权益的账户 id——**配了自动调仓的、或者是实盘的**。

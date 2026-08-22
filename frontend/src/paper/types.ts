@@ -316,3 +316,27 @@ export interface AttentionOrderOut {
   client_order_id: string;
   created_at: string;
 }
+
+/** 盈亏归因。符号约定与回测报告一致,两份可以直接并排比较。 */
+export interface SymbolAttributionOut {
+  symbol: string;
+  price_pnl: string;
+  /** 正数 = 成本(maker 返佣会让它为负)。 */
+  fees: string;
+  /** 正数 = 收到(净多头在正费率下通常为负)。 */
+  funding: string;
+  net: string;
+  fill_count: number;
+}
+
+export interface AttributionOut {
+  since: string;
+  until: string;
+  price_pnl: string;
+  fees: string;
+  funding: string;
+  net: string;
+  /** 三项里拖累最大的那一项;账户纯赚时为 null。 */
+  dominant_cost: "price_pnl" | "fees" | "funding" | null;
+  by_symbol: SymbolAttributionOut[];
+}

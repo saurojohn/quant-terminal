@@ -369,3 +369,149 @@ class TestFactorEval:
             },
         )
         assert response.status_code == 422
+
+
+class TestScreenerExpression:
+    """表达式筛选。旧的结构化条件只能把一个因子和一个常数比,这里测的是
+    它表达不出来的那些形状。"""
+
+    async def test_two_factors_compared_against_each_other(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`momentum_7 > momentum_20` —— **短期动量强于中期**,也就是"触底
+        反弹"这一类形态。旧的条件写不出来:右边只能是常数。
+
+        注意这两个因子都是**累计**收益率,所以"m7 > m20"并不等于"在加速"
+        ——单调上涨时窗口越长累计涨幅越大,反而是 m20 更高。真正能区分开的
+        是走势的拐点:BTC 先跌后拉起(m7=+0.397 > m20=+0.173),ETH 冲高
+        回落(m7=-0.030 < m20=+0.077)。
+        """
+        await _seed_symbol(
+            db_session, BTC, [100.0 - i for i in range(33)] + [67.0 + 4 * i for i in range(1, 8)]
+        )
+        await _seed_symbol(
+            db_session, ETH, [100.0 + i for i in range(33)] + [133.0 - 0.7 * i for i in range(1, 8)]
+        )
+        ts = (T0 + 39 * HOUR).isoformat()
+
+        response = await client.post(
+            "/api/screener",
+            json={
+                "members": _members(BTC, ETH), "ts": ts,
+                "expression": "momentum_7 > momentum_20",
+            },
+        )
+        assert response.status_code == 200
+        assert {r["symbol"] for r in response.json()["results"]} == {BTC}
+
+    async def test_arithmetic_between_factors(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """风险调整后的动量——分母也是一个因子。"""
+        # volatility_20 要 21 根以上的 bar 才算得出来(20 个收益率)。
+        await _seed_symbol(db_session, BTC, [100.0 + i for i in range(40)])
+        ts = (T0 + 39 * HOUR).isoformat()
+
+        response = await client.post(
+            "/api/screener",
+            json={
+                "members": _members(BTC), "ts": ts,
+                # 恒成立与恒不成立各一次,证明这条式子真的被求值了,
+                # 而不是碰巧全放行。
+                "expression": "momentum_7 / volatility_20 > -99999",
+            },
+        )
+        assert response.status_code == 200
+        assert len(response.json()["results"]) == 1
+
+        rejected = await client.post(
+            "/api/screener",
+            json={
+                "members": _members(BTC), "ts": ts,
+                "expression": "momentum_7 / volatility_20 > 99999",
+            },
+        )
+        assert rejected.json()["results"] == []
+
+    async def test_nested_boolean_groups(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`(A and B) or C` —— 旧的全局 `logic` 字段表达不出来的形状。"""
+        await _seed_symbol(db_session, BTC, [100.0 + i for i in range(40)])   # 涨
+        await _seed_symbol(db_session, ETH, [100.0 - i for i in range(40)])   # 跌
+        ts = (T0 + 39 * HOUR).isoformat()
+
+        response = await client.post(
+            "/api/screener",
+            json={
+                "members": _members(BTC, ETH), "ts": ts,
+                # 第一组:涨 且 波动率有值;第二组:跌得够狠。两组各命中一个。
+                "expression": "(momentum_7 > 0 and volatility_20 > -1) or momentum_7 < -0.001",
+            },
+        )
+        assert response.status_code == 200
+        assert {r["symbol"] for r in response.json()["results"]} == {BTC, ETH}
+
+    async def test_rank_reads_the_cross_sectional_quantile(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session, BTC, [100.0 + 3 * i for i in range(8)])
+        await _seed_symbol(db_session, ETH, [100.0 + i for i in range(8)])
+        await _seed_symbol(db_session, SOL, [100.0 - i for i in range(8)])
+        ts = (T0 + 7 * HOUR).isoformat()
+
+        response = await client.post(
+            "/api/screener",
+            json={
+                "members": _members(BTC, ETH, SOL), "ts": ts,
+                "expression": "rank(momentum_7) >= 0.67",
+            },
+        )
+        assert response.status_code == 200
+        assert {r["symbol"] for r in response.json()["results"]} == {BTC}
+
+    async def test_a_bad_expression_is_a_422_with_a_readable_reason(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session, BTC, [100.0 + i for i in range(8)])
+
+        response = await client.post(
+            "/api/screener",
+            json={"members": _members(BTC), "expression": "momentum_7 >"},
+        )
+        assert response.status_code == 422
+        assert "筛选表达式" in response.json()["detail"]
+
+    async def test_an_unknown_factor_in_the_expression_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """与结构化条件同一条规则:引用了不存在的因子要说出来,不能默默
+        当成"这个标的算不出来"然后返回空结果。"""
+        await _seed_symbol(db_session, BTC, [100.0 + i for i in range(8)])
+
+        response = await client.post(
+            "/api/screener",
+            json={"members": _members(BTC), "expression": "not_a_factor > 0"},
+        )
+        assert response.status_code == 422
+        assert "未知因子" in response.json()["detail"]
+
+    async def test_the_expression_takes_precedence_over_conditions(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """两套并存,给了表达式就完全走表达式那条路——不能两边的结果取交集,
+        那会让人以为自己写的表达式没生效。"""
+        await _seed_symbol(db_session, BTC, [100.0 + i for i in range(8)])
+        ts = (T0 + 7 * HOUR).isoformat()
+
+        response = await client.post(
+            "/api/screener",
+            json={
+                "members": _members(BTC), "ts": ts,
+                "expression": "momentum_7 > -99999",
+                # 这条如果也生效,结果会是空的。
+                "conditions": [{"factor_name": "momentum_7", "op": "gt", "threshold": 99999}],
+            },
+        )
+        assert response.status_code == 200
+        assert len(response.json()["results"]) == 1

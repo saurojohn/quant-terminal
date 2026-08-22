@@ -93,3 +93,60 @@
   color: #777;
   cursor: not-allowed;
 }
+
+.screener-form-mode {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #aaa;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.screener-form-expression {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.screener-form-expression textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  padding: 0.45rem 0.6rem;
+  border-radius: 5px;
+  border: 1px solid #3a3a3a;
+  background: #141414;
+  color: #ddd;
+}
+
+.screener-form-expression-help {
+  margin: 0;
+  color: #888;
+  font-size: 0.73rem;
+  line-height: 1.8;
+}
+
+.screener-form-expression-help code {
+  padding: 0.02rem 0.25rem;
+  border-radius: 3px;
+  background: #1e1e1e;
+  color: #ccc;
+}
+
+.screener-form-factors {
+  color: #888;
+  font-size: 0.73rem;
+}
+
+.screener-form-factors summary {
+  cursor: pointer;
+}
+
+.screener-form-factors p {
+  margin: 0.25rem 0 0;
+  line-height: 1.8;
+  color: #999;
+}

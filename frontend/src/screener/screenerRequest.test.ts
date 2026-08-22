@@ -96,3 +96,78 @@ describe("referencedFactorNames", () => {
     expect(referencedFactorNames(state)).toEqual(["momentum_20"]);
   });
 });
+
+
+describe("表达式模式", () => {
+  function base() {
+    return { ...emptyScreenerFormState(), universeId: 1 };
+  }
+
+  it("默认关着——既有用法不受影响", () => {
+    expect(emptyScreenerFormState().useExpression).toBe(false);
+    expect(buildScreenerRequest(base()).expression).toBeNull();
+  });
+
+  it("开启后表达式进请求,条件被清空", () => {
+    // 后端约定是"给了表达式就忽略 conditions"。前端也把它们清掉,免得
+    // 请求体里躺着一组不会生效的条件,查问题时误导人。
+    const state = {
+      ...base(),
+      useExpression: true,
+      expression: "momentum_7 > momentum_20",
+      conditions: [{ factor_name: "rsi_14", op: "gt" as const, threshold: 70 }],
+    };
+    const request = buildScreenerRequest(state);
+    expect(request.expression).toBe("momentum_7 > momentum_20");
+    expect(request.conditions).toEqual([]);
+  });
+
+  it("首尾空白会被去掉", () => {
+    const state = { ...base(), useExpression: true, expression: "  momentum_7 > 0  " };
+    expect(buildScreenerRequest(state).expression).toBe("momentum_7 > 0");
+  });
+
+  it("空表达式挡在提交之前", () => {
+    const state = { ...base(), useExpression: true, expression: "   " };
+    expect(validateScreenerForm(state)).toBe("请填写筛选表达式");
+  });
+
+  it("表达式模式下不校验结构化条件是否填完整", () => {
+    // 条件那边留着半截草稿不该挡住表达式提交——它根本不会被发出去。
+    const state = {
+      ...base(),
+      useExpression: true,
+      expression: "momentum_7 > 0",
+      conditions: [{ factor_name: "rsi_14", op: "gt" as const, threshold: null }],
+    };
+    expect(validateScreenerForm(state)).toBeNull();
+  });
+
+  it("结果表的因子列从表达式里扫出来", () => {
+    const state = {
+      ...base(),
+      useExpression: true,
+      expression: "momentum_7 / volatility_20 > 2 and rank(funding_rate_3) < 0.2",
+    };
+    expect(referencedFactorNames(state)).toEqual([
+      "momentum_7",
+      "volatility_20",
+      "funding_rate_3",
+    ]);
+  });
+
+  it("关键字不会被当成因子名", () => {
+    const state = { ...base(), useExpression: true, expression: "not momentum_7 > 0 or rsi_14 < 30" };
+    expect(referencedFactorNames(state)).toEqual(["momentum_7", "rsi_14"]);
+  });
+
+  it("排序因子也进列", () => {
+    const state = {
+      ...base(),
+      useExpression: true,
+      expression: "momentum_7 > 0",
+      sortFactor: "volatility_20",
+    };
+    expect(referencedFactorNames(state)).toEqual(["momentum_7", "volatility_20"]);
+  });
+});

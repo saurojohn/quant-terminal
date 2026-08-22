@@ -52,7 +52,13 @@ import type {
 } from "../universe/types";
 import type { FactorOut, ScreenerRequest, ScreenerResponse } from "../screener/types";
 import type { FactorEvalRequest, FactorEvalResponse } from "../factor/types";
-import type { MLModelCreate, MLModelDetailOut, MLModelSummaryOut } from "../models/types";
+import type {
+  MLModelCreate,
+  MLModelDetailOut,
+  MLModelSummaryOut,
+  MLSweepDetailOut,
+  MLSweepSummaryOut,
+} from "../models/types";
 import type { AuthModeOut, TokenResponse, UserOut } from "../auth/types";
 import { useAuthStore } from "../auth/authStore";
 
@@ -442,6 +448,14 @@ export function fetchBacktestComparison(
   runId: number,
 ): Promise<ComparisonOut> {
   return getJSON<ComparisonOut>(`/api/paper/accounts/${accountId}/vs-backtest/${runId}`);
+}
+
+export function fetchMLSweeps(): Promise<MLSweepSummaryOut[]> {
+  return getJSON<MLSweepSummaryOut[]>("/api/ml-sweeps");
+}
+
+export function fetchMLSweep(sweepId: number): Promise<MLSweepDetailOut> {
+  return getJSON<MLSweepDetailOut>(`/api/ml-sweeps/${sweepId}`);
 }
 
 export function fetchThresholdPreview(accountId: number): Promise<ThresholdPreviewOut> {

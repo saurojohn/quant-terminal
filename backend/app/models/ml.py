@@ -57,6 +57,7 @@ class MLModelRun(Base):
         # `ScopedRepository` 的每一次查询都带 user_id 过滤,外加删用户时的
         # ON DELETE CASCADE——Postgres 不会为外键自动建索引。
         Index("ix_ml_models_user_id", "user_id"),
+        Index("ix_ml_models_sweep_id", "sweep_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -104,6 +105,11 @@ class MLModelRun(Base):
         nullable=False,
         default=MLModelStatus.PENDING,
     )
+    sweep_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("ml_model_sweeps.id", ondelete="CASCADE"), nullable=True
+    )
+    """属于哪一次超参搜索。单独提交的训练为 None——那是全部既有数据的形态。"""
+
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     progress_pct: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     artifact_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -139,3 +145,34 @@ class MLModelResult(Base):
     差不多才说明模型有效,只有一折特别好说明那一折的行情碰巧适合它。
     单折(`walk_forward_folds = 1`)时这里只有一个元素,与 `val_metrics_json`
     的内容一致。"""
+
+
+class MLModelSweep(Base):
+    """一次超参网格搜索:同一份训练配置 × 一组超参的笛卡尔积。
+
+    **这张表只存"这次搜索是什么",不存任何结果**——每个网格点都是一行普通的
+    `ml_models`,通过 `ml_models.sweep_id` 指回来。与 `BacktestSweep` 同一个
+    设计,理由也一样:进度和结论全部从子任务实时算出来,不存在"搜索表说完成
+    了、子任务其实还在跑"这种两份状态对不上的可能;模型详情、因子重要性、
+    walk-forward 各折指标这些既有功能对搜索出来的 run 也直接可用。
+    """
+
+    __tablename__ = "ml_model_sweeps"
+    __table_args__ = (Index("ix_ml_model_sweeps_user_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    algorithm: Mapped[MLAlgorithm] = mapped_column(
+        str_enum_column(MLAlgorithm, "ml_algorithm"), nullable=False
+    )
+    grid: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    """被扫的超参轴,形如 `{"alpha": [0.1, 1.0, 10.0]}`。原样存下来——
+    从子 run 的 `hyperparams` 反推"哪几个是被扫的"要做集合运算,而且轴上
+    某个取值全部训练失败时就再也推不出来了。"""
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

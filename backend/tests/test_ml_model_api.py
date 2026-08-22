@@ -216,3 +216,158 @@ class TestGetAndListMLModels:
         assert response.status_code == 200
         ids = {m["id"] for m in response.json()}
         assert ids == {first.json()["id"], second.json()["id"]}
+
+
+class TestMLSweeps:
+    """超参网格搜索。与回测参数扫描同一形状:网格点是普通的 `ml_models` 行,
+    父记录只回答"这批训练属于同一次搜索、被扫的是哪几个超参"。
+    """
+
+    @staticmethod
+    def _body(universe_id: int, **overrides: object) -> dict:
+        return {
+            **_valid_body(universe_id),
+            "name": "alpha-search",
+            "grid": {"alpha": [0.1, 1.0, 10.0]},
+            **overrides,
+        }
+
+    async def test_expands_the_grid_into_one_run_per_point(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        universe_id = await _seed_universe(db_session)
+
+        response = await client.post("/api/ml-sweeps", json=self._body(universe_id))
+        assert response.status_code == 201
+        body = response.json()
+        assert body["total_points"] == 3
+        assert body["completed_points"] == 0
+
+        detail = await client.get(f"/api/ml-sweeps/{body['id']}")
+        points = detail.json()["points"]
+        assert [p["hyperparams"] for p in points] == [
+            {"alpha": 0.1},
+            {"alpha": 1.0},
+            {"alpha": 10.0},
+        ]
+
+    async def test_only_the_swept_keys_come_back_per_point(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """固定超参每一格都一样,列出来是噪声。"""
+        universe_id = await _seed_universe(db_session)
+        created = await client.post(
+            "/api/ml-sweeps",
+            json=self._body(
+                universe_id, hyperparams={"fit_intercept": False}, grid={"alpha": [0.1, 1.0]}
+            ),
+        )
+
+        detail = await client.get(f"/api/ml-sweeps/{created.json()['id']}")
+        for point in detail.json()["points"]:
+            assert set(point["hyperparams"]) == {"alpha"}
+
+    async def test_the_grid_overrides_the_fixed_hyperparams(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`hyperparams` 在搜索里的角色是"没被扫的超参的固定值"。"""
+        from app.repositories.ml_model import MLModelSweepRepository
+
+        universe_id = await _seed_universe(db_session)
+        created = await client.post(
+            "/api/ml-sweeps",
+            json=self._body(universe_id, hyperparams={"alpha": 999.0}, grid={"alpha": [0.1, 1.0]}),
+        )
+        sweep_id = created.json()["id"]
+
+        user = await seed_default_user(db_session)
+        runs = await MLModelSweepRepository(db_session, user.id).list_points(sweep_id)
+        assert [r.hyperparams["alpha"] for r in runs] == [0.1, 1.0]
+
+    async def test_a_bad_name_in_the_grid_rejects_the_whole_batch(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """一次 4×4 的搜索会展开成 16 次训练;网格里错一个名字,这 16 次会
+        全部跑到构造模型那一步才失败——十六条一模一样的堆栈,全在白占 worker。
+        """
+        from app.repositories.ml_model import MLModelSweepRepository
+
+        universe_id = await _seed_universe(db_session)
+        response = await client.post(
+            "/api/ml-sweeps", json=self._body(universe_id, grid={"alpah": [0.1, 1.0]})
+        )
+        assert response.status_code == 422
+        assert "alpha" in response.json()["detail"]
+
+        # 要么整批成立,要么一个都不建——不能留下半个父记录。
+        user = await seed_default_user(db_session)
+        assert await MLModelSweepRepository(db_session, user.id).list_sweeps() == []
+
+    async def test_an_empty_axis_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        universe_id = await _seed_universe(db_session)
+        response = await client.post(
+            "/api/ml-sweeps", json=self._body(universe_id, grid={"alpha": []})
+        )
+        assert response.status_code == 422
+
+    async def test_too_many_combinations_are_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """组合数上限见 `MAX_SWEEP_POINTS`——一次提交排上几百个训练任务,
+        队列会被这一个人占满。"""
+        universe_id = await _seed_universe(db_session)
+        response = await client.post(
+            "/api/ml-sweeps",
+            json=self._body(
+                universe_id,
+                grid={
+                    "alpha": list(range(1, 10)),
+                    "max_iter": list(range(1, 10)),
+                    "tol": [1e-3, 1e-4],
+                },
+            ),
+        )
+        assert response.status_code == 422
+
+    async def test_sweep_points_do_not_clutter_the_model_list(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """一次 3×3 的搜索会产出 9 行;几次之后列表就全是它们了,而列表的
+        读者要找的是"我训练过哪些模型",不是"某次搜索的第 7 个网格点"。"""
+        universe_id = await _seed_universe(db_session)
+        await client.post("/api/ml-models", json=_valid_body(universe_id, name="独立训练"))
+        await client.post("/api/ml-sweeps", json=self._body(universe_id))
+
+        listed = (await client.get("/api/ml-models")).json()
+        assert [m["name"] for m in listed] == ["独立训练"]
+
+    async def test_each_point_gets_a_distinguishable_name(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """网格点会和普通模型一起出现在因子下拉框里,同名的分不出谁是谁。"""
+        from app.repositories.ml_model import MLModelSweepRepository
+
+        universe_id = await _seed_universe(db_session)
+        created = await client.post("/api/ml-sweeps", json=self._body(universe_id))
+
+        user = await seed_default_user(db_session)
+        runs = await MLModelSweepRepository(db_session, user.id).list_points(
+            created.json()["id"]
+        )
+        names = [r.name for r in runs]
+        assert names == ["alpha-search #1", "alpha-search #2", "alpha-search #3"]
+
+    async def test_an_unknown_sweep_is_404(self, client: AsyncClient) -> None:
+        assert (await client.get("/api/ml-sweeps/999999")).status_code == 404
+
+    async def test_an_unknown_universe_is_rejected_before_anything_is_created(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        from app.repositories.ml_model import MLModelSweepRepository
+
+        response = await client.post("/api/ml-sweeps", json=self._body(999999))
+        assert response.status_code == 404
+        user = await seed_default_user(db_session)
+        assert await MLModelSweepRepository(db_session, user.id).list_sweeps() == []

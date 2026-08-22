@@ -42,3 +42,18 @@
 .models-panel-history button:hover {
   border-color: #4ade80;
 }
+
+.models-panel-back {
+  align-self: flex-start;
+  font-size: 0.78rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid #3a3a3a;
+  background: #1c1c1c;
+  color: #ddd;
+  cursor: pointer;
+}
+
+.models-panel-back:hover {
+  border-color: #5a5a5a;
+}

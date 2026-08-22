@@ -15,7 +15,7 @@ from app.models.auto_trade import AutoTradeConfig, AutoTradeRun
 from app.models.base import Base
 from app.models.instrument import Instrument, MarginTier
 from app.models.market_data import FactorValue, FundingRate, Kline, MarkPriceKline, OpenInterest
-from app.models.ml import MLAlgorithm, MLModelResult, MLModelRun, MLModelStatus
+from app.models.ml import MLAlgorithm, MLModelResult, MLModelRun, MLModelStatus, MLModelSweep
 from app.models.reconciliation import ReconciliationBreak
 from app.models.strategy import BacktestResult, BacktestRun, BacktestStatus, Strategy
 from app.models.universe import Universe, UniverseSnapshot
@@ -42,6 +42,7 @@ __all__ = [
     "MLModelResult",
     "MLModelRun",
     "MLModelStatus",
+    "MLModelSweep",
     "MarginTier",
     "MarkPriceKline",
     "OpenInterest",

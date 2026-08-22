@@ -92,3 +92,31 @@ export interface MLModelDetailOut extends MLModelSummaryOut {
   hyperparams: Record<string, number>;
   result: MLModelResultOut | null;
 }
+
+
+// --- 超参网格搜索。形状对应 app/schemas/ml_model.py。 ---
+
+export interface MLSweepPointOut {
+  model_id: number;
+  status: MLModelStatus;
+  /** 只含网格里的键——固定超参每一格都一样,列出来是噪声。 */
+  hyperparams: Record<string, unknown>;
+  /** 训练完才有;失败/进行中为 null。 */
+  val_metrics: MLModelValMetricsOut | null;
+  error: string | null;
+}
+
+export interface MLSweepSummaryOut {
+  id: number;
+  name: string;
+  algorithm: string;
+  grid: Record<string, unknown[]>;
+  created_at: string;
+  total_points: number;
+  completed_points: number;
+  failed_points: number;
+}
+
+export interface MLSweepDetailOut extends MLSweepSummaryOut {
+  points: MLSweepPointOut[];
+}

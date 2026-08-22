@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus, WalkForwardScheme
+from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus, MLModelSweep, WalkForwardScheme
 from app.models.ml import MLModelResult as MLModelResultRow
 from app.repositories.base import ScopedRepository
 
@@ -40,6 +40,7 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         hyperparams: dict[str, Any],
         walk_forward_folds: int = 1,
         walk_forward_scheme: WalkForwardScheme = WalkForwardScheme.EXPANDING,
+        sweep_id: int | None = None,
     ) -> MLModelRun:
         run = MLModelRun(
             user_id=self.user_id,
@@ -57,6 +58,7 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
             hyperparams=hyperparams,
             walk_forward_folds=walk_forward_folds,
             walk_forward_scheme=walk_forward_scheme,
+            sweep_id=sweep_id,
             status=MLModelStatus.PENDING,
         )
         self.session.add(run)
@@ -64,9 +66,13 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         return run
 
     async def list_runs(self, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[MLModelRun]:
+        """模型列表页用。**排除属于某次超参搜索的网格点**——一次 3×3 的搜索
+        会产出 9 行,几次之后列表就全是它们了,而列表的读者要找的是"我训练
+        过哪些模型",不是"某次搜索的第 7 个网格点"。搜索的网格点从搜索详情
+        页看(与 `BacktestRunRepository.list_runs` 同一处理)。"""
         result = await self.session.execute(
             select(MLModelRun)
-            .where(MLModelRun.user_id == self.user_id)
+            .where(MLModelRun.user_id == self.user_id, MLModelRun.sweep_id.is_(None))
             .order_by(MLModelRun.created_at.desc())
             .limit(limit)
         )
@@ -177,3 +183,43 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
             },
         )
         await self.session.execute(upsert_stmt)
+
+
+class MLModelSweepRepository(ScopedRepository[MLModelSweep]):
+    """超参网格搜索。子 run 的读写仍然走 `MLModelRunRepository`——搜索只是
+    给一批训练加了个共同的父记录,不是另一套模型存储。"""
+
+    model = MLModelSweep
+
+    async def create_sweep(
+        self, *, name: str, algorithm: MLAlgorithm, grid: dict[str, Any]
+    ) -> MLModelSweep:
+        sweep = MLModelSweep(
+            user_id=self.user_id, name=name, algorithm=algorithm, grid=grid
+        )
+        self.session.add(sweep)
+        await self.session.flush()
+        return sweep
+
+    async def list_sweeps(self, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[MLModelSweep]:
+        result = await self.session.execute(
+            select(MLModelSweep)
+            .where(MLModelSweep.user_id == self.user_id)
+            .order_by(MLModelSweep.created_at.desc())
+            .limit(limit)
+        )
+        return result.scalars().all()
+
+    async def list_points(self, sweep_id: int) -> Sequence[MLModelRun]:
+        """一次搜索的全部网格点,按 id 升序——即入队顺序,也就是
+        `expand_grid` 的确定性展开顺序,前端不必自己再排一遍。
+
+        调用方须先确认 `sweep_id` 属于当前用户(`get_by_id`);这里也带上
+        `user_id` 过滤作为第二道保险。
+        """
+        result = await self.session.execute(
+            select(MLModelRun)
+            .where(MLModelRun.sweep_id == sweep_id, MLModelRun.user_id == self.user_id)
+            .order_by(MLModelRun.id)
+        )
+        return result.scalars().all()

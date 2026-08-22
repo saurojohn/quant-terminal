@@ -17,14 +17,18 @@ function fills(count: number): FillOut[] {
   }));
 }
 
-let clicked: HTMLAnchorElement | null = null;
+/** 被点击的那个 <a> 的 download 属性。存字符串而不是整个元素——元素本身
+ * 不在 DOM 里,测试结束后拿着它没有意义。 */
+let clickedDownload: string | null = null;
 
 beforeEach(() => {
-  clicked = null;
+  clickedDownload = null;
   globalThis.URL.createObjectURL = vi.fn(() => "blob:fake");
   globalThis.URL.revokeObjectURL = vi.fn();
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-    clicked = this;
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    clickedDownload = this.download;
   });
 });
 
@@ -86,7 +90,7 @@ describe("<FillsExportButton />", () => {
     await waitFor(() =>
       expect(screen.getByTestId("fills-export-note")).toHaveTextContent("没有成交"),
     );
-    expect(clicked).toBeNull();
+    expect(clickedDownload).toBeNull();
   });
 
   it("文件名带上账户与区间", async () => {
@@ -95,8 +99,8 @@ describe("<FillsExportButton />", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "导出 CSV" }));
 
-    await waitFor(() => expect(clicked).not.toBeNull());
-    expect(clicked!.download).toMatch(/^fills-account51-30d-\d{4}-\d{2}-\d{2}\.csv$/);
+    await waitFor(() => expect(clickedDownload).not.toBeNull());
+    expect(clickedDownload).toMatch(/^fills-account51-30d-\d{4}-\d{2}-\d{2}\.csv$/);
   });
 
   it("请求失败时说出来,而不是静悄悄什么都没发生", async () => {

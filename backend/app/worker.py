@@ -218,6 +218,18 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
         panels=panels,
     )
     result = engine.run(timeline)
+
+    # **零滑点是一个假设,不是一个中性的默认值。** 滑点是回测里唯一一个
+    # 可以填 0 而不会被任何东西质疑的执行成本(手续费缺失会被硬拒),
+    # 而 0 意味着"每一笔都按理想价成交"——高换手策略的回测收益会因此系统性
+    # 偏高。把它记进降级清单,让结果自己带着这个前提,而不是让读结果的人
+    # 去回忆当初表单里填了什么。
+    if slippage_bps == 0:
+        result.degradations.append(
+            "滑点设为 0 —— 本次回测假设每笔成交都按理想价格达成。"
+            "换手越高的策略,这个假设让收益偏高得越多。"
+        )
+
     report = compute_report(result)
 
     return {

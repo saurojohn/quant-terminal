@@ -182,3 +182,11 @@
   color: #bbb;
   font-size: 0.78rem;
 }
+
+/* 不是错误(值是合法的),但使用者应当知道自己选了什么——用琥珀色与
+   红色的 `--error` 区分开:一个是"填错了",一个是"这样填有后果"。 */
+.backtest-form-warning {
+  color: #fbbf24;
+  font-size: 0.72rem;
+  line-height: 1.6;
+}

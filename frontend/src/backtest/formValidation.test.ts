@@ -12,6 +12,9 @@ function validState(overrides: Partial<BacktestFormState> = {}): BacktestFormSta
     leverage: "1",
     makerFee: "-0.0001",
     takerFee: "0.00075",
+    // 滑点现在是必填——它此前是这个表单里唯一不校验、还预填了 0 的
+    // 执行成本字段,而 0 是"假设每笔都按理想价成交"这个相当强的假设。
+    slippageBps: "5",
     ...overrides,
   };
 }
@@ -80,10 +83,14 @@ describe("buildRequest", () => {
     expect(request.end).toBe("2024-03-02T00:00:00Z");
   });
 
-  it("defaults slippage bps and liquidation_fee_rate to 0 when left blank", () => {
-    const request = buildRequest(validState({ slippageBps: "", liquidationFeeRate: "" }));
-    expect(request.slippage_config.bps).toBe("0");
+  it("defaults liquidation_fee_rate to 0 when left blank", () => {
+    const request = buildRequest(validState({ liquidationFeeRate: "" }));
     expect(request.fee_config.liquidation_fee_rate).toBe("0");
+  });
+
+  it("滑点原样传过去,不再悄悄补一个 0", () => {
+    expect(buildRequest(validState({ slippageBps: "0" })).slippage_config.bps).toBe("0");
+    expect(buildRequest(validState({ slippageBps: "7.5" })).slippage_config.bps).toBe("7.5");
   });
 
   it("passes fee values through verbatim, as strings (Decimal on the wire)", () => {
@@ -96,5 +103,27 @@ describe("buildRequest", () => {
     const request = buildRequest(validState({ leverage: "5" }));
     expect(request.leverage).toBe(5);
     expect(typeof request.leverage).toBe("number");
+  });
+});
+
+describe("滑点校验", () => {
+  it("留空不通过——0 必须是一次决定,不是一个没人看见的默认值", () => {
+    // 手续费填错会被硬拒,滑点填 0 却一路绿灯:这是回测里唯一一个可以
+    // 悄悄假设"完美成交"的执行成本字段,而换手越高的策略被它抬得越多。
+    const errors = validateForm(validState({ slippageBps: "" }), {});
+    expect(errors.slippageBps).toBeTruthy();
+  });
+
+  it("显式填 0 是允许的", () => {
+    expect(validateForm(validState({ slippageBps: "0" }), {}).slippageBps).toBeUndefined();
+  });
+
+  it("非数字不通过", () => {
+    expect(validateForm(validState({ slippageBps: "abc" }), {}).slippageBps).toBeTruthy();
+  });
+
+  it("负滑点不通过——那意味着每笔都成交在更好的价格上", () => {
+    // 不是保守估计,是白送:回测收益会被系统性抬高,而且抬得毫无道理。
+    expect(validateForm(validState({ slippageBps: "-5" }), {}).slippageBps).toBeTruthy();
   });
 });

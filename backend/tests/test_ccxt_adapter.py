@@ -498,3 +498,70 @@ class TestUntilPassthrough:
         ):
             _, args = next(c for c in exchange.calls if c[0] == name)
             assert args[-1] == expected, name
+
+
+class TestPositionMarginRatio:
+    """持仓保证金率的取值与推导。
+
+    **在此之前 `LiveTradingEngine` 把这个字段硬编码成 None**,而前端的
+    `marginRatioLevel(null)` 返回 "safe" —— 实盘账户的保证金率永远显示
+    安全色。那不是"少了一条信息",是在积极地告诉用户一切正常。
+    """
+
+    def _row(self, **overrides: object) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "symbol": "BTC/USDT:USDT", "side": "long", "contracts": 1,
+            "entryPrice": 60000, "leverage": 3, "unrealizedPnl": 0,
+            "markPrice": 60000, "liquidationPrice": 40000,
+        }
+        row.update(overrides)
+        return row
+
+    async def _adapter(self) -> CcxtAdapter:
+        adapter = CcxtAdapter("gate", exchange=FakeExchange())
+        await adapter.fetch_instruments()
+        return adapter
+
+    async def test_uses_the_exchange_reported_value_when_present(self) -> None:
+        """Binance / OKX / Bybit 都直接给 `marginRatio`——有就用,不自己算。"""
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(self._row(marginRatio=0.42))
+        assert position.margin_ratio == Decimal("0.42")
+
+    async def test_derives_it_for_gateio_which_reports_none(self) -> None:
+        """**Gate.io 是本项目的主交易所,而它把 `marginRatio` 硬编码成 None**
+        (实测 ccxt 源码)。但 `maintenanceMargin` 与 `collateral` 都给,
+        按定义算即可——与 `app/engine/account.py::margin_ratio` 同一条公式。
+        """
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(
+            self._row(marginRatio=None, maintenanceMargin=300, collateral=1000)
+        )
+        assert position.margin_ratio == Decimal("0.3")
+        assert position.maintenance_margin == Decimal(300)
+
+    async def test_reported_value_wins_over_the_derivation(self) -> None:
+        """交易所自己算的更权威——它知道自己的档位/优惠/组合保证金规则。"""
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(
+            self._row(marginRatio=0.9, maintenanceMargin=300, collateral=1000)
+        )
+        assert position.margin_ratio == Decimal("0.9")
+
+    async def test_missing_ingredients_yield_none_not_zero(self) -> None:
+        """**0 会被下游读成"离强平极远",是所有取值里最危险的一个误读。**"""
+        adapter = await self._adapter()
+        assert adapter._to_exchange_position(self._row()).margin_ratio is None
+        assert (
+            adapter._to_exchange_position(self._row(maintenanceMargin=300)).margin_ratio is None
+        )
+        assert adapter._to_exchange_position(self._row(collateral=1000)).margin_ratio is None
+
+    async def test_non_positive_collateral_yields_none(self) -> None:
+        """权益非正时"比率"没有意义(除零或符号翻转)——与内核那个函数
+        在权益非正时返回 None 是同一个判断。"""
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(
+            self._row(maintenanceMargin=300, collateral=0)
+        )
+        assert position.margin_ratio is None

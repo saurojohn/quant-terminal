@@ -42,7 +42,7 @@ from app.engine.orders import Order as DomainOrder
 from app.engine.orders import Rejection
 from app.engine.position import Position as DomainPosition
 from app.engine.spec import InstrumentSpec
-from app.exchanges.base import ExchangeOrderAck, LiveExchangeAdapter
+from app.exchanges.base import ExchangeOrderAck, ExchangePosition, LiveExchangeAdapter
 from app.models.account import Account as AccountRow
 from app.observability import metrics
 from app.observability.notify import NotifyLevel, notify
@@ -91,6 +91,26 @@ class _SubmissionOutcome:
     result: PlaceOrderResult
     final_status: OrderStatus
     exchange_order_id: str | None
+
+
+def _account_margin_ratio(
+    positions: list[ExchangePosition], *, equity: Decimal
+) -> Decimal | None:
+    """账户级保证金率 = 全部持仓的维持保证金之和 / 权益。
+
+    与 `app/engine/account.py::margin_ratio`(模拟盘/回测用的那个)是同一条
+    公式,所以实盘和模拟盘的这个数字可以并排比较,不是两套各自定义的近似。
+
+    **三种情况返回 None,含义都是"这个比率无从谈起",不是"很安全"**:
+    没有持仓、权益非正、或者一条持仓都没能给出维持保证金(某些交易所在
+    某些模式下不给)。让下游显示"—"远好过显示一个 0.00 的安全色。
+    """
+    if equity <= 0:
+        return None
+    contributions = [p.maintenance_margin for p in positions if p.maintenance_margin is not None]
+    if not contributions:
+        return None
+    return sum(contributions, Decimal(0)) / equity
 
 
 class LiveTradingEngine:
@@ -175,16 +195,22 @@ class LiveTradingEngine:
     async def account_overview(self) -> AccountSnapshot:
         try:
             balance = await self.adapter.fetch_balance()
+            # **多一次 `fetch_positions` 是为了把保证金率补上。**
+            # `fetchBalance` 统一层确实不给这个数(原来的注释没写错),但
+            # 逐条持仓给得出维持保证金,账户级保证金率按定义就是它们的和
+            # 除以权益——与 `app/engine/account.py::margin_ratio` 同一条公式。
+            #
+            # 在此之前这个字段对实盘恒为 None,而前端的 `marginRatioLevel(null)`
+            # 返回 "safe":**实盘账户的保证金率卡片永远显示"—"且永远是安全色**,
+            # 比没有这张卡片更糟——它在积极地告诉用户"一切正常"。
+            positions = await self.adapter.fetch_positions()
         except ccxt.BaseError as exc:
             raise _wrap_exchange_error(exc) from exc
         return AccountSnapshot(
             equity=balance.total,
             available_margin=balance.free,
             used_margin=balance.used,
-            # ccxt 的 fetchBalance 不统一暴露保证金率——不编造这个数字,
-            # 缺失就是缺失,与 `mark_price`/`liquidation_price` 缺失时
-            # 老实返回 None 是同一个原则。
-            margin_ratio=None,
+            margin_ratio=_account_margin_ratio(positions, equity=balance.total),
         )
 
     async def positions(self) -> list[PositionView]:
@@ -206,8 +232,11 @@ class LiveTradingEngine:
                 isolated_margin=Decimal(0),
                 unrealized_pnl=p.unrealized_pnl,
                 liquidation_price=p.liquidation_price,
-                # 同上,margin_ratio 没有可靠来源,不编造。
-                margin_ratio=None,
+                # 交易所自报(Binance/OKX/Bybit)或按维持保证金推导
+                # (Gate.io,它硬编码 marginRatio=None)——见
+                # `ccxt_adapter._position_margin_ratio`。两家都给不出时
+                # 仍然是 None,不编造。
+                margin_ratio=p.margin_ratio,
             )
             for p in positions
         ]

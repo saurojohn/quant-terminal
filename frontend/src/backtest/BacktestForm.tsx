@@ -407,9 +407,22 @@ export function BacktestForm({
             id="bf-slippage"
             type="text"
             inputMode="decimal"
+            placeholder="如 5 = 万分之五;填 0 表示假设零滑点"
             value={form.slippageBps}
             onChange={(e) => setForm((f) => ({ ...f, slippageBps: e.target.value }))}
           />
+          {formErrors.slippageBps && (
+            <span className="backtest-form-error">{formErrors.slippageBps}</span>
+          )}
+          {/* **0 是一个假设,不是一个中性的默认值。** 它此前是这个表单里
+              唯一不校验、还预填了 0 的执行成本字段——手续费填错会被硬拒,
+              滑点填 0 却一路绿灯。选了 0 就当面说清楚它意味着什么。 */}
+          {form.slippageBps.trim() === "0" && (
+            <span className="backtest-form-warning" data-testid="zero-slippage-warning">
+              零滑点意味着假设每笔都按理想价格成交。换手越高的策略,回测收益
+              因此偏高得越多——结果页的「数据降级记录」里会留下这一条。
+            </span>
+          )}
         </div>
       </fieldset>
 

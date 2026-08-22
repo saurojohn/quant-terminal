@@ -60,7 +60,9 @@ export function PositionsTable({ accountId }: { accountId: number }) {
                   <td>{position.liquidation_price ? num(position.liquidation_price, 2) : "—"}</td>
                   <td
                     className={
-                      ratioLevel !== "safe" ? `paper-positions-ratio--${ratioLevel}` : undefined
+                      ratioLevel === "danger" || ratioLevel === "critical"
+                        ? `paper-positions-ratio--${ratioLevel}`
+                        : undefined
                     }
                   >
                     {pct(position.margin_ratio)}

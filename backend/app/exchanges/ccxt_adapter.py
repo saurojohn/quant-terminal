@@ -153,6 +153,40 @@ _CCXT_ORDER_STATUS = {
 应该用 `filled_qty` 而非这个状态本身去判断到底成交了多少,不能只看状态名。"""
 
 
+def _position_margin_ratio(
+    row: dict[str, Any], maintenance: Decimal | None
+) -> Decimal | None:
+    """从 ccxt 的统一持仓里取出保证金率——**取不到就返回 None,绝不编造**。
+
+    四家的实际情况(实测 ccxt 源码,2026-08):
+
+    | 交易所 | `marginRatio` | 备注 |
+    |---|---|---|
+    | Binance USDM | ✅ | 走 `parse_position_risk`(`fetchPositions` 的默认解析器) |
+    | OKX | ✅ | |
+    | Bybit | ✅ | |
+    | **Gate.io** | ❌ 硬编码 `None` | 但 `maintenanceMargin` 与 `collateral` 都给 |
+
+    所以对 Gate.io ——**本项目的主交易所**——退回到按定义自己算:
+    `维持保证金 / 保证金余额`,与 `app/engine/account.py::margin_ratio`
+    是同一条公式,不是另发明一个近似。
+
+    `collateral <= 0` 时不算:那时"比率"没有意义(除零或符号翻转),与内核
+    那个函数在权益非正时返回 None 是同一个判断。
+    """
+    reported = row.get("marginRatio")
+    if reported is not None:
+        return to_decimal(reported)
+
+    collateral = row.get("collateral")
+    if maintenance is None or collateral is None:
+        return None
+    collateral_value = to_decimal(collateral)
+    if collateral_value <= 0:
+        return None
+    return maintenance / collateral_value
+
+
 def _to_ccxt_order_type(order_type: OrderType) -> str:
     try:
         return _CCXT_ORDER_TYPE[order_type]
@@ -673,6 +707,8 @@ class CcxtAdapter:
         contracts = to_decimal(row.get("contracts") or 0)
         mark_price = row.get("markPrice")
         liquidation_price = row.get("liquidationPrice")
+        raw_maintenance = row.get("maintenanceMargin")
+        maintenance = to_decimal(raw_maintenance) if raw_maintenance is not None else None
         return ExchangePosition(
             symbol=symbol,
             side=PositionSide.LONG if row.get("side") == "long" else PositionSide.SHORT,
@@ -683,6 +719,8 @@ class CcxtAdapter:
             unrealized_pnl=to_decimal(row.get("unrealizedPnl") or 0),
             mark_price=to_decimal(mark_price) if mark_price is not None else None,
             liquidation_price=to_decimal(liquidation_price) if liquidation_price is not None else None,
+            maintenance_margin=maintenance,
+            margin_ratio=_position_margin_ratio(row, maintenance),
         )
 
     async def set_position_mode(self, hedge_mode: bool) -> None:

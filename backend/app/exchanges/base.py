@@ -177,6 +177,18 @@ class ExchangePosition:
     mark_price: Decimal | None
     liquidation_price: Decimal | None
 
+    maintenance_margin: Decimal | None = None
+    """这条持仓当前占用的维持保证金。"""
+
+    margin_ratio: Decimal | None = None
+    """维持保证金 / 保证金余额,与 `app/engine/account.py::margin_ratio`
+    同一个定义(越接近 1 越危险,≥1 触发强平),因此实盘与模拟盘的这个数字
+    可以放在同一列里对比。
+
+    **可空,而且"空"是有意义的**:不是每家交易所都给。取不到时必须是 None
+    而不是 0 —— 0 会被下游读成"离强平极远",是所有取值里最危险的一个误读。
+    """
+
 
 @dataclass(frozen=True)
 class ExchangeOrderAck:

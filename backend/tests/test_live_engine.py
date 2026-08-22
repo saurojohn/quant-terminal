@@ -951,3 +951,87 @@ class TestRefreshAccount:
         with pytest.raises(LiveExchangeUnavailableError) as exc_info:
             await engine.refresh_account()
         assert exc_info.value.is_auth_error is True
+
+
+class TestAccountMarginRatio:
+    """实盘账户的保证金率。
+
+    **此前这个字段对实盘恒为 None**,而前端的 `marginRatioLevel(null)` 返回
+    "safe" —— 保证金率卡片永远显示"—"且永远是安全色。那不是少了一条信息,
+    是在积极地告诉用户"一切正常",比没有这张卡片更糟。
+    """
+
+    async def _engine(self, session: AsyncSession) -> tuple[LiveTradingEngine, FakeLiveAdapter]:
+        account_id = await _seed_live_account(session)
+        await _seed_instrument(session)
+        adapter = FakeLiveAdapter()
+        return await _make_engine(session, account_id, adapter), adapter
+
+    def _position(self, maintenance: Decimal | None) -> ExchangePosition:
+        return ExchangePosition(
+            symbol=SYMBOL, side=PositionSide.LONG, qty=Decimal(1),
+            entry_price=Decimal(60000), leverage=3, unrealized_pnl=Decimal(0),
+            mark_price=Decimal(60000), liquidation_price=Decimal(40000),
+            maintenance_margin=maintenance,
+        )
+
+    async def test_it_is_the_sum_of_maintenance_margins_over_equity(
+        self, db_session: AsyncSession
+    ) -> None:
+        """与 `app/engine/account.py::margin_ratio`(模拟盘/回测用的那个)
+        同一条公式,所以实盘与模拟盘的这个数字可以并排比较。"""
+        engine, adapter = await self._engine(db_session)
+        adapter._balance = ExchangeBalance(
+            currency="USDT", total=Decimal(10000), free=Decimal(8000), used=Decimal(2000)
+        )
+        adapter._positions = [self._position(Decimal(300)), self._position(Decimal(200))]
+
+        snapshot = await engine.account_overview()
+
+        assert snapshot.margin_ratio == Decimal("0.05")  # (300+200)/10000
+
+    async def test_no_positions_means_unknown_not_zero(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**0 会被读成"离强平极远"**,是所有取值里最危险的一个误读。
+        没有持仓时这个比率无从谈起,必须是 None。"""
+        engine, adapter = await self._engine(db_session)
+        adapter._positions = []
+
+        assert (await engine.account_overview()).margin_ratio is None
+
+    async def test_positions_without_maintenance_margin_yield_none(
+        self, db_session: AsyncSession
+    ) -> None:
+        """某些交易所/某些模式下拿不到维持保证金——那时同样是"不知道"。"""
+        engine, adapter = await self._engine(db_session)
+        adapter._positions = [self._position(None)]
+
+        assert (await engine.account_overview()).margin_ratio is None
+
+    async def test_non_positive_equity_yields_none(
+        self, db_session: AsyncSession
+    ) -> None:
+        engine, adapter = await self._engine(db_session)
+        adapter._balance = ExchangeBalance(
+            currency="USDT", total=Decimal(0), free=Decimal(0), used=Decimal(0)
+        )
+        adapter._positions = [self._position(Decimal(300))]
+
+        assert (await engine.account_overview()).margin_ratio is None
+
+    async def test_per_position_ratio_is_passed_through(
+        self, db_session: AsyncSession
+    ) -> None:
+        engine, adapter = await self._engine(db_session)
+        adapter._positions = [
+            ExchangePosition(
+                symbol=SYMBOL, side=PositionSide.LONG, qty=Decimal(1),
+                entry_price=Decimal(60000), leverage=3, unrealized_pnl=Decimal(0),
+                mark_price=Decimal(60000), liquidation_price=Decimal(40000),
+                margin_ratio=Decimal("0.42"),
+            )
+        ]
+
+        views = await engine.positions()
+        assert views[0].margin_ratio == Decimal("0.42")

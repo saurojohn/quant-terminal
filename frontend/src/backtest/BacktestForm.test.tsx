@@ -90,6 +90,8 @@ async function fillMinimumValidForm(): Promise<void> {
   await userEvent.type(screen.getByLabelText("结束日期"), "2024-06-01");
   await userEvent.type(screen.getByLabelText("Maker 费率"), "-0.0001");
   await userEvent.type(screen.getByLabelText("Taker 费率"), "0.00075");
+  // 滑点现在也是必填(此前预填 0 且不校验)——最小可提交表单必须包含它。
+  await userEvent.type(screen.getByLabelText("滑点(bps)"), "5");
   await userEvent.click(screen.getByLabelText("BTC/USDT:USDT"));
 }
 
@@ -281,6 +283,40 @@ describe("<BacktestForm />", () => {
     await userEvent.click(screen.getByRole("button", { name: /开始回测/ }));
 
     await waitFor(() => expect(screen.getByText(/未知合约/)).toBeInTheDocument());
+  });
+});
+
+describe("<BacktestForm /> 滑点", () => {
+  beforeEach(() => {
+    vi.spyOn(apiClient, "fetchStrategies").mockResolvedValue([MOMENTUM, FUNDING_CARRY]);
+    vi.spyOn(apiClient, "fetchInstruments").mockResolvedValue([
+      instrument("gateio", "BTC/USDT:USDT"),
+    ]);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("默认不再预填 0——它必须是一次决定", async () => {
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("滑点(bps)")).toBeInTheDocument());
+    expect(screen.getByLabelText("滑点(bps)")).toHaveValue("");
+  });
+
+  it("填 0 时当面说清楚它意味着什么", async () => {
+    // 值是合法的,所以不是报错——但使用者应当知道自己选了什么。
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("滑点(bps)")).toBeInTheDocument());
+    await userEvent.type(screen.getByLabelText("滑点(bps)"), "0");
+
+    expect(screen.getByTestId("zero-slippage-warning")).toHaveTextContent("理想价格");
+  });
+
+  it("填了正常值就不再提示", async () => {
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("滑点(bps)")).toBeInTheDocument());
+    await userEvent.type(screen.getByLabelText("滑点(bps)"), "5");
+
+    expect(screen.queryByTestId("zero-slippage-warning")).not.toBeInTheDocument();
   });
 });
 

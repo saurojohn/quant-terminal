@@ -31,7 +31,7 @@ export function emptyFormState(): BacktestFormState {
     makerFee: "",
     takerFee: "",
     liquidationFeeRate: "0",
-    slippageBps: "0",
+    slippageBps: "",
   };
 }
 
@@ -69,6 +69,18 @@ export function validateForm(
     errors.takerFee = "必填,且必须是数字";
   }
 
+  // **滑点此前是回测表单里唯一不校验的执行成本字段**:预填 "0"、无 placeholder、
+  // 无校验。而 0 不是一个中性的默认值,它是"假设每笔都按理想价成交"这个
+  // 相当强的假设——换手越高的策略,回测收益因此偏高得越多。
+  // 现在要求显式填写(可以填 0,但那必须是一次决定,不是一个没人看见的默认)。
+  const slippage = Number(state.slippageBps);
+  if (state.slippageBps.trim() === "" || !Number.isFinite(slippage)) {
+    errors.slippageBps = "必填,且必须是数字(填 0 表示假设零滑点)";
+  } else if (slippage < 0) {
+    // 负滑点 = 每笔都成交在比预期更好的价格上,那不是保守估计,是白送。
+    errors.slippageBps = "不能为负——负滑点意味着每笔都成交在更好的价格上";
+  }
+
   return errors;
 }
 
@@ -99,7 +111,7 @@ export function buildRequest(state: BacktestFormState): BacktestCreate {
       liquidation_fee_rate: state.liquidationFeeRate.trim() === "" ? "0" : state.liquidationFeeRate,
     },
     slippage_config: {
-      bps: state.slippageBps.trim() === "" ? "0" : state.slippageBps,
+      bps: state.slippageBps,
     },
   };
 }

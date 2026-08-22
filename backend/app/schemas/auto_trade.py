@@ -65,6 +65,35 @@ class SkippedAdjustmentOut(BaseModel):
     achieved_weight: Decimal
 
 
+class ScoreSummaryOut(BaseModel):
+    """一轮打分的摘要。原始打分不进列表接口——一个 100 标的的池子 × 50 轮
+    就是 5000 个浮点数,而列表页只需要"这一轮大致是什么形状"。要看逐个
+    标的的分,走 `/runs/{run_id}/scores`。"""
+
+    universe_size: int
+    selected_size: int
+    selected_mean: float
+    universe_mean: float
+    edge: float
+    dispersion: float
+    top_symbol: str
+    top_score: float
+    bottom_symbol: str
+    bottom_score: float
+
+
+class RunScoresOut(BaseModel):
+    """某一轮的原始打分,按分数降序。"""
+
+    run_id: int
+    ts: datetime
+    model_id: int | None
+    selected: list[str]
+    """这一轮进了组合的标的——看分数时要能一眼分出哪些被选中了。"""
+
+    scores: list[tuple[str, float]]
+
+
 class AutoTradeRunOut(BaseModel):
     id: int
     account_id: int
@@ -76,3 +105,7 @@ class AutoTradeRunOut(BaseModel):
     order_count: int
     error: str | None
     created_at: datetime
+    model_id: int | None = None
+    score_summary: ScoreSummaryOut | None = None
+    """为 None 表示这一轮压根没走到打分那一步(标的池为空/模型不可用/熔断),
+    与"打了分但都是 0"是两回事。"""

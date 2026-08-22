@@ -359,6 +359,95 @@ class TestListRuns:
         assert len(body) == 1
         assert body[0]["order_count"] == 1
 
+    async def test_a_run_that_never_scored_says_so_instead_of_faking_zeros(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """标的池为空、熔断这些轮次压根没走到打分那一步——给它们编一个
+        全 0 的摘要,会和"模型正常工作但此刻没有观点"混成一回事。"""
+        from app.repositories.auto_trade import AutoTradeRepository
+
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+        await client.put(f"/api/paper/accounts/{account_id}/auto-trade", json=_valid_body(model_id, universe_id))
+
+        run = await AutoTradeRepository(db_session).record_run(
+            account_id, ts=T0, target_weights={}, achieved_weights={},
+            skipped=[], scaled_down=None, order_count=0, error="标的池为空",
+        )
+        await db_session.commit()
+
+        body = (await client.get(f"/api/paper/accounts/{account_id}/auto-trade/runs")).json()
+        assert body[0]["score_summary"] is None
+
+        # 409 而不是 404:这一轮确实存在,只是没有分可看——两件事得分得清。
+        detail = await client.get(
+            f"/api/paper/accounts/{account_id}/auto-trade/runs/{run.id}/scores"
+        )
+        assert detail.status_code == 409
+
+    async def test_summarises_the_scores_and_serves_the_raw_ones_separately(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """列表页给形状,详情页给原始分。一个 100 标的的池子 × 50 轮就是
+        5000 个浮点数,不该塞进列表接口。"""
+        from app.repositories.auto_trade import AutoTradeRepository
+
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+        await client.put(f"/api/paper/accounts/{account_id}/auto-trade", json=_valid_body(model_id, universe_id))
+
+        run = await AutoTradeRepository(db_session).record_run(
+            account_id, ts=T0, target_weights={"BTC": "1"}, achieved_weights={"BTC": "1"},
+            skipped=[], scaled_down=None, order_count=1, error=None,
+            scores={"BTC": 0.9, "ETH": 0.1, "SOL": -0.4}, model_id=model_id,
+        )
+        await db_session.commit()
+
+        body = (await client.get(f"/api/paper/accounts/{account_id}/auto-trade/runs")).json()
+        summary = body[0]["score_summary"]
+        assert summary["universe_size"] == 3
+        assert summary["selected_size"] == 1
+        assert summary["top_symbol"] == "BTC"
+        assert summary["bottom_symbol"] == "SOL"
+        assert body[0]["model_id"] == model_id
+        # 列表接口不带原始打分。
+        assert "scores" not in body[0]
+
+        detail = await client.get(
+            f"/api/paper/accounts/{account_id}/auto-trade/runs/{run.id}/scores"
+        )
+        assert detail.status_code == 200
+        payload = detail.json()
+        # 落选的分同样要给出来——没有它们就答不出"第 2 名差多少"。
+        assert [row[0] for row in payload["scores"]] == ["BTC", "ETH", "SOL"]
+        assert payload["selected"] == ["BTC"]
+        assert payload["model_id"] == model_id
+
+    async def test_a_run_belonging_to_another_account_is_not_readable(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """只按 run_id 查的话,任何知道 id 的人都能读到别人账户的调仓决策。"""
+        from app.repositories.auto_trade import AutoTradeRepository
+
+        user = await seed_default_user(db_session)
+        mine = await _make_account(db_session, user.id)
+        theirs = await _make_account(db_session, user.id)
+        run = await AutoTradeRepository(db_session).record_run(
+            theirs, ts=T0, target_weights={"BTC": "1"}, achieved_weights={"BTC": "1"},
+            skipped=[], scaled_down=None, order_count=1, error=None,
+            scores={"BTC": 0.9}, model_id=None,
+        )
+        await db_session.commit()
+
+        response = await client.get(
+            f"/api/paper/accounts/{mine}/auto-trade/runs/{run.id}/scores"
+        )
+        assert response.status_code == 404
+
 
 # 跨用户越权测试(GET/PUT/DELETE/reset-kill-switch 四个端点)在
 # `test_auth.py::TestCrossUserIsolation::test_user_cannot_touch_another_users_auto_trade_config`

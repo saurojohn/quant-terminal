@@ -194,7 +194,12 @@ class AutoTradeRepository:
         scaled_down: Decimal | None,
         order_count: int,
         error: str | None,
+        scores: dict[str, float] | None = None,
+        model_id: int | None = None,
     ) -> AutoTradeRun:
+        # `scores`/`model_id` 默认 None:标的池为空、模型加载失败、熔断触发
+        # 这些轮次根本没走到打分那一步,写一个空字典会让"打了分但都是 0"
+        # 和"压根没打分"混成一回事。
         run = AutoTradeRun(
             account_id=account_id,
             ts=ts,
@@ -204,10 +209,22 @@ class AutoTradeRepository:
             scaled_down=scaled_down,
             order_count=order_count,
             error=error,
+            scores=scores,
+            model_id=model_id,
         )
         self.session.add(run)
         await self.session.flush()
         return run
+
+    async def get_run(self, account_id: int, run_id: int) -> AutoTradeRun | None:
+        """按 `(account_id, run_id)` 取,不是只按 `run_id`——少了账户这一半,
+        任何知道 id 的用户都能读到别人账户的调仓记录。"""
+        result = await self.session.execute(
+            select(AutoTradeRun).where(
+                AutoTradeRun.id == run_id, AutoTradeRun.account_id == account_id
+            )
+        )
+        return result.scalar_one_or_none()
 
     async def list_runs(self, account_id: int, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[AutoTradeRun]:
         result = await self.session.execute(

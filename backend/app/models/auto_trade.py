@@ -140,6 +140,22 @@ class AutoTradeRun(Base):
 
     scaled_down: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
     order_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    """这一轮模型对**全池**每个标的打的分,不只是被选中的那几个。
+
+    没有它,审计行只能回答"买了什么",答不出"为什么是它"——top-N 排名永远
+    会挑满一个组合,哪怕模型对全池都毫无信心。落选的那些分同样要留,不然
+    看不出第 4 名和第 3 名到底差了多少。
+
+    为 `None` 表示这一轮压根没走到打分那一步(标的池为空/模型加载失败/
+    熔断),与"打了分但全是 0"是两回事。"""
+
+    model_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    """打出这批分的模型。`AutoTradeConfig.model_id` 随时可改,不在这里存一份
+    的话,改完之后所有历史审计行就说不清当初是哪个模型的判断了。
+
+    **故意不建外键**:审计流水不该因为模型被删就跟着消失。"""
+
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     """非空时表示这次 tick 是"预期内跳过"(标的池为空/模型不可用/还没到
     调仓间隔)或触发熔断的那次失败——两者的区分不落在这一行,落在

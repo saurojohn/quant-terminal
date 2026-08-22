@@ -266,6 +266,19 @@ export interface SkippedAdjustmentOut {
   achieved_weight: string;
 }
 
+export interface ScoreSummaryOut {
+  universe_size: number;
+  selected_size: number;
+  selected_mean: number;
+  universe_mean: number;
+  edge: number;
+  dispersion: number;
+  top_symbol: string;
+  top_score: number;
+  bottom_symbol: string;
+  bottom_score: number;
+}
+
 export interface AutoTradeRunOut {
   id: number;
   account_id: number;
@@ -277,6 +290,13 @@ export interface AutoTradeRunOut {
   order_count: number;
   error: string | null;
   created_at: string;
+  model_id: number | null;
+  /** 为 null 表示这一轮压根没走到打分那一步(标的池为空/模型不可用/熔断),
+   * 与"打了分但都是 0"是两回事。
+   *
+   * 声明成可选:滚动发布期间前端可能打到还没升级的后端实例,那时这个字段
+   * 整个不存在。渲染处按 falsy 判断,不要用 `=== null`。 */
+  score_summary?: ScoreSummaryOut | null;
 }
 
 /** 提交结果不确定、需要人去交易所后台核对的订单(实盘)。

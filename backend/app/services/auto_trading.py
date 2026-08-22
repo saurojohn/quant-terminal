@@ -137,6 +137,15 @@ class AutoTradingTickResult:
     scaled_down: Decimal | None = None
     order_count: int = 0
 
+    scores: dict[str, float] = field(default_factory=dict)
+    """模型对**全池**每个标的打的分,不只是被选中的那几个。
+
+    落选的分同样要带出去:没有它们,审计行答不出"第 4 名和第 3 名差多少",
+    也就分不清这一轮是模型真的看好前三名,还是它们只是最不烂的那几个。"""
+
+    model_id: int | None = None
+    """打出这批分的模型。配置里的 `model_id` 随时可改,审计行得自解释。"""
+
 
 def _rank_targets(
     scores: dict[str, float], *, top_n: int, allow_short: bool
@@ -341,6 +350,8 @@ async def run_auto_trading_tick(
         skipped=_skipped_to_json(plan),
         scaled_down=plan.scaled_down,
         order_count=order_count,
+        scores=scores,
+        model_id=config.model_id,
     )
 
 

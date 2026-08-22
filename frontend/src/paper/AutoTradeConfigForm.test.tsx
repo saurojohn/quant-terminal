@@ -38,6 +38,7 @@ function run(overrides: Partial<AutoTradeRunOut> = {}): AutoTradeRunOut {
     id: 1, account_id: 51, ts: "2026-08-11T13:30:00Z",
     target_weights: { "ETH/USDT:USDT": "1" }, achieved_weights: { "ETH/USDT:USDT": "0.9" },
     skipped: [], scaled_down: "0.9", order_count: 1, error: null, created_at: "2026-08-11T13:30:01Z",
+    model_id: 4, score_summary: null,
     ...overrides,
   };
 }
@@ -130,6 +131,83 @@ describe("<AutoTradeConfigForm />", () => {
 
     await waitFor(() => expect(screen.getByText("最近调仓记录")).toBeInTheDocument());
     expect(screen.getByText(/ETH\/USDT:USDT: 100.00%/)).toBeInTheDocument();
+  });
+
+  describe("打分留痕", () => {
+    const scored = (top: number) => ({
+      universe_size: 2, selected_size: 1, selected_mean: top, universe_mean: top - 0.00005,
+      edge: 0.00005, dispersion: 0.00005,
+      top_symbol: "ETH/USDT:USDT", top_score: top,
+      bottom_symbol: "BTC/USDT:USDT", bottom_score: top - 0.0001,
+    });
+
+    it("全池最高分为负时给出提示——满仓组合掩盖了这件事", async () => {
+      // 真实数据里出现过:两个标的分别 -0.00113 / -0.00123,模型预测都要跌,
+      // 而目标权重那一列只会告诉你"做多 ETH 100%"。
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config({ allow_short: false }));
+      vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([
+        run({ score_summary: scored(-0.0011308402107015631) }),
+      ]);
+
+      renderForm();
+
+      await waitFor(() => expect(screen.getByText("全池最高分为负")).toBeInTheDocument());
+    });
+
+    it("最高分为正时不提示", async () => {
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config({ allow_short: false }));
+      vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([
+        run({ score_summary: scored(0.0031) }),
+      ]);
+
+      renderForm();
+
+      await waitFor(() => expect(screen.getByText("最近调仓记录")).toBeInTheDocument());
+      expect(screen.queryByText("全池最高分为负")).not.toBeInTheDocument();
+    });
+
+    it("开了做空就不提示——拿负分标的做空正是策略的本意", async () => {
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config({ allow_short: true }));
+      vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([
+        run({ score_summary: scored(-0.0011) }),
+      ]);
+
+      renderForm();
+
+      await waitFor(() => expect(screen.getByText("最近调仓记录")).toBeInTheDocument());
+      expect(screen.queryByText("全池最高分为负")).not.toBeInTheDocument();
+    });
+
+    it("后端还没升级、字段整个缺失时也不白屏", async () => {
+      // 滚动发布期间前端会打到旧实例。实测过一次:严格判 `=== null` 让
+      // undefined 漏进格式化函数,整页白屏。
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config());
+      const legacy = run();
+      delete (legacy as { score_summary?: unknown }).score_summary;
+      vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([legacy]);
+
+      renderForm();
+
+      await waitFor(() => expect(screen.getByText("最近调仓记录")).toBeInTheDocument());
+      expect(screen.queryByText(/\d+ 选 \d+/)).not.toBeInTheDocument();
+    });
+
+    it("没走到打分那一步的轮次显示「—」,不显示一个编出来的摘要", async () => {
+      stubDeps();
+      vi.spyOn(apiClient, "fetchAutoTradeConfig").mockResolvedValue(config());
+      vi.spyOn(apiClient, "fetchAutoTradeRuns").mockResolvedValue([
+        run({ score_summary: null, error: "标的池为空" }),
+      ]);
+
+      renderForm();
+
+      await waitFor(() => expect(screen.getByText("标的池为空")).toBeInTheDocument());
+      expect(screen.queryByText(/\d+ 选 \d+/)).not.toBeInTheDocument();
+    });
   });
 
   describe("实盘账户(实盘 Phase 4)", () => {

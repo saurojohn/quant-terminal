@@ -1075,6 +1075,7 @@ async def _run_auto_trading(
                 achieved_weights=_weights_to_json(result.achieved_weights),
                 skipped=result.skipped, scaled_down=result.scaled_down,
                 order_count=result.order_count, error=None,
+                scores=result.scores, model_id=result.model_id,
             )
             await auto_repo.update_last_run_at(account_id, resolved_now)
             await session.commit()

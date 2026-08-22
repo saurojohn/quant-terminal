@@ -16,6 +16,7 @@ import {
   validateAutoTradeForm,
   type AutoTradeFormState,
 } from "./autoTradeFormState";
+import { formatScoreSummary, predictsLossOnEverything } from "./scoreSummary";
 import "./AutoTradeConfigForm.css";
 
 const INTERVALS = ["15m", "30m", "1h", "4h", "8h", "1d"] as const;
@@ -378,6 +379,7 @@ export function AutoTradeConfigForm({
                 <th>时间</th>
                 <th>目标权重</th>
                 <th>实际权重</th>
+                <th>打分</th>
                 <th>缩减比例</th>
                 <th>订单数</th>
                 <th>备注</th>
@@ -396,6 +398,28 @@ export function AutoTradeConfigForm({
                     {Object.entries(run.achieved_weights)
                       .map(([symbol, weight]) => `${symbol}: ${fmtPct(weight)}`)
                       .join(", ") || "—"}
+                  </td>
+                  <td>
+                    {/* 用 falsy 判断而不是 `=== null`:字段**缺失**(比如前端
+                        比后端新、或滚动发布期间打到了旧实例)会是 undefined,
+                        严格判 null 会让它漏进下面的格式化函数,整页白屏。
+                        一个多出来的字段不该有这种杀伤力。 */}
+                    {!run.score_summary ? (
+                      // 这一轮没走到打分那一步,与"打了分但都是 0"是两回事。
+                      "—"
+                    ) : (
+                      <>
+                        {formatScoreSummary(run.score_summary)}
+                        {predictsLossOnEverything(run.score_summary, configQuery.data?.allow_short ?? false) && (
+                          <span
+                            className="auto-trade-form-run-warning"
+                            title="模型对全池所有标的的预测都是负收益,但 top-N 排名仍然排出了一个满仓组合。要避免这种「没有机会也满仓换手」的情况,需要一条最低分门槛。"
+                          >
+                            全池最高分为负
+                          </span>
+                        )}
+                      </>
+                    )}
                   </td>
                   <td>{run.scaled_down ? fmtPct(run.scaled_down) : "—"}</td>
                   <td>{run.order_count}</td>

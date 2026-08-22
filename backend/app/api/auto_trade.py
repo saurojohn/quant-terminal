@@ -6,6 +6,7 @@
 """
 
 from collections.abc import AsyncIterator
+from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,14 +15,21 @@ from app.api.paper import authorize_account
 from app.auth.dependencies import build_current_user_dependency
 from app.db import get_session
 from app.domain.enums import AccountMode, MarginMode
-from app.models.auto_trade import AutoTradeConfig
+from app.models.auto_trade import AutoTradeConfig, AutoTradeRun
 from app.models.ml import MLModelStatus
 from app.models.user import User
 from app.repositories.auto_trade import AutoTradeRepository
 from app.repositories.ml_model import MLModelRunRepository
 from app.repositories.trading import TradingRepository
 from app.repositories.universe import UniverseRepository
-from app.schemas.auto_trade import AutoTradeConfigIn, AutoTradeConfigOut, AutoTradeRunOut
+from app.schemas.auto_trade import (
+    AutoTradeConfigIn,
+    AutoTradeConfigOut,
+    AutoTradeRunOut,
+    RunScoresOut,
+    ScoreSummaryOut,
+)
+from app.services.score_audit import summarise
 
 router = APIRouter(prefix="/api/paper", tags=["auto-trade"])
 
@@ -188,6 +196,13 @@ async def reset_kill_switch(
     return _to_config_out(config)
 
 
+def _score_summary(run: AutoTradeRun) -> ScoreSummaryOut | None:
+    if run.scores is None:
+        return None
+    summary = summarise(run.scores, sorted(run.target_weights))
+    return None if summary is None else ScoreSummaryOut(**asdict(summary))
+
+
 @router.get("/accounts/{account_id}/auto-trade/runs", response_model=list[AutoTradeRunOut])
 async def list_auto_trade_runs(
     account_id: int,
@@ -201,6 +216,39 @@ async def list_auto_trade_runs(
             id=r.id, account_id=r.account_id, ts=r.ts, target_weights=r.target_weights,
             achieved_weights=r.achieved_weights, skipped=r.skipped, scaled_down=r.scaled_down,
             order_count=r.order_count, error=r.error, created_at=r.created_at,
+            model_id=r.model_id, score_summary=_score_summary(r),
         )
         for r in runs
     ]
+
+
+@router.get(
+    "/accounts/{account_id}/auto-trade/runs/{run_id}/scores",
+    response_model=RunScoresOut,
+)
+async def get_auto_trade_run_scores(
+    account_id: int,
+    run_id: int,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> RunScoresOut:
+    """某一轮对**全池**的原始打分,按分数降序。
+
+    列表接口只给摘要——原始打分是"想弄明白第 4 名和第 3 名差多少"时才需要
+    的东西,那正是决定要不要加一条最低分门槛的依据。
+    """
+    await authorize_account(account_id, session, user.id)
+    run = await AutoTradeRepository(session).get_run(account_id, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+    if run.scores is None:
+        # 404 会让人以为记录本身不存在。这一轮确实存在,只是它在打分之前
+        # 就跳过了——这两件事得分得清。
+        raise HTTPException(status_code=409, detail="这一轮没有走到打分那一步,没有可查看的分数")
+    return RunScoresOut(
+        run_id=run.id,
+        ts=run.ts,
+        model_id=run.model_id,
+        selected=sorted(run.target_weights),
+        scores=sorted(run.scores.items(), key=lambda kv: (-kv[1], kv[0])),
+    )

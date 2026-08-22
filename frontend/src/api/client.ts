@@ -38,6 +38,7 @@ import type {
   PendingOrderOut,
   PositionOut,
   ReconciliationBreakOut,
+  ThresholdPreviewOut,
   TestConnectionOut,
 } from "../paper/types";
 import type {
@@ -432,6 +433,12 @@ export function acknowledgeReconciliationBreak(
   return postJSON<ReconciliationBreakOut>(
     `/api/paper/accounts/${accountId}/reconciliation/breaks/${breakId}/acknowledge`,
     { note },
+  );
+}
+
+export function fetchThresholdPreview(accountId: number): Promise<ThresholdPreviewOut> {
+  return getJSON<ThresholdPreviewOut>(
+    `/api/paper/accounts/${accountId}/auto-trade/threshold-preview`,
   );
 }
 

@@ -449,6 +449,104 @@ class TestListRuns:
         assert response.status_code == 404
 
 
+class TestThresholdPreview:
+    """门槛该定在多少——拿账户自己的历史打分回答,而不是让人凭一句
+    "实测在 1e-3 量级"去猜。"""
+
+    async def _setup(self, client: AsyncClient, db_session: AsyncSession) -> tuple[int, int]:
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+        body = {**_valid_body(model_id, universe_id), "top_n": 1, "allow_short": False}
+        await client.put(f"/api/paper/accounts/{account_id}/auto-trade", json=body)
+        return account_id, model_id
+
+    async def test_no_scored_history_says_so_instead_of_an_empty_table(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """打分留痕是最近才加的,在那之前的调仓记录里没有分数。空表会让人
+        以为"算出来就是没有影响"。"""
+        account_id, _ = await self._setup(client, db_session)
+
+        response = await client.get(
+            f"/api/paper/accounts/{account_id}/auto-trade/threshold-preview"
+        )
+        assert response.status_code == 200
+        assert response.json() == {"outcomes": [], "scored_runs": 0}
+
+    async def test_replays_the_stored_scores(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        from app.repositories.auto_trade import AutoTradeRepository
+
+        account_id, model_id = await self._setup(client, db_session)
+        repo = AutoTradeRepository(db_session)
+        # 六轮:看多的和看空的都有,门槛拉高时后者必然先被拦掉。
+        # 轮数要过 `MIN_SCORED_ROUNDS`——一两轮历史回答不了"这个门槛好不好"。
+        history = [
+            {"A": 0.9, "B": 0.5}, {"A": -0.1, "B": -0.2}, {"A": 0.6, "B": 0.2},
+            {"A": 0.1, "B": -0.3}, {"A": 0.8, "B": 0.4}, {"A": -0.4, "B": -0.6},
+        ]
+        for index, scores in enumerate(history):
+            await repo.record_run(
+                account_id, ts=T0 + index * HOUR, target_weights={"A": "1"},
+                achieved_weights={"A": "1"}, skipped=[], scaled_down=None,
+                order_count=1, error=None, scores=scores, model_id=model_id,
+            )
+        await db_session.commit()
+
+        body = (
+            await client.get(f"/api/paper/accounts/{account_id}/auto-trade/threshold-preview")
+        ).json()
+        assert body["scored_runs"] == 6
+        assert body["outcomes"], "有足够历史就该给出候选门槛"
+        # 门槛越高敞口越小——门槛只该减少敞口,增加的那一刻它就从风控变成
+        # 了加杠杆。
+        grosses = [o["avg_gross"] for o in body["outcomes"]]
+        assert grosses == sorted(grosses, reverse=True)
+
+    async def test_runs_without_scores_are_skipped_not_counted_as_zero(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """熔断、标的池为空那些轮次没有打分。把它们当成"全 0 分"会让每个
+        门槛看起来都拦掉一大片。"""
+        from app.repositories.auto_trade import AutoTradeRepository
+
+        account_id, model_id = await self._setup(client, db_session)
+        repo = AutoTradeRepository(db_session)
+        await repo.record_run(
+            account_id, ts=T0, target_weights={}, achieved_weights={}, skipped=[],
+            scaled_down=None, order_count=0, error="标的池为空",
+        )
+        await repo.record_run(
+            account_id, ts=T0 + HOUR, target_weights={"A": "1"}, achieved_weights={"A": "1"},
+            skipped=[], scaled_down=None, order_count=1, error=None,
+            scores={"A": 0.9, "B": 0.5}, model_id=model_id,
+        )
+        await db_session.commit()
+
+        body = (
+            await client.get(f"/api/paper/accounts/{account_id}/auto-trade/threshold-preview")
+        ).json()
+        assert body["scored_runs"] == 1
+        # 一轮不够回放,但 `scored_runs` 仍要如实说出来——界面据此告诉用户
+        # "还需要多跑几轮",而不是显示一张空表让人以为算出来就是没影响。
+        assert body["outcomes"] == []
+
+    async def test_no_config_is_a_404(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`top_n`/`allow_short` 都来自配置——没有配置就无从回放。"""
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+
+        response = await client.get(
+            f"/api/paper/accounts/{account_id}/auto-trade/threshold-preview"
+        )
+        assert response.status_code == 404
+
+
 # 跨用户越权测试(GET/PUT/DELETE/reset-kill-switch 四个端点)在
 # `test_auth.py::TestCrossUserIsolation::test_user_cannot_touch_another_users_auto_trade_config`
 # 里——那边用的是真实多用户模式 + 真实 token,不是单用户模式下没法伪造出

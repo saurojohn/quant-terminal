@@ -17,6 +17,7 @@ import {
   type AutoTradeFormState,
 } from "./autoTradeFormState";
 import { formatScoreSummary, predictsLossOnEverything } from "./scoreSummary";
+import { ThresholdPreview } from "./ThresholdPreview";
 import "./AutoTradeConfigForm.css";
 
 const INTERVALS = ["15m", "30m", "1h", "4h", "8h", "1d"] as const;
@@ -298,6 +299,7 @@ export function AutoTradeConfigForm({
               分数低于门槛的相反数。打分实测在 1e-3 量级。
             </span>
             {errors.minScore && <span className="auto-trade-form-error">{errors.minScore}</span>}
+            <ThresholdPreview accountId={accountId} />
           </div>
 
           {isLive && (

@@ -386,3 +386,19 @@ export interface ReconciliationBreakOut {
   resolution_note: string | null;
   acknowledged_delta: string | null;
 }
+
+/** 一个候选门槛在这个账户历史上的表现。 */
+export interface ThresholdOutcomeOut {
+  threshold: number;
+  rounds: number;
+  flat_rounds: number;
+  /** 平均总敞口,1.0 表示满仓。 */
+  avg_gross: number;
+}
+
+export interface ThresholdPreviewOut {
+  outcomes: ThresholdOutcomeOut[];
+  /** 有打分记录的轮数。`outcomes` 为空时,这个数说明是"还没跑够"还是
+   * "跑够了但没有可区分的候选"。 */
+  scored_runs: number;
+}

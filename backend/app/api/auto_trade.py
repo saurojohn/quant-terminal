@@ -28,8 +28,14 @@ from app.schemas.auto_trade import (
     AutoTradeRunOut,
     RunScoresOut,
     ScoreSummaryOut,
+    ThresholdOutcomeOut,
+    ThresholdPreviewOut,
 )
 from app.services.score_audit import summarise
+from app.services.threshold_preview import preview
+
+THRESHOLD_PREVIEW_RUNS = 500
+"""门槛回放最多看多少轮历史。500 轮在 1 小时调仓间隔下约等于三周。"""
 
 router = APIRouter(prefix="/api/paper", tags=["auto-trade"])
 
@@ -222,6 +228,43 @@ async def list_auto_trade_runs(
         )
         for r in runs
     ]
+
+
+@router.get(
+    "/accounts/{account_id}/auto-trade/threshold-preview",
+    response_model=ThresholdPreviewOut,
+)
+async def get_threshold_preview(
+    account_id: int,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> ThresholdPreviewOut:
+    """最低分门槛该定在多少——拿这个账户自己的历史打分回答。
+
+    表单上只能写一句"打分实测在 1e-3 量级",而那是我在某一个账户上看到的
+    数字;换个模型、换个目标变量就完全不是那个尺度。让人凭一句话去猜一个
+    直接决定要不要下单的阈值,等于把这个功能的成败押在猜得准不准上。
+
+    **回放走的是实盘那条路径本身**(`rank_targets`),不是另写一份"差不多"
+    的算法——各写一份的话,两边一旦有差异,这张表就是在一个人会照着它设
+    风控参数的地方骗人。
+    """
+    await authorize_account(account_id, session, user.id)
+    repo = AutoTradeRepository(session)
+    config = await repo.get_config(account_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail="自动调仓配置不存在")
+
+    # **显式给一个比列表页大得多的窗口。** `list_runs` 默认只取 50 轮,那是
+    # 给"最近调仓记录"表格用的;拿它来回放会把更早的历史悄悄丢掉,而回放
+    # 的价值恰恰随历史长度上升。用了几轮由 `scored_runs` 如实报出来。
+    runs = await repo.list_runs(account_id, limit=THRESHOLD_PREVIEW_RUNS)
+    history = [run.scores for run in runs if run.scores]
+    outcomes = preview(history, top_n=config.top_n, allow_short=config.allow_short)
+    return ThresholdPreviewOut(
+            outcomes=[ThresholdOutcomeOut(**asdict(o)) for o in outcomes],
+        scored_runs=len(history),
+    )
 
 
 @router.get(

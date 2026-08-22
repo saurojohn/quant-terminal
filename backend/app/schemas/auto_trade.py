@@ -105,6 +105,28 @@ class RunScoresOut(BaseModel):
     scores: list[tuple[str, float]]
 
 
+class ThresholdOutcomeOut(BaseModel):
+    """一个候选门槛在这个账户历史上的表现。"""
+
+    threshold: float
+    rounds: int
+    flat_rounds: int
+    avg_gross: float
+
+
+class ThresholdPreviewOut(BaseModel):
+    """把候选门槛拿到历史打分上重放的结果。
+
+    `outcomes` 为空表示还没有可回放的历史——打分留痕是最近才加的,在那之前
+    的调仓记录里没有分数。这时界面该说"还没有足够的历史",而不是显示一张
+    空表让人以为算出来就是没有影响。
+    """
+
+    outcomes: list[ThresholdOutcomeOut]
+    scored_runs: int
+    """有打分记录的轮数。"""
+
+
 class AutoTradeRunOut(BaseModel):
     id: int
     account_id: int

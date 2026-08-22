@@ -101,7 +101,7 @@ class AutoTradeConfigSnapshot:
     min_score: Decimal | None = None
     """最低分门槛,`None` 表示关闭(默认)。
 
-    见 `_rank_targets`:top-N 排名永远会挑满一个组合,哪怕模型对全池都是
+    见 `rank_targets`:top-N 排名永远会挑满一个组合,哪怕模型对全池都是
     负预测。开着这个门槛时,分数不够的名额留成现金而不是摊给够格的那几个。
     """
 
@@ -158,7 +158,7 @@ class AutoTradingTickResult:
     """打出这批分的模型。配置里的 `model_id` 随时可改,审计行得自解释。"""
 
 
-def _rank_targets(
+def rank_targets(
     scores: dict[str, float],
     *,
     top_n: int,
@@ -301,7 +301,7 @@ async def run_auto_trading_tick(
         raise AutoTradingSkipped("模型对当前标的池全部打不出分")
 
     min_score = None if config.min_score is None else float(config.min_score)
-    targets = _rank_targets(
+    targets = rank_targets(
         scores, top_n=config.top_n, allow_short=config.allow_short, min_score=min_score
     )
     if not targets and min_score is not None:

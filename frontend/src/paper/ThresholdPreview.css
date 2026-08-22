@@ -1,0 +1,70 @@
+.threshold-preview {
+  margin-top: 0.4rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 5px;
+  background: #131313;
+  border: 1px solid #2a2a2a;
+}
+
+.threshold-status,
+.threshold-intro,
+.threshold-hint {
+  margin: 0;
+  color: #888;
+  font-size: 0.74rem;
+  line-height: 1.7;
+}
+
+.threshold-intro strong {
+  color: #ddd;
+}
+
+.threshold-hint {
+  margin-top: 0.4rem;
+  color: #777;
+}
+
+.threshold-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.35rem;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.threshold-table th,
+.threshold-table td {
+  text-align: right;
+  padding: 0.2rem 0.45rem;
+  border-bottom: 1px solid #222;
+}
+
+.threshold-table thead th {
+  color: #777;
+  font-weight: 500;
+}
+
+.threshold-value {
+  text-align: left !important;
+  color: #ccc;
+}
+
+/* 「只做预测会涨的」——0 这一行的含义不随打分尺度变化,值得标出来。 */
+.threshold-note {
+  margin-left: 0.4rem;
+  padding: 0.02rem 0.3rem;
+  border-radius: 3px;
+  background: #14261a;
+  border: 1px solid #2a5236;
+  color: #86d3a0;
+  font-size: 0.66rem;
+}
+
+.threshold-flat {
+  color: #e8c66a;
+}
+
+.threshold-verdict {
+  text-align: left !important;
+  color: #777;
+}

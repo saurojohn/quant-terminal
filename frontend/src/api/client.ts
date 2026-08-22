@@ -17,6 +17,7 @@ import type {
 } from "../backtest/types";
 import type {
   AccountCreate,
+  AccountEquityPointOut,
   AttentionOrderOut,
   AccountOut,
   AutoTradeConfigIn,
@@ -31,6 +32,8 @@ import type {
   OrderCreate,
   OrderOut,
   OrderPreviewOut,
+  EmergencyCloseAllOut,
+  EmergencyStopAllOut,
   PendingOrderOut,
   PositionOut,
   TestConnectionOut,
@@ -215,6 +218,28 @@ export function fetchBacktests(): Promise<BacktestSummaryOut[]> {
 
 export function fetchOrdersNeedingAttention(accountId: number): Promise<AttentionOrderOut[]> {
   return getJSON<AttentionOrderOut[]>(`/api/paper/accounts/${accountId}/orders/attention`);
+}
+
+export function fetchEquityHistory(
+  accountId: number,
+  days = 30,
+): Promise<AccountEquityPointOut[]> {
+  return getJSON<AccountEquityPointOut[]>(
+    `/api/paper/accounts/${accountId}/equity-history`,
+    { days },
+  );
+}
+
+export function emergencyStopAll(): Promise<EmergencyStopAllOut> {
+  return postJSON<EmergencyStopAllOut>("/api/emergency/stop-all", {});
+}
+
+export function emergencyCloseAll(accountId: number): Promise<EmergencyCloseAllOut> {
+  // confirm 是后端要求的最后一道闸——一个误发的 POST 不该能平掉一个账户。
+  return postJSON<EmergencyCloseAllOut>(
+    `/api/emergency/accounts/${accountId}/close-all`,
+    { confirm: "CLOSE" },
+  );
 }
 
 export function createSweep(body: SweepCreate): Promise<SweepSummaryOut> {

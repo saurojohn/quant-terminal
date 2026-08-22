@@ -12,6 +12,8 @@ export interface AutoTradeFormState {
   marginBuffer: string;
   minWeightChange: string;
   maxNotionalPerTick: string;
+  maxDrawdownPct: string;
+  maxDailyLossPct: string;
   /** 空字符串 = 未设置(`buildAutoTradeConfigIn` 转成 `null`)——模拟盘
    * 账户允许留空,实盘账户 `enabled=true` 时后端会拒绝,见
    * `validateAutoTradeForm` 的 `isLive` 分支。 */
@@ -32,6 +34,8 @@ export function emptyAutoTradeFormState(): AutoTradeFormState {
     marginBuffer: "0.10",
     minWeightChange: "0.005",
     maxNotionalPerTick: "",
+    maxDrawdownPct: "",
+    maxDailyLossPct: "",
   };
 }
 
@@ -48,6 +52,8 @@ export function stateFromConfig(config: AutoTradeConfigOut): AutoTradeFormState 
     marginBuffer: config.margin_buffer,
     minWeightChange: config.min_weight_change,
     maxNotionalPerTick: config.max_notional_per_tick ?? "",
+    maxDrawdownPct: config.max_drawdown_pct ?? "",
+    maxDailyLossPct: config.max_daily_loss_pct ?? "",
   };
 }
 
@@ -88,6 +94,26 @@ export function validateAutoTradeForm(
       const notional = Number(state.maxNotionalPerTick);
       if (!Number.isFinite(notional) || notional <= 0) errors.maxNotionalPerTick = "必须为正数";
     }
+
+    // **这两条是唯一会因为"在亏钱"而停手的安全阀。** 另外几条约束的都是
+    // "单次调仓能做多大动作",没有一条读取盈亏——少了它们,一个持续给出
+    // 错误方向的模型可以每小时亏一轮、连亏几十轮,全程零异常零告警。
+    for (const [key, label] of [
+      ["maxDrawdownPct", "回撤上限"],
+      ["maxDailyLossPct", "日亏上限"],
+    ] as const) {
+      const raw = state[key].trim();
+      if (raw === "") {
+        errors[key] = `实盘账户开启自动调仓必须设置${label}`;
+        continue;
+      }
+      const value = Number(raw);
+      // 上界排除 1:100% 的"上限"等于没有上限,填了会给人一种配了风控的
+      // 错觉。下界排除 0:0 意味着跌 0% 就熔断,任何账户都会立刻停。
+      if (!Number.isFinite(value) || value <= 0 || value >= 1) {
+        errors[key] = "必须是 0 到 1 之间的小数(0.15 = 15%)";
+      }
+    }
   }
 
   return errors;
@@ -106,5 +132,7 @@ export function buildAutoTradeConfigIn(state: AutoTradeFormState): AutoTradeConf
     margin_buffer: state.marginBuffer,
     min_weight_change: state.minWeightChange,
     max_notional_per_tick: state.maxNotionalPerTick.trim() === "" ? null : state.maxNotionalPerTick,
+    max_drawdown_pct: state.maxDrawdownPct.trim() === "" ? null : state.maxDrawdownPct,
+    max_daily_loss_pct: state.maxDailyLossPct.trim() === "" ? null : state.maxDailyLossPct,
   };
 }

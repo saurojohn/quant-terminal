@@ -48,6 +48,8 @@ def _to_config_out(row: AutoTradeConfig) -> AutoTradeConfigOut:
         margin_buffer=row.margin_buffer,
         min_weight_change=row.min_weight_change,
         max_notional_per_tick=row.max_notional_per_tick,
+        max_drawdown_pct=row.max_drawdown_pct,
+        max_daily_loss_pct=row.max_daily_loss_pct,
         kill_switch_tripped=row.kill_switch_tripped,
         kill_switch_reason=row.kill_switch_reason,
         last_run_at=row.last_run_at,
@@ -72,6 +74,20 @@ async def upsert_auto_trade_config(
             raise HTTPException(
                 status_code=422,
                 detail="实盘账户开启自动调仓必须设置 max_notional_per_tick(单次调仓名义价值上限)",
+            )
+        # **结果反馈型安全阀同样必填。** 另外几条(leverage_cap /
+        # margin_buffer / max_notional_per_tick)约束的都是"单次 tick 能做多
+        # 大动作",没有一条会因为账户在亏钱而停手——少了这两条,一个持续
+        # 给出错误方向的模型可以每小时亏一轮、连亏几十轮,全程零异常。
+        if body.max_drawdown_pct is None:
+            raise HTTPException(
+                status_code=422,
+                detail="实盘账户开启自动调仓必须设置 max_drawdown_pct(相对权益高点的回撤上限)",
+            )
+        if body.max_daily_loss_pct is None:
+            raise HTTPException(
+                status_code=422,
+                detail="实盘账户开启自动调仓必须设置 max_daily_loss_pct(滚动 24 小时亏损上限)",
             )
         if row.margin_mode is MarginMode.ISOLATED:
             # `LiveTradingEngine` 的持仓快照里逐仓保证金恒为占位的 0
@@ -112,6 +128,8 @@ async def upsert_auto_trade_config(
         margin_buffer=body.margin_buffer,
         min_weight_change=body.min_weight_change,
         max_notional_per_tick=body.max_notional_per_tick,
+        max_drawdown_pct=body.max_drawdown_pct,
+        max_daily_loss_pct=body.max_daily_loss_pct,
     )
     await session.commit()
     return _to_config_out(config)

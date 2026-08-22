@@ -9,6 +9,8 @@ import { OrderForm } from "./OrderForm";
 import { PositionsTable } from "./PositionsTable";
 import { PendingOrdersTable } from "./PendingOrdersTable";
 import { AttentionOrders } from "./AttentionOrders";
+import { EmergencyControls } from "./EmergencyControls";
+import { EquityCurve } from "./EquityCurve";
 import { FillsHistoryTable } from "./FillsHistoryTable";
 import { FundingHistoryTable } from "./FundingHistoryTable";
 import { AutoTradeConfigForm } from "./AutoTradeConfigForm";
@@ -119,11 +121,15 @@ export function PaperPanel() {
         <PendingOrdersTable accountId={accountId} />
       </div>
       <div className="paper-panel-body">
+        <EquityCurve accountId={accountId} />
+      </div>
+      <div className="paper-panel-body">
         <FillsHistoryTable accountId={accountId} />
         <FundingHistoryTable accountId={accountId} />
       </div>
       <div className="paper-panel-body">
         <AutoTradeConfigForm accountId={accountId} isLive={isLive} />
+        <EmergencyControls accountId={accountId} />
       </div>
     </div>
   );

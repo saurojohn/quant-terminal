@@ -67,13 +67,54 @@ describe("validateAutoTradeForm", () => {
     ).toHaveProperty("maxNotionalPerTick");
   });
 
-  it("accepts a positive max_notional_per_tick for an enabled live account", () => {
+  it("accepts an enabled live account once all three safety valves are set", () => {
+    // **三条缺一不可。** 前两条约束"单次调仓能做多大动作",第三、四条
+    // (回撤/日亏)是唯一会因为"在亏钱"而停手的——只填名义价值上限,
+    // 一个持续给错方向的模型可以每小时亏一轮、连亏几十轮。
     expect(
       validateAutoTradeForm(
-        { ...baseState(), enabled: true, maxNotionalPerTick: "10000" },
+        {
+          ...baseState(),
+          enabled: true,
+          maxNotionalPerTick: "10000",
+          maxDrawdownPct: "0.15",
+          maxDailyLossPct: "0.10",
+        },
         { isLive: true },
       ),
     ).toEqual({});
+  });
+
+  it("rejects an enabled live account that only set the notional cap", () => {
+    const errors = validateAutoTradeForm(
+      { ...baseState(), enabled: true, maxNotionalPerTick: "10000" },
+      { isLive: true },
+    );
+    expect(errors.maxDrawdownPct).toBeTruthy();
+    expect(errors.maxDailyLossPct).toBeTruthy();
+  });
+
+  it("rejects a drawdown limit of 100% — that is not a limit", () => {
+    // 填 1 会让人以为配了风控,实际上等于没配。
+    const errors = validateAutoTradeForm(
+      {
+        ...baseState(), enabled: true, maxNotionalPerTick: "10000",
+        maxDrawdownPct: "1", maxDailyLossPct: "0.10",
+      },
+      { isLive: true },
+    );
+    expect(errors.maxDrawdownPct).toBeTruthy();
+  });
+
+  it("rejects a zero drawdown limit — every account would trip instantly", () => {
+    const errors = validateAutoTradeForm(
+      {
+        ...baseState(), enabled: true, maxNotionalPerTick: "10000",
+        maxDrawdownPct: "0", maxDailyLossPct: "0.10",
+      },
+      { isLive: true },
+    );
+    expect(errors.maxDrawdownPct).toBeTruthy();
   });
 });
 
@@ -92,6 +133,8 @@ describe("buildAutoTradeConfigIn", () => {
       margin_buffer: "0.10",
       min_weight_change: "0.005",
       max_notional_per_tick: null,
+      max_drawdown_pct: null,
+      max_daily_loss_pct: null,
     });
   });
 
@@ -107,6 +150,7 @@ describe("stateFromConfig", () => {
       account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
       margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", max_notional_per_tick: null,
+    max_drawdown_pct: null, max_daily_loss_pct: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
     };
@@ -125,6 +169,7 @@ describe("stateFromConfig", () => {
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
       margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
       max_notional_per_tick: "10000.00000000",
+      max_drawdown_pct: null, max_daily_loss_pct: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
     };

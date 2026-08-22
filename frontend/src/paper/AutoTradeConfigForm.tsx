@@ -296,6 +296,48 @@ export function AutoTradeConfigForm({
               </span>
             </div>
           )}
+
+          {isLive && (
+            <div className="auto-trade-form-row">
+              <label htmlFor="atf-max-drawdown">回撤上限(实盘必填)</label>
+              <input
+                id="atf-max-drawdown"
+                type="text"
+                inputMode="decimal"
+                placeholder="如 0.15 = 回撤 15% 熔断"
+                value={form.maxDrawdownPct}
+                onChange={(e) => update({ maxDrawdownPct: e.target.value })}
+              />
+              {errors.maxDrawdownPct && (
+                <span className="auto-trade-form-error">{errors.maxDrawdownPct}</span>
+              )}
+              <span className="auto-trade-form-hint">
+                权益自<strong>历史高点</strong>跌超这个比例就熔断。上面几条约束的都是
+                「单次调仓能做多大动作」,这一条是唯一会因为「在亏钱」而停手的。
+              </span>
+            </div>
+          )}
+
+          {isLive && (
+            <div className="auto-trade-form-row">
+              <label htmlFor="atf-max-daily-loss">日亏上限(实盘必填)</label>
+              <input
+                id="atf-max-daily-loss"
+                type="text"
+                inputMode="decimal"
+                placeholder="如 0.10 = 一天跌 10% 熔断"
+                value={form.maxDailyLossPct}
+                onChange={(e) => update({ maxDailyLossPct: e.target.value })}
+              />
+              {errors.maxDailyLossPct && (
+                <span className="auto-trade-form-error">{errors.maxDailyLossPct}</span>
+              )}
+              <span className="auto-trade-form-hint">
+                <strong>滚动 24 小时</strong>(不是自然日)内跌超这个比例就熔断。
+                与回撤上限互补:回撤抓慢性失血,日亏抓急性事故。
+              </span>
+            </div>
+          )}
         </fieldset>
 
         <div className="auto-trade-form-actions">

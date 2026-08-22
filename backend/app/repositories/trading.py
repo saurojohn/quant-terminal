@@ -37,6 +37,7 @@ from app.engine.orders import Order as DomainOrder
 from app.engine.position import Position as DomainPosition
 from app.exchanges.base import ExchangeFill
 from app.models.account import Account as AccountRow
+from app.models.account import AccountEquitySnapshot as AccountEquitySnapshotRow
 from app.models.account import ExchangeCredential as ExchangeCredentialRow
 from app.models.account import Fill as FillRow
 from app.models.account import FundingPayment as FundingPaymentRow
@@ -44,6 +45,7 @@ from app.models.account import LeverageChange as LeverageChangeRow
 from app.models.account import LiquidationEvent as LiquidationEventRow
 from app.models.account import Order as OrderRow
 from app.models.account import Position as PositionRow
+from app.models.auto_trade import AutoTradeConfig as AutoTradeConfigRow
 
 _OPEN_LIVE_ORDER_STATUSES = (
     OrderStatus.NEW,
@@ -179,6 +181,61 @@ class TradingRepository:
         row = await self.session.get(AccountRow, account_id)
         if row is not None:
             row.wallet_balance = wallet_balance
+
+    # ------------------------------------------------------------------
+    # account_equity_snapshots —— 权益时序(回撤熔断的地基)
+    # ------------------------------------------------------------------
+
+    async def record_equity_snapshot(
+        self,
+        account_id: int,
+        *,
+        ts: datetime,
+        equity: Decimal,
+        wallet_balance: Decimal,
+        margin_ratio: Decimal | None,
+    ) -> None:
+        """记一次权益采样。**同一账户同一时刻重复写入静默忽略。**
+
+        采样点由调用方对齐到整分钟(见 `align_sample_ts`),所以调仓 tick 与
+        定时采样撞在同一分钟是常态而不是异常——靠 `(account_id, ts)` 唯一约束
+        幂等吸收,与 `record_funding_payment` 同一个"幂等靠数据库主键、不靠
+        应用层判重"的既有做法。
+
+        用 `DO NOTHING` 而不是 `DO UPDATE`:两次采样落在同一分钟时,先写的
+        那条并不比后写的更差(都是那一分钟的真实权益),没有理由为了一个
+        无关紧要的差别多做一次写。
+        """
+        stmt = (
+            pg_insert(AccountEquitySnapshotRow)
+            .values(
+                account_id=account_id,
+                ts=ts,
+                equity=equity,
+                wallet_balance=wallet_balance,
+                margin_ratio=margin_ratio,
+            )
+            .on_conflict_do_nothing(index_elements=["account_id", "ts"])
+        )
+        await self.session.execute(stmt)
+
+    async def list_equity_snapshots(
+        self, account_id: int, *, since: datetime | None = None, limit: int = 5000
+    ) -> list[AccountEquitySnapshotRow]:
+        """按时间升序返回权益采样。
+
+        升序而不是倒序:调用方要么画曲线、要么算回撤,两者都从最早的一端
+        开始读——倒序取回来还得再翻一次。
+        """
+        stmt = select(AccountEquitySnapshotRow).where(
+            AccountEquitySnapshotRow.account_id == account_id
+        )
+        if since is not None:
+            stmt = stmt.where(AccountEquitySnapshotRow.ts >= since)
+        result = await self.session.execute(
+            stmt.order_by(AccountEquitySnapshotRow.ts).limit(limit)
+        )
+        return list(result.scalars())
 
     # ------------------------------------------------------------------
     # exchange_credentials —— 实盘账户的加密凭据,1:1(见 ExchangeCredential)
@@ -721,6 +778,33 @@ class TradingRepository:
         """
         row = await self.session.get(FundingPaymentRow, (account_id, instrument_id, funding_time))
         return row is not None
+
+    async def list_accounts_for_equity_sampling(self) -> list[int]:
+        """需要定期记录权益的账户 id——**配了自动调仓的、或者是实盘的**。
+
+        为什么是这两类而不是全部账户:权益时序有两个用途,回撤熔断的基线
+        (只有配了自动调仓的账户会用到)和净值曲线(真金白银的账户才值得
+        为它每分钟去交易所查一次)。一个建来随手试两笔的模拟盘账户两样都
+        不需要,给它采样只是白白写库。
+
+        **配了自动调仓就采,不管 `enabled` 是不是 true。** 用户往往先建配置、
+        观察一阵再打开开关;等到打开那一刻才开始采样的话,回撤基线是空的,
+        第一次熔断判定完全无据可依(`evaluate` 在没有历史时返回 None,也就是
+        放行)——恰恰是最需要看住的头几个小时里闸门大开。
+
+        与 `list_accounts_with_open_positions` 同样不按 `user_id` 过滤,
+        理由见那个方法的文档字符串。
+        """
+        result = await self.session.execute(
+            select(AccountRow.id)
+            .outerjoin(AutoTradeConfigRow, AutoTradeConfigRow.account_id == AccountRow.id)
+            .where(
+                (AutoTradeConfigRow.account_id.is_not(None))
+                | (AccountRow.mode == AccountMode.LIVE)
+            )
+            .order_by(AccountRow.id)
+        )
+        return list(result.scalars())
 
     async def list_accounts_with_open_positions(self) -> list[int]:
         """全系统范围内持有非空仓位的账户 id——不按 `user_id` 过滤。

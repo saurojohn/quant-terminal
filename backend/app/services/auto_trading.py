@@ -100,6 +100,15 @@ class AutoTradeConfigSnapshot:
     不做任何名义价值限制。见 `AutoTradeConfig.max_notional_per_tick` 与
     `run_auto_trading_tick` 里这个字段的用法。"""
 
+    max_drawdown_pct: Decimal | None = None
+    max_daily_loss_pct: Decimal | None = None
+    """结果反馈型安全阀的两个阈值。**判定不在这个模块里**——它发生在
+    `app/worker.py::_check_drawdown_guard` 的 tick 前置检查阶段,和
+    `max_notional_per_tick`(在 tick *内部*按目标仓位判定)不同层:回撤要看
+    的是账户的历史权益,而 `run_auto_trading_tick` 只认得当下这一轮的目标
+    权重,没有、也不该有历史的概念。
+    """
+
 
 def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
     return AutoTradeConfigSnapshot(
@@ -115,6 +124,8 @@ def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
         min_weight_change=config.min_weight_change,
         last_run_at=config.last_run_at,
         max_notional_per_tick=config.max_notional_per_tick,
+        max_drawdown_pct=config.max_drawdown_pct,
+        max_daily_loss_pct=config.max_daily_loss_pct,
     )
 
 

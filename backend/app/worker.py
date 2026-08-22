@@ -70,12 +70,14 @@ from app.repositories.strategy import StrategyRepository
 from app.repositories.trading import TradingRepository
 from app.repositories.universe import UniverseRepository
 from app.services.auto_trading import (
+    AutoTradeConfigSnapshot,
     AutoTradingPartiallyExecuted,
     AutoTradingSkipped,
     is_due,
     run_auto_trading_tick,
     snapshot_config,
 )
+from app.services.drawdown_guard import EquityPoint, GuardBreach, evaluate
 from app.services.live_adapter_factory import build_authenticated_adapter
 from app.services.live_health import ws_subscription_is_alive
 from app.services.ml_training import (
@@ -87,6 +89,7 @@ from app.services.ml_training import (
 from app.services.paper_driver import last_settlement_slot
 from app.services.paper_engine import PaperTradingEngine
 from app.services.tick_lock import acquire_tick_lock, release_tick_lock
+from app.services.trading_engine_factory import create_engine_for
 from app.services.walk_forward import WalkForwardError, build_folds, embargo_is_sufficient
 from app.strategies.registry import build_strategy
 
@@ -764,6 +767,64 @@ reconciliation` 每 30 秒跑一轮且成功时都会刷新这个时间戳,5 分
 这把 Key 还能用"是几个小时前这种情况被当作"一切正常"继续下单。"""
 
 
+EQUITY_SAMPLE_RESOLUTION = timedelta(minutes=1)
+"""权益采样点对齐到的粒度。
+
+对齐是为了让"调仓 tick 顺手采一次"和"定时 cron 采一次"撞在同一分钟时能被
+`(account_id, ts)` 唯一约束幂等吸收,而不是在库里留下两条相差几秒、画出来
+看着像抖动的点。
+"""
+
+
+def align_sample_ts(moment: datetime) -> datetime:
+    """把采样时刻对齐到整分钟(向下取整)。见 `EQUITY_SAMPLE_RESOLUTION`。"""
+    return moment.replace(second=0, microsecond=0)
+
+
+async def _check_drawdown_guard(
+    session: AsyncSession, config: AutoTradeConfigSnapshot, now: datetime
+) -> GuardBreach | None:
+    """回撤 / 日亏熔断的取数与判定。
+
+    **两个阈值都没配就直接返回**,一次数据库查询都不发:模拟盘账户通常不填
+    这两项,不该为它们平白多查一次权益历史。
+
+    判定本身在 `app/services/drawdown_guard.py`(纯函数),这里只负责取数。
+    """
+    if config.max_drawdown_pct is None and config.max_daily_loss_pct is None:
+        return None
+
+    trading_repo = TradingRepository(session)
+    # 只取判定用得着的那一段:回撤要看历史高点(取满窗口),日亏只看 24 小时。
+    # 用一个统一的、明显够长的回看窗口,避免为两条阈值各查一次。
+    since = now - DRAWDOWN_LOOKBACK
+    rows = await trading_repo.list_equity_snapshots(config.account_id, since=since)
+    if not rows:
+        return None
+
+    history = [EquityPoint(ts=r.ts, equity=r.equity) for r in rows]
+    # 当前权益用最后一次采样,而不是再去交易所查一次:tick 前置检查要快,
+    # 而采样与这一刻之间最多差一个 cron 周期。
+    current = history[-1].equity
+    return evaluate(
+        history,
+        current_equity=current,
+        now=now,
+        max_drawdown_pct=config.max_drawdown_pct,
+        max_daily_loss_pct=config.max_daily_loss_pct,
+    )
+
+
+DRAWDOWN_LOOKBACK = timedelta(days=90)
+"""回撤判定的回看窗口。
+
+**不是"全部历史"**:一个跑了两年的账户会有几十万条采样,每个 tick 都全表
+取回来只为算一个最大值是不划算的。90 天足够覆盖任何有意义的回撤周期,而且
+与 Gate.io 资金费率的保留期同一个量级,不会出现"回撤基线比可用行情还长"
+这种没有实际意义的比较。
+"""
+
+
 async def _live_connection_is_healthy(
     credentials: ExchangeCredentialRow | None, now: datetime, redis: Redis | None
 ) -> bool:
@@ -836,6 +897,20 @@ async def _run_auto_trading(
     # 触发懒加载)。真实复现过,不是预防性写法——`snapshot_config` 的文档
     # 字符串有完整解释。
     configs = [snapshot_config(c) for c in await auto_repo.list_enabled()]
+
+    # **被安全阀要求挡在门外的实盘账户,每轮都要吭一声。** 停下来是对的
+    # (缺风控阈值不该拿真钱跑),但无声地停不对:用户会以为自动调仓还在
+    # 跑,而它可能已经几天没动过了。
+    for stalled in await auto_repo.list_live_missing_safety_valves():
+        logger.warning(
+            "账户 %d 已启用自动调仓但安全阀未配齐(max_notional_per_tick / "
+            "max_drawdown_pct / max_daily_loss_pct 必须全部设置),本轮跳过",
+            stalled.account_id,
+            extra={
+                "account_id": stalled.account_id,
+                "event": "auto_trade_missing_safety_valves",
+            },
+        )
     for config in configs:
         if not is_due(config, resolved_now):
             continue
@@ -874,6 +949,46 @@ async def _run_auto_trading(
                     "交易所连接健康检查未通过。复位前请先确认连接恢复正常。",
                 )
                 continue
+
+        # **第二道 tick 前置检查:结果反馈型安全阀。**
+        #
+        # 上面那道检查的是"基础设施还好吗",这道检查的是"我到底在赚还是在
+        # 亏"。另外四条安全阀(leverage_cap / margin_buffer /
+        # max_notional_per_tick / min_rebalance_interval_minutes)全是单次
+        # tick 的几何形状约束,没有一条读取盈亏——只要代码不报错、交易所
+        # 连得上,系统就会一直下单,哪怕账户在过去六小时里跌掉四成,
+        # `auto_trade_runs` 每行还都写着 error=None。
+        breach = await _check_drawdown_guard(session, config, resolved_now)
+        if breach is not None:
+            await auto_repo.record_run(
+                account_id, ts=resolved_now, target_weights={}, achieved_weights={},
+                skipped=[], scaled_down=None, order_count=0, error=breach.reason,
+            )
+            await auto_repo.trip_kill_switch(account_id, reason=breach.reason)
+            await session.commit()
+            logger.warning(
+                "账户 %d 触发%s熔断: %s",
+                account_id, breach.kind, breach.reason,
+                extra={
+                    "account_id": account_id,
+                    "event": "kill_switch_tripped",
+                    "breach_kind": breach.kind,
+                },
+            )
+            tripped += 1
+            metrics.auto_trade_kill_switch_trips.labels(
+                account_id=str(account_id), reason=breach.kind
+            ).inc()
+            # CRITICAL 而不是 WARNING:连接问题是"暂时干不了活",这个是
+            # "钱已经少了一大截"——收件人该有的反应完全不同。
+            await notify(
+                NotifyLevel.CRITICAL,
+                f"账户 {account_id} 自动调仓已熔断(亏损触及上限)",
+                f"{breach.reason}\n\n"
+                "**持仓没有被平掉**——熔断只阻止下一次调仓。请自行决定是否平仓,"
+                "确认之后再复位熔断。",
+            )
+            continue
 
         # **账户级互斥锁,防的是上一轮 tick 还没跑完、这一轮又进来下第二套
         # 单**(见 `app/services/tick_lock.py` 的模块文档字符串:
@@ -1218,6 +1333,59 @@ def _dump_artifact(estimator: RegressorMixin, artifact_path: str) -> None:
     joblib.dump(estimator, artifact_path)
 
 
+async def sample_account_equity(ctx: dict[str, Any]) -> None:
+    """给需要的账户各记一次权益采样(回撤熔断的地基 + 净值曲线的数据源)。
+
+    **这是系统里唯一记得"账户昨天值多少钱"的东西。** 在它之前,
+    `accounts.wallet_balance` 是原地覆盖的当前值,权益是每次请求现算的
+    `AccountSnapshot`(不落库),净值曲线只有回测有。
+
+    **按账户隔离失败。** 一个实盘账户凭据失效/交易所不可达不该让其余账户
+    这一轮的采样一起丢——权益序列有洞会让回撤基线偏移,而那正是这个
+    cron 存在的意义。与 `live_fill_listener._sync_listeners` 同一个理由。
+
+    采样点对齐到整分钟(`align_sample_ts`),与调仓 tick 顺手采的那次撞在
+    同一分钟时由 `(account_id, ts)` 唯一约束幂等吸收。
+    """
+    now = align_sample_ts(datetime.now(UTC))
+    redis = get_redis()
+    async with get_sessionmaker()() as session:
+        trading_repo = TradingRepository(session)
+        account_ids = await trading_repo.list_accounts_for_equity_sampling()
+        recorded = 0
+        for account_id in account_ids:
+            try:
+                engine = await create_engine_for(
+                    account_id, InstrumentRepository(session), trading_repo, redis=redis
+                )
+            except ValueError:
+                continue  # 账户在扫描与处理之间被删了,与其它 sweep 同一个竞态
+            try:
+                await engine.refresh_account()
+                snapshot = await engine.account_overview()
+                await trading_repo.record_equity_snapshot(
+                    account_id,
+                    ts=now,
+                    equity=snapshot.equity,
+                    wallet_balance=engine.account_row.wallet_balance,
+                    margin_ratio=snapshot.margin_ratio,
+                )
+                recorded += 1
+            except Exception:
+                # 采样失败不该中断整轮。实盘账户的失败原因通常是交易所侧
+                # (限频、维护),下一轮就好了;记 exception 是为了失败**持续**
+                # 时能从日志里看出来,而不是让权益曲线上出现无人知晓的洞。
+                logger.exception(
+                    "账户 %d 的权益采样失败,跳过这一轮",
+                    account_id,
+                    extra={"account_id": account_id, "event": "equity_sample_failed"},
+                )
+            finally:
+                await engine.close()
+        if recorded:
+            await session.commit()
+
+
 STALE_JOB_GIVE_UP_AFTER = timedelta(hours=2)
 """一个 `RUNNING` 的回测/训练任务超过这么久就判定为僵尸。
 
@@ -1283,6 +1451,9 @@ class WorkerSettings:
         cron(sweep_live_reconciliation, second=set(range(0, 60, 30))),
         # 每小时一次就够:它清的是"两小时前就该结束"的行,不是时间敏感的事。
         cron(sweep_stale_jobs, minute={7}),
+        # 每 5 分钟一次,与 `settle_paper_funding` 同频。实盘账户每次采样
+        # 都是一次交易所往返,再密没有意义——tick 间隔通常以小时计。
+        cron(sample_account_equity, minute=set(range(0, 60, 5))),
     ]
     """`settle_paper_funding` 每 5 分钟扫一轮——资金费按小时级周期结算
     (最短 1h),5 分钟的检测延迟换来的是不用为每个账户/合约单独维护精确到

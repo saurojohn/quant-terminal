@@ -49,6 +49,8 @@ class AutoTradeRepository:
         margin_buffer: Decimal,
         min_weight_change: Decimal,
         max_notional_per_tick: Decimal | None = None,
+        max_drawdown_pct: Decimal | None = None,
+        max_daily_loss_pct: Decimal | None = None,
     ) -> AutoTradeConfig:
         """建配置或改配置用同一个方法——1:1 关系下"新建"与"更新"是同一次
         `PUT` 语义,不需要调用方先查一次"有没有"再决定走哪条分支。
@@ -70,6 +72,8 @@ class AutoTradeRepository:
             margin_buffer=margin_buffer,
             min_weight_change=min_weight_change,
             max_notional_per_tick=max_notional_per_tick,
+            max_drawdown_pct=max_drawdown_pct,
+            max_daily_loss_pct=max_daily_loss_pct,
         )
         upsert_stmt = insert_stmt.on_conflict_do_update(
             index_elements=["account_id"],
@@ -85,6 +89,8 @@ class AutoTradeRepository:
                 "margin_buffer": insert_stmt.excluded.margin_buffer,
                 "min_weight_change": insert_stmt.excluded.min_weight_change,
                 "max_notional_per_tick": insert_stmt.excluded.max_notional_per_tick,
+                "max_drawdown_pct": insert_stmt.excluded.max_drawdown_pct,
+                "max_daily_loss_pct": insert_stmt.excluded.max_daily_loss_pct,
             },
         ).returning(AutoTradeConfig)
         result = await self.session.execute(upsert_stmt)
@@ -108,10 +114,10 @@ class AutoTradeRepository:
         `app/api/auto_trade.py::upsert_auto_trade_config` 现在允许实盘账户
         开自动调仓,前提是通过了那一层的安全阀校验(`max_notional_per_
         tick` 非空、凭据测试过连接)。这里保留一条防御性的第二道防线:
-        `max_notional_per_tick IS NULL` 的实盘账户依然被排除——万一将来
-        某个新调用点绕过 API 层校验直接建了配置,不能把"这个账户配了安全
-        阀"这件事的正确性完全押注在"建配置的地方肯定会先校验"这一个假设
-        上。模拟盘账户不受这条限制(该字段本来就允许为空)。
+        三个安全阀任一为 NULL 的实盘账户依然被排除——万一将来某个新调用点
+        绕过 API 层校验直接建了配置,不能把"这个账户配了安全阀"这件事的
+        正确性完全押注在"建配置的地方肯定会先校验"这一个假设上。模拟盘
+        账户不受这条限制(这几个字段本来就允许为空)。
         """
         result = await self.session.execute(
             select(AutoTradeConfig)
@@ -120,7 +126,37 @@ class AutoTradeRepository:
                 AutoTradeConfig.enabled.is_(True),
                 AutoTradeConfig.kill_switch_tripped.is_(False),
                 (AccountRow.mode != AccountMode.LIVE)
-                | AutoTradeConfig.max_notional_per_tick.is_not(None),
+                | (
+                    AutoTradeConfig.max_notional_per_tick.is_not(None)
+                    & AutoTradeConfig.max_drawdown_pct.is_not(None)
+                    & AutoTradeConfig.max_daily_loss_pct.is_not(None)
+                ),
+            )
+            .order_by(AutoTradeConfig.account_id)
+        )
+        return result.scalars().all()
+
+    async def list_live_missing_safety_valves(self) -> Sequence[AutoTradeConfig]:
+        """启用了、但因为安全阀没配齐而被 `list_enabled` 排除掉的实盘配置。
+
+        **这个方法存在的唯一理由是"不要静默"。** `list_enabled` 对实盘账户
+        要求三个安全阀全部非空——一个在这条要求上线之前就配好、只填了
+        `max_notional_per_tick` 的实盘账户,升级之后会直接从调仓队列里消失。
+        停下来是对的(缺风控阈值就不该拿真钱跑),但**无声地停下来不对**:
+        用户会以为自动调仓还在跑,而它已经几天没动过了。
+
+        调用方(`app/worker.py::_run_auto_trading`)每轮据此打一条警告。
+        """
+        result = await self.session.execute(
+            select(AutoTradeConfig)
+            .join(AccountRow, AutoTradeConfig.account_id == AccountRow.id)
+            .where(
+                AutoTradeConfig.enabled.is_(True),
+                AutoTradeConfig.kill_switch_tripped.is_(False),
+                AccountRow.mode == AccountMode.LIVE,
+                AutoTradeConfig.max_notional_per_tick.is_(None)
+                | AutoTradeConfig.max_drawdown_pct.is_(None)
+                | AutoTradeConfig.max_daily_loss_pct.is_(None),
             )
             .order_by(AutoTradeConfig.account_id)
         )

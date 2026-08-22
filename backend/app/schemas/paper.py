@@ -160,6 +160,17 @@ class AttentionOrderOut(BaseModel):
     created_at: datetime
 
 
+class EquityPointOut(BaseModel):
+    """一次权益采样。字段名与 `backtest` 那侧的权益曲线刻意保持一致
+    (`ts`/`equity`),前端才能用同一个图表组件画实盘净值和回测净值——
+    "拿实盘曲线跟当初那条回测曲线比一比"是这张表最终要支撑的问题。"""
+
+    ts: datetime
+    equity: Decimal
+    wallet_balance: Decimal
+    margin_ratio: Decimal | None
+
+
 class PositionOut(BaseModel):
     """强平价/保证金率是随行情实时变动的派生量,不落库,每次查询现算。"""
 

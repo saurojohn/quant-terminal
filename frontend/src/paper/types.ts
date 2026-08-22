@@ -192,6 +192,8 @@ export interface AutoTradeConfigIn {
   margin_buffer: string;
   min_weight_change: string;
   max_notional_per_tick: string | null;
+  max_drawdown_pct: string | null;
+  max_daily_loss_pct: string | null;
 }
 
 export interface AutoTradeConfigOut {
@@ -207,6 +209,8 @@ export interface AutoTradeConfigOut {
   margin_buffer: string;
   min_weight_change: string;
   max_notional_per_tick: string | null;
+  max_drawdown_pct: string | null;
+  max_daily_loss_pct: string | null;
   kill_switch_tripped: boolean;
   kill_switch_reason: string | null;
   last_run_at: string | null;
@@ -278,6 +282,29 @@ export interface AutoTradeRunOut {
 /** 提交结果不确定、需要人去交易所后台核对的订单(实盘)。
  * 与 `PendingOrderOut` 分开是因为它**不是挂单**:撤单需要 `exchange_order_id`,
  * 而那正是它缺的东西。 */
+/** 一次权益采样。字段名与回测那侧的权益曲线一致,前端才能用同一个图表
+ * 组件画实盘净值和回测净值——"拿实盘曲线跟当初那条回测曲线比一比"是这张
+ * 表最终要支撑的问题。 */
+export interface AccountEquityPointOut {
+  ts: string;
+  equity: string;
+  wallet_balance: string;
+  margin_ratio: string | null;
+}
+
+export interface EmergencyStopAllOut {
+  stopped_account_ids: number[];
+  note: string;
+}
+
+export interface EmergencyCloseAllOut {
+  cancelled_orders: number[];
+  closed: { symbol: string; qty: string; side: string }[];
+  failed: { symbol: string; error: string }[];
+  fully_flat: boolean;
+  note: string;
+}
+
 export interface AttentionOrderOut {
   order_id: number;
   symbol: string;

@@ -3,6 +3,7 @@ Alembic 的 env.py 依赖这一点做迁移。"""
 
 from app.models.account import (
     Account,
+    AccountEquitySnapshot,
     Fill,
     FundingPayment,
     LeverageChange,
@@ -21,6 +22,7 @@ from app.models.user import User
 
 __all__ = [
     "Account",
+    "AccountEquitySnapshot",
     "AutoTradeConfig",
     "AutoTradeRun",
     "BacktestResult",

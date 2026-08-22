@@ -79,6 +79,27 @@ class AutoTradeConfig(Base):
     非空,不给默认值——理由与 `Account.maker_fee`/`taker_fee` 不给默认值
     完全一致:直接决定亏损上限的数字不该被系统替用户猜一个。
     """
+    max_drawdown_pct: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
+    """相对**历史权益高点**的回撤触发熔断的阈值(0.15 = 回撤 15%)。
+
+    **这是现有安全阀里唯一一条"结果反馈型"的。** 另外四条
+    (`leverage_cap`/`margin_buffer`/`max_notional_per_tick`/
+    `min_rebalance_interval_minutes`)全是"单次 tick 的几何形状"约束,没有
+    一条读取"我到底在赚还是在亏"——只要代码不报错、交易所连得上,系统就会
+    一直下单,哪怕账户在过去六小时里跌掉四成。
+
+    与 `max_notional_per_tick` 同一条规矩:可空、无默认值,实盘账户开启
+    自动调仓时由 API 层强制要求非空。直接决定亏损上限的数字不该有隐式默认。
+    """
+
+    max_daily_loss_pct: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
+    """滚动 24 小时内相对起点权益的亏损上限(0.10 = 跌 10%)。
+
+    与 `max_drawdown_pct` 是**互补而非冗余**的两个量:回撤看的是"离历史最好
+    的时候差多远",可能是几周里慢慢跌下来的;日亏看的是"最近一天跌得多快"。
+    一个抓慢性失血,一个抓急性事故,任一条命中都熔断。
+    """
+
     kill_switch_tripped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     kill_switch_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -26,6 +26,7 @@ function config(overrides: Partial<AutoTradeConfigOut> = {}): AutoTradeConfigOut
     account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
     leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
     margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", max_notional_per_tick: null,
+    max_drawdown_pct: null, max_daily_loss_pct: null,
     kill_switch_tripped: false, kill_switch_reason: null, last_run_at: "2026-08-11T13:30:00Z",
     created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:30:01Z",
     ...overrides,
@@ -154,7 +155,7 @@ describe("<AutoTradeConfigForm />", () => {
       expect(screen.queryByLabelText("单次调仓名义价值上限(实盘必填)")).not.toBeInTheDocument();
     });
 
-    it("blocks enabling without a notional cap and submits it once filled in", async () => {
+    it("blocks enabling until all three live safety valves are filled in", async () => {
       stubDeps();
       vi.spyOn(apiClient, "fetchAutoTradeConfig").mockRejectedValue(new Error("404"));
       const upsertSpy = vi.spyOn(apiClient, "upsertAutoTradeConfig").mockResolvedValue(
@@ -167,17 +168,30 @@ describe("<AutoTradeConfigForm />", () => {
       await userEvent.selectOptions(screen.getByLabelText("标的池"), "10");
       await userEvent.click(screen.getByLabelText("启用自动调仓"));
 
-      // 勾了"启用"但还没填名义价值上限——不该能提交。
+      // 勾了"启用"但三条安全阀都还没填——不该能提交。
       expect(screen.getByRole("button", { name: "创建配置" })).toBeDisabled();
 
       await userEvent.type(screen.getByLabelText("单次调仓名义价值上限(实盘必填)"), "10000");
+      // **只填名义价值上限还不够。** 它约束的是"单次调仓能做多大动作",
+      // 不会因为账户在亏钱而停手——回撤/日亏那两条才会。
+      expect(screen.getByRole("button", { name: "创建配置" })).toBeDisabled();
+
+      await userEvent.type(screen.getByLabelText("回撤上限(实盘必填)"), "0.15");
+      expect(screen.getByRole("button", { name: "创建配置" })).toBeDisabled();
+
+      await userEvent.type(screen.getByLabelText("日亏上限(实盘必填)"), "0.10");
       await waitFor(() => expect(screen.getByRole("button", { name: "创建配置" })).toBeEnabled());
       await userEvent.click(screen.getByRole("button", { name: "创建配置" }));
 
       await waitFor(() =>
         expect(upsertSpy).toHaveBeenCalledWith(
           51,
-          expect.objectContaining({ enabled: true, max_notional_per_tick: "10000" }),
+          expect.objectContaining({
+            enabled: true,
+            max_notional_per_tick: "10000",
+            max_drawdown_pct: "0.15",
+            max_daily_loss_pct: "0.10",
+          }),
         ),
       );
     });

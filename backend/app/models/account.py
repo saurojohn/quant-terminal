@@ -314,3 +314,45 @@ class LiquidationEvent(Base):
     qty: Mapped[Decimal] = mapped_column(QTY, nullable=False)
     price: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     loss: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+
+
+class AccountEquitySnapshot(Base):
+    """账户权益的时间序列(功能:回撤熔断的地基)。
+
+    **在这张表之前,系统不记得自己昨天值多少钱。** `Account.wallet_balance`
+    是原地覆盖的当前值,权益/保证金率是每次请求现算的
+    `AccountSnapshot`(一个 dataclass,不落库),而 `equity_curve` 只存在于
+    `backtest_results` —— 回测有净值曲线,真金白银的账户没有。
+
+    落库的是**引擎算出来的权益**,不是交易所自报的余额:实盘引擎的
+    `account_overview()` 本来就是去交易所查的,模拟盘的是按本地成交推算的,
+    两者语义一致(都回答"此刻这个账户值多少"),因此可以画在同一条曲线上
+    互相比较。
+
+    `margin_ratio` 可空:实盘目前没有可靠来源(见 `live_engine.py` 里两处
+    `margin_ratio=None` 的说明),NULL 表示"这一刻不知道",与 0 是完全不同的
+    两件事。
+    """
+
+    __tablename__ = "account_equity_snapshots"
+    __table_args__ = (
+        # 同一账户同一时刻只留一条。采样点由调用方对齐到整分钟,调仓 tick
+        # 与定时采样撞在一起时靠这个约束幂等吸收,不靠应用层判重——与
+        # `record_funding_payment` 同一个"幂等靠数据库主键"的既有做法。
+        # 这条约束的底层 btree (account_id, ts) 同时就是查询用的索引——
+        # `WHERE account_id = ? AND ts >= ? ORDER BY ts` 正好吃得上,不需要
+        # 再建一个同列同序的重复索引。
+        UniqueConstraint("account_id", "ts", name="uq_account_equity_snapshots_account_ts"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    account_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    equity: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    wallet_balance: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    margin_ratio: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

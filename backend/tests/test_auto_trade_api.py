@@ -180,7 +180,10 @@ class TestUpsertValidation:
 
         response = await client.put(
             f"/api/paper/accounts/{live_id}/auto-trade",
-            json=_valid_body(model_id, universe_id, max_notional_per_tick="10000"),
+            json=_valid_body(
+                model_id, universe_id, max_notional_per_tick="10000",
+                max_drawdown_pct="0.15", max_daily_loss_pct="0.10",
+            ),
         )
 
         assert response.status_code == 422
@@ -196,7 +199,10 @@ class TestUpsertValidation:
 
         response = await client.put(
             f"/api/paper/accounts/{live_id}/auto-trade",
-            json=_valid_body(model_id, universe_id, max_notional_per_tick="10000"),
+            json=_valid_body(
+                model_id, universe_id, max_notional_per_tick="10000",
+                max_drawdown_pct="0.15", max_daily_loss_pct="0.10",
+            ),
         )
 
         assert response.status_code == 422
@@ -212,7 +218,10 @@ class TestUpsertValidation:
 
         response = await client.put(
             f"/api/paper/accounts/{live_id}/auto-trade",
-            json=_valid_body(model_id, universe_id, max_notional_per_tick="10000"),
+            json=_valid_body(
+                model_id, universe_id, max_notional_per_tick="10000",
+                max_drawdown_pct="0.15", max_daily_loss_pct="0.10",
+            ),
         )
 
         assert response.status_code == 200, response.text

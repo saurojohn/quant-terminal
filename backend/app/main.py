@@ -7,6 +7,7 @@ from prometheus_client import CONTENT_TYPE_LATEST
 from app.api.auth import router as auth_router
 from app.api.auto_trade import router as auto_trade_router
 from app.api.backtests import router as backtests_router
+from app.api.emergency import router as emergency_router
 from app.api.factors import router as factors_router
 from app.api.live_accounts import router as live_accounts_router
 from app.api.market import router as market_router
@@ -39,6 +40,7 @@ app.include_router(auto_trade_router)
 app.include_router(universes_router)
 app.include_router(factors_router)
 app.include_router(ml_models_router)
+app.include_router(emergency_router)
 
 
 @app.get("/health")

@@ -228,6 +228,11 @@ class TestLiveConnectionHealthCheck:
         await _enable(
             db_session, state["account_id"], model_id=state["model_id"], universe_id=state["universe_id"],
             max_notional_per_tick=Decimal(1000),
+            # 实盘启用要求三个安全阀齐全(`list_enabled` 的第二道防线)——
+            # 少填任何一个,这个账户根本进不了调仓队列,这些用例要测的
+            # 连接健康检查分支就永远走不到。
+            max_drawdown_pct=Decimal("0.15"),
+            max_daily_loss_pct=Decimal("0.10"),
         )
 
         with patch.object(
@@ -249,6 +254,11 @@ class TestLiveConnectionHealthCheck:
         await _enable(
             db_session, state["account_id"], model_id=state["model_id"], universe_id=state["universe_id"],
             max_notional_per_tick=Decimal(1000),
+            # 实盘启用要求三个安全阀齐全(`list_enabled` 的第二道防线)——
+            # 少填任何一个,这个账户根本进不了调仓队列,这些用例要测的
+            # 连接健康检查分支就永远走不到。
+            max_drawdown_pct=Decimal("0.15"),
+            max_daily_loss_pct=Decimal("0.10"),
         )
 
         with patch.object(
@@ -271,6 +281,11 @@ class TestLiveConnectionHealthCheck:
         await _enable(
             db_session, state["account_id"], model_id=state["model_id"], universe_id=state["universe_id"],
             max_notional_per_tick=Decimal(1000),
+            # 实盘启用要求三个安全阀齐全(`list_enabled` 的第二道防线)——
+            # 少填任何一个,这个账户根本进不了调仓队列,这些用例要测的
+            # 连接健康检查分支就永远走不到。
+            max_drawdown_pct=Decimal("0.15"),
+            max_daily_loss_pct=Decimal("0.10"),
         )
 
         with patch.object(
@@ -300,6 +315,11 @@ class TestLiveConnectionHealthCheck:
         await _enable(
             db_session, state["account_id"], model_id=state["model_id"], universe_id=state["universe_id"],
             max_notional_per_tick=Decimal(1000),
+            # 实盘启用要求三个安全阀齐全(`list_enabled` 的第二道防线)——
+            # 少填任何一个,这个账户根本进不了调仓队列,这些用例要测的
+            # 连接健康检查分支就永远走不到。
+            max_drawdown_pct=Decimal("0.15"),
+            max_daily_loss_pct=Decimal("0.10"),
         )
 
         with patch.object(
@@ -327,6 +347,11 @@ class TestLiveConnectionHealthCheck:
         await _enable(
             db_session, state["account_id"], model_id=state["model_id"], universe_id=state["universe_id"],
             max_notional_per_tick=Decimal(1000),
+            # 实盘启用要求三个安全阀齐全(`list_enabled` 的第二道防线)——
+            # 少填任何一个,这个账户根本进不了调仓队列,这些用例要测的
+            # 连接健康检查分支就永远走不到。
+            max_drawdown_pct=Decimal("0.15"),
+            max_daily_loss_pct=Decimal("0.10"),
         )
 
         with patch.object(
@@ -349,6 +374,11 @@ class TestLiveConnectionHealthCheck:
         await _enable(
             db_session, state["account_id"], model_id=state["model_id"], universe_id=state["universe_id"],
             max_notional_per_tick=Decimal(1000),
+            # 实盘启用要求三个安全阀齐全(`list_enabled` 的第二道防线)——
+            # 少填任何一个,这个账户根本进不了调仓队列,这些用例要测的
+            # 连接健康检查分支就永远走不到。
+            max_drawdown_pct=Decimal("0.15"),
+            max_daily_loss_pct=Decimal("0.10"),
         )
 
         canned_result = AutoTradingTickResult(
@@ -652,3 +682,121 @@ class TestTickLock:
             assert await acquire_tick_lock(real_redis, account_id) is None
         finally:
             await release_tick_lock(real_redis, account_id, mine)
+
+
+class TestDrawdownCircuitBreaker:
+    """回撤 / 日亏熔断的 tick 前置检查。
+
+    **这是现有安全阀里唯一一条"结果反馈型"的。** 另外四条全是"单次 tick 的
+    几何形状"约束,没有一条读取盈亏——只要代码不报错、交易所连得上,系统
+    就会一直下单,哪怕账户在过去六小时里跌掉四成。
+    """
+
+    async def _account_with_equity(
+        self,
+        session: AsyncSession,
+        real_redis: Any,
+        points: list[tuple[int, str]],
+        **valves: Any,
+    ) -> dict[str, Any]:
+        """建一个模拟盘账户 + 一串权益采样。`points` 是 `(小时前, 权益)`。"""
+        state = await _setup(session, real_redis)
+        await _enable(
+            session, state["account_id"], model_id=state["model_id"],
+            universe_id=state["universe_id"], **valves,
+        )
+        repo = TradingRepository(session)
+        for hours_ago, equity in points:
+            await repo.record_equity_snapshot(
+                state["account_id"],
+                ts=T0 - timedelta(hours=hours_ago),
+                equity=Decimal(equity),
+                wallet_balance=Decimal(equity),
+                margin_ratio=None,
+            )
+        await session.commit()
+        return state
+
+    async def test_a_drawdown_past_the_limit_trips_the_kill_switch(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        state = await self._account_with_equity(
+            db_session, real_redis,
+            [(10, "100000"), (1, "80000")],  # 自高点回撤 20%
+            max_drawdown_pct=Decimal("0.15"),
+        )
+
+        with patch.object(
+            worker_module, "run_auto_trading_tick", side_effect=AssertionError("不该被调用")
+        ):
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 1
+        config = await AutoTradeRepository(db_session).get_config(state["account_id"])
+        assert config is not None
+        assert config.kill_switch_tripped is True
+        # 熔断原因要写清楚跌了多少、阈值是多少——半夜排查的人只看得到这句话。
+        assert "回撤" in (config.kill_switch_reason or "")
+        assert "20.00%" in (config.kill_switch_reason or "")
+
+    async def test_a_healthy_account_is_not_tripped(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """**误判的代价同样实在**:把一个正在赚钱的账户停掉,用户下次发现
+        可能已经错过了整段行情。"""
+        await self._account_with_equity(
+            db_session, real_redis,
+            [(10, "100000"), (1, "110000")],
+            max_drawdown_pct=Decimal("0.15"),
+        )
+
+        with patch.object(worker_module, "run_auto_trading_tick") as mocked:
+            mocked.return_value = AutoTradingTickResult(target_weights={}, achieved_weights={})
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 0
+        assert mocked.called, "健康账户的 tick 应该照常执行"
+
+    async def test_no_thresholds_configured_means_no_check(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """模拟盘账户通常不填这两项。不填 = 不检查,而且**一次数据库查询
+        都不该发**(见 `_check_drawdown_guard` 的提前返回)。"""
+        await self._account_with_equity(db_session, real_redis, [(10, "100000"), (1, "10000")])
+
+        with patch.object(worker_module, "run_auto_trading_tick") as mocked:
+            mocked.return_value = AutoTradingTickResult(target_weights={}, achieved_weights={})
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 0
+
+    async def test_an_account_with_no_equity_history_is_not_tripped(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """账户刚建、还没采过样:没有基线。**把"不知道"当成"出事了"会在
+        每个新账户的第一次 tick 就把它停掉。**"""
+        await self._account_with_equity(db_session, real_redis, [], max_drawdown_pct=Decimal("0.15"))
+
+        with patch.object(worker_module, "run_auto_trading_tick") as mocked:
+            mocked.return_value = AutoTradingTickResult(target_weights={}, achieved_weights={})
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 0
+
+    async def test_the_tick_is_recorded_as_a_skipped_run_with_the_reason(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """熔断也要在 `auto_trade_runs` 里留一行——审计流水不能因为"这轮
+        没下单"就断掉,否则事后看不出系统是停了还是根本没跑。"""
+        state = await self._account_with_equity(
+            db_session, real_redis, [(10, "100000"), (1, "80000")],
+            max_drawdown_pct=Decimal("0.15"),
+        )
+
+        with patch.object(worker_module, "run_auto_trading_tick", side_effect=AssertionError):
+            await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        runs = await AutoTradeRepository(db_session).list_runs(state["account_id"], limit=5)
+        assert runs
+        assert runs[0].order_count == 0
+        assert "回撤" in (runs[0].error or "")

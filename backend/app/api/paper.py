@@ -9,7 +9,7 @@ Task 23 已经验证过的重启恢复路径,不需要在进程里维护一份"�
 
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,6 +31,7 @@ from app.schemas.paper import (
     AccountCreate,
     AccountOut,
     AttentionOrderOut,
+    EquityPointOut,
     FillOut,
     FundingPaymentOut,
     LeverageChangeIn,
@@ -486,6 +487,37 @@ async def list_orders_needing_attention(
             price=row.price,
             client_order_id=row.client_order_id,
             created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.get(
+    "/accounts/{account_id}/equity-history", response_model=list[EquityPointOut]
+)
+async def list_equity_history(
+    account_id: int,
+    days: int = 30,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> list[EquityPointOut]:
+    """账户权益的时间序列。
+
+    **不经引擎、直接读库。** 这是历史数据,引擎负责的是"此刻怎么样";让引擎
+    参与只会为一次纯读取白白建一个可能要连交易所的对象。
+
+    采样由 `app/worker.py::sample_account_equity` 每 5 分钟写入——**worker
+    不启动就没有这条曲线**,与回测任务、资金费结算是同一条依赖。
+    """
+    await authorize_account(account_id, session, user.id)
+    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
+    rows = await TradingRepository(session).list_equity_snapshots(account_id, since=since)
+    return [
+        EquityPointOut(
+            ts=row.ts,
+            equity=row.equity,
+            wallet_balance=row.wallet_balance,
+            margin_ratio=row.margin_ratio,
         )
         for row in rows
     ]

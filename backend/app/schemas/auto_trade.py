@@ -24,6 +24,12 @@ class AutoTradeConfigIn(BaseModel):
     min_rebalance_interval_minutes: int = Field(default=60, gt=0)
     margin_buffer: Decimal = Field(default=Decimal("0.10"), ge=0, lt=1)
     min_weight_change: Decimal = Field(default=Decimal("0.005"), ge=0, lt=1)
+    max_drawdown_pct: Decimal | None = Field(default=None, gt=0, lt=1)
+    """相对历史权益高点的回撤上限(0.15 = 15%)。实盘开启时必填。"""
+
+    max_daily_loss_pct: Decimal | None = Field(default=None, gt=0, lt=1)
+    """滚动 24 小时亏损上限(0.10 = 10%)。实盘开启时必填。"""
+
     max_notional_per_tick: Decimal | None = Field(default=None, gt=0)
     """实盘账户必填(`app/api/auto_trade.py::upsert_auto_trade_config` 强制
     校验),模拟盘账户可以留空——见 `AutoTradeConfig.max_notional_per_tick`
@@ -43,6 +49,8 @@ class AutoTradeConfigOut(BaseModel):
     margin_buffer: Decimal
     min_weight_change: Decimal
     max_notional_per_tick: Decimal | None
+    max_drawdown_pct: Decimal | None
+    max_daily_loss_pct: Decimal | None
     kill_switch_tripped: bool
     kill_switch_reason: str | None
     last_run_at: datetime | None

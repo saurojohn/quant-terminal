@@ -18,6 +18,8 @@ from app.queue import get_arq_pool
 from app.repositories.ml_model import MLModelRunRepository
 from app.repositories.universe import UniverseRepository
 from app.schemas.ml_model import MLModelCreate, MLModelDetailOut, MLModelSummaryOut
+from app.services.hyperparams import UnknownHyperparamError
+from app.services.hyperparams import validate as validate_hyperparams
 
 router = APIRouter(prefix="/api", tags=["ml-models"])
 
@@ -40,6 +42,15 @@ async def create_ml_model(
     # 等 worker 跑起来才发现,与 create_backtest 同一个理由。
     if await UniverseRepository(session, user.id).get_by_id(body.universe_id) is None:
         raise HTTPException(status_code=404, detail=f"标的池 {body.universe_id} 不存在")
+
+    # **超参名在提交这一刻就能判定对错,没有理由让用户等 worker 跑挂。**
+    # 此前 `Ridge(**hyperparams)` 会在构造模型那一步抛 TypeError,把一整条
+    # Python traceback 存进 `ml_model_runs.error`——用户提交、等待、回来看到
+    # 任务失败、点开一堆堆栈,而这件事在提交时就已经确定会失败了。
+    try:
+        validate_hyperparams(body.algorithm, body.hyperparams)
+    except UnknownHyperparamError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     run = await MLModelRunRepository(session, user.id).create_run(
         name=body.name,

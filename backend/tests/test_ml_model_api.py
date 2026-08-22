@@ -167,6 +167,32 @@ class TestGetAndListMLModels:
         assert body["hyperparams"] == {"alpha": 1.0}
         assert body["result"] is None, "还没训练完,不该有结果"
 
+    async def test_a_typo_in_a_hyperparam_is_rejected_at_submit(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**这件事在提交那一刻就已经确定会失败了。** 此前要等 worker 跑到
+        构造模型那一步才抛 TypeError,把一整条 Python traceback 存进
+        `ml_model_runs.error`——用户提交、等待、回来看到失败、点开一堆堆栈。"""
+        universe_id = await _seed_universe(db_session)
+
+        response = await client.post(
+            "/api/ml-models", json=_valid_body(universe_id, hyperparams={"alpah": 1.0})
+        )
+        assert response.status_code == 422
+        assert "alpha" in response.json()["detail"]
+
+    async def test_a_hyperparam_from_the_other_algorithm_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """`learning_rate` 是合法的 sklearn 参数,但不是 Ridge 的。"""
+        universe_id = await _seed_universe(db_session)
+
+        response = await client.post(
+            "/api/ml-models",
+            json=_valid_body(universe_id, algorithm="ridge", hyperparams={"learning_rate": 0.1}),
+        )
+        assert response.status_code == 422
+
     async def test_get_unknown_model_is_404(self, client: AsyncClient) -> None:
         response = await client.get("/api/ml-models/999999")
         assert response.status_code == 404

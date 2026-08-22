@@ -37,6 +37,7 @@ import type {
   EmergencyStopAllOut,
   PendingOrderOut,
   PositionOut,
+  ReconciliationBreakOut,
   TestConnectionOut,
 } from "../paper/types";
 import type {
@@ -411,6 +412,27 @@ export function resetAutoTradeKillSwitch(accountId: number): Promise<AutoTradeCo
 
 export function fetchAutoTradeRuns(accountId: number): Promise<AutoTradeRunOut[]> {
   return getJSON<AutoTradeRunOut[]>(`/api/paper/accounts/${accountId}/auto-trade/runs`);
+}
+
+export function fetchReconciliationBreaks(
+  accountId: number,
+  openOnly = false,
+): Promise<ReconciliationBreakOut[]> {
+  return getJSON<ReconciliationBreakOut[]>(
+    `/api/paper/accounts/${accountId}/reconciliation/breaks`,
+    openOnly ? { open_only: "true" } : {},
+  );
+}
+
+export function acknowledgeReconciliationBreak(
+  accountId: number,
+  breakId: number,
+  note: string,
+): Promise<ReconciliationBreakOut> {
+  return postJSON<ReconciliationBreakOut>(
+    `/api/paper/accounts/${accountId}/reconciliation/breaks/${breakId}/acknowledge`,
+    { note },
+  );
 }
 
 export function paperAccountWebSocketUrl(accountId: number): string {

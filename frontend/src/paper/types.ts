@@ -360,3 +360,25 @@ export interface AttributionOut {
   dominant_cost: "price_pnl" | "fees" | "funding" | null;
   by_symbol: SymbolAttributionOut[];
 }
+
+/** 一条对账差异,从被发现到被核销。
+ *
+ * `local_qty` 是本地成交流水累加出来的净持仓,`remote_qty` 是交易所的真实
+ * 持仓。两者对不上说明有仓位变化没经过本系统——交易所侧强平/ADL、或者你
+ * 自己在交易所 App 上手工交易过。 */
+export interface ReconciliationBreakOut {
+  id: number;
+  symbol: string;
+  kind: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  local_qty: string;
+  remote_qty: string;
+  delta: string;
+  resolved_at: string | null;
+  /** `acknowledged`(人核销)或 `disappeared`(差异自行消失)。两者必须分得清:
+   * 后者只是"这一轮对上了",完全不代表有人弄明白过发生了什么。 */
+  resolution: string | null;
+  resolution_note: string | null;
+  acknowledged_delta: string | null;
+}

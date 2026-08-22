@@ -13,6 +13,7 @@ from app.api.live_accounts import router as live_accounts_router
 from app.api.market import router as market_router
 from app.api.ml_models import router as ml_models_router
 from app.api.paper import router as paper_router
+from app.api.reconciliation import router as reconciliation_router
 from app.api.universes import router as universes_router
 from app.api.ws import router as ws_router
 from app.config import get_settings
@@ -41,6 +42,7 @@ app.include_router(universes_router)
 app.include_router(factors_router)
 app.include_router(ml_models_router)
 app.include_router(emergency_router)
+app.include_router(reconciliation_router)
 
 
 @app.get("/health")

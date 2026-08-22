@@ -16,6 +16,7 @@ from app.models.base import Base
 from app.models.instrument import Instrument, MarginTier
 from app.models.market_data import FactorValue, FundingRate, Kline, MarkPriceKline, OpenInterest
 from app.models.ml import MLAlgorithm, MLModelResult, MLModelRun, MLModelStatus
+from app.models.reconciliation import ReconciliationBreak
 from app.models.strategy import BacktestResult, BacktestRun, BacktestStatus, Strategy
 from app.models.universe import Universe, UniverseSnapshot
 from app.models.user import User
@@ -46,6 +47,7 @@ __all__ = [
     "OpenInterest",
     "Order",
     "Position",
+    "ReconciliationBreak",
     "Strategy",
     "Universe",
     "UniverseSnapshot",

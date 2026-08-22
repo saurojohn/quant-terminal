@@ -40,6 +40,7 @@ from app.exchanges.base import (
 from app.models.account import Account as AccountRow
 from app.models.account import Order as OrderRow
 from app.repositories.instrument import InstrumentRepository
+from app.repositories.reconciliation import ReconciliationRepository
 from app.repositories.trading import TradingRepository
 from app.scripts.seed import seed_default_user
 from app.worker import _sweep_live_reconciliation
@@ -721,3 +722,207 @@ class TestPositionDriftDetection:
 
         messages = " ".join(r.getMessage() for r in caplog.records)  # type: ignore[attr-defined]
         assert "持仓与交易所不一致" not in messages
+
+
+class TestPositionDriftLedger:
+    """差异进台账之后的行为:第一次报、之后闭嘴、核销后差额一变再报。
+
+    **这才是这套检查能不能用的关键。** 对账 cron 每 30 秒跑一轮,而一个真实
+    的差异永远不会自己消失——本地流水里那笔成交本来就不存在,补不回来。原先
+    每轮都发一次通知,同一条告警一天 2880 次,告警于是变成背景噪音,真正新
+    出现的差异反而淹没在里面。
+    """
+
+    async def _drifting(self, db_session: AsyncSession, *, remote_qty: str):
+        account = await _seed_live_account(db_session)
+        instrument_id = await _seed_instrument(db_session)
+        order_id = await _seed_order(
+            db_session, account_id=account.id, instrument_id=instrument_id,
+            status=OrderStatus.FILLED, client_order_id="co-1", exchange_order_id="ex-1",
+        )
+        await TradingRepository(db_session).record_live_fill(
+            account_id=account.id, order_id=order_id,
+            fill=ExchangeFill(
+                exchange_fill_id="f-1", exchange_order_id="ex-1", symbol=SYMBOL,
+                side=OrderSide.BUY, qty=Decimal(1), price=Decimal(50000),
+                fee=Decimal(0), is_maker=False, ts=T0,
+            ),
+        )
+        await db_session.commit()
+        return account, instrument_id, _adapter_holding(remote_qty)
+
+    async def test_the_first_round_records_a_break(self, db_session: AsyncSession) -> None:
+        account, instrument_id, adapter = await self._drifting(db_session, remote_qty="0.4")
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+
+        repo = ReconciliationRepository(db_session)
+        assert await repo.count_open(account.id) == 1
+        row = await repo.latest_for(account.id, instrument_id, "position_drift")
+        assert row is not None
+        assert row.local_qty == Decimal(1)
+        assert row.remote_qty == Decimal("0.4")
+
+    async def test_the_second_round_does_not_notify_again(
+        self, db_session: AsyncSession, monkeypatch
+    ) -> None:
+        """这条是整个台账存在的理由。"""
+        account, _, adapter = await self._drifting(db_session, remote_qty="0.4")
+        sent: list[str] = []
+
+        async def _capture(level, title, body):  # type: ignore[no-untyped-def]
+            sent.append(title)
+
+        monkeypatch.setattr("app.worker.notify", _capture)
+
+        for _ in range(3):
+            await _sweep_live_reconciliation(
+                db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+            )
+            await db_session.commit()
+
+        assert len(sent) == 1, f"同一条差异通知了 {len(sent)} 次"
+        assert await ReconciliationRepository(db_session).count_open(account.id) == 1
+
+    async def test_repeated_rounds_do_not_reset_first_seen_at(
+        self, db_session: AsyncSession
+    ) -> None:
+        """"从什么时候开始对不上"直接圈定了要去交易所翻哪一段流水。"""
+        account, instrument_id, adapter = await self._drifting(db_session, remote_qty="0.4")
+        repo = ReconciliationRepository(db_session)
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+        first_row = await repo.latest_for(account.id, instrument_id, "position_drift")
+        assert first_row is not None
+        original = first_row.first_seen_at
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+        again = await repo.latest_for(account.id, instrument_id, "position_drift")
+        assert again is not None
+        assert again.id == first_row.id
+        assert again.first_seen_at == original
+
+    async def test_an_acknowledged_break_stays_quiet(
+        self, db_session: AsyncSession, monkeypatch
+    ) -> None:
+        account, instrument_id, adapter = await self._drifting(db_session, remote_qty="0.4")
+        repo = ReconciliationRepository(db_session)
+        sent: list[str] = []
+
+        async def _capture(level, title, body):  # type: ignore[no-untyped-def]
+            sent.append(title)
+
+        monkeypatch.setattr("app.worker.notify", _capture)
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+        row = await repo.latest_for(account.id, instrument_id, "position_drift")
+        assert row is not None
+        await repo.resolve(
+            row.id, ts=T0, resolution="acknowledged", note="手工平的仓",
+            acknowledged_delta=row.remote_qty - row.local_qty,
+        )
+        await db_session.commit()
+        sent.clear()
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+
+        assert sent == []
+        assert await repo.count_open(account.id) == 0
+
+    async def test_a_changed_delta_reopens_after_acknowledgement(
+        self, db_session: AsyncSession, monkeypatch
+    ) -> None:
+        """核销覆盖的是当时那个数额。在已知缺口之上又发生了新的事,必须
+        重新报——否则一次核销等于永久静音这个合约。"""
+        account, instrument_id, adapter = await self._drifting(db_session, remote_qty="0.4")
+        repo = ReconciliationRepository(db_session)
+        sent: list[str] = []
+
+        async def _capture(level, title, body):  # type: ignore[no-untyped-def]
+            sent.append(title)
+
+        monkeypatch.setattr("app.worker.notify", _capture)
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+        row = await repo.latest_for(account.id, instrument_id, "position_drift")
+        assert row is not None
+        await repo.resolve(
+            row.id, ts=T0, resolution="acknowledged", note="手工平的仓",
+            acknowledged_delta=row.remote_qty - row.local_qty,
+        )
+        await db_session.commit()
+        sent.clear()
+
+        # 缺口又变大了——这是一件新的事。
+        await _sweep_live_reconciliation(
+            db_session,
+            make_adapter=_make_adapter_factory(_adapter_holding("0.1")),  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+
+        assert len(sent) == 1
+        assert "已变化" in sent[0]
+        assert await repo.count_open(account.id) == 1
+
+    async def test_a_vanished_difference_is_closed_without_waking_anyone(
+        self, db_session: AsyncSession, monkeypatch
+    ) -> None:
+        """差异自己没了是好事,不值得半夜发通知;台账上留记录就够了。
+        **不删记录**——历史上那段缺口真实存在过。"""
+        account, instrument_id, adapter = await self._drifting(db_session, remote_qty="0.4")
+        repo = ReconciliationRepository(db_session)
+        sent: list[str] = []
+
+        async def _capture(level, title, body):  # type: ignore[no-untyped-def]
+            sent.append(title)
+
+        monkeypatch.setattr("app.worker.notify", _capture)
+
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(adapter)  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+        sent.clear()
+
+        # 两边重新对上了。
+        await _sweep_live_reconciliation(
+            db_session,
+            make_adapter=_make_adapter_factory(_adapter_holding("1")),  # type: ignore[arg-type]
+        )
+        await db_session.commit()
+
+        assert sent == []
+        assert await repo.count_open(account.id) == 0
+        row = await repo.latest_for(account.id, instrument_id, "position_drift")
+        assert row is not None, "差异消失不该把记录删掉"
+        assert row.resolution == "disappeared"
+
+
+def _adapter_holding(qty: str) -> "FakeReconciliationAdapter":
+    return FakeReconciliationAdapter(
+        positions_response=[
+            ExchangePosition(
+                symbol=SYMBOL, side=PositionSide.LONG, qty=Decimal(qty),
+                entry_price=Decimal(50000), leverage=1, unrealized_pnl=Decimal(0),
+                mark_price=Decimal(50000), liquidation_price=None,
+            )
+        ]
+    )

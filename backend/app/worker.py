@@ -66,6 +66,7 @@ from app.repositories.backtest import BacktestRunRepository
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.ml_model import MLModelRunRepository
+from app.repositories.reconciliation import ReconciliationRepository
 from app.repositories.strategy import StrategyRepository
 from app.repositories.trading import TradingRepository
 from app.repositories.universe import UniverseRepository
@@ -88,6 +89,12 @@ from app.services.ml_training import (
 )
 from app.services.paper_driver import last_settlement_slot
 from app.services.paper_engine import PaperTradingEngine
+from app.services.reconciliation_ledger import (
+    BreakAction,
+    ExistingBreak,
+    decide,
+    should_notify,
+)
 from app.services.tick_lock import acquire_tick_lock, release_tick_lock
 from app.services.trading_engine_factory import create_engine_for
 from app.services.walk_forward import WalkForwardError, build_folds, embargo_is_sufficient
@@ -676,7 +683,9 @@ async def _reconcile_account(
             if await trading_repo.record_live_fill(account_id=account_id, order_id=order_row.id, fill=fill):
                 recorded += 1
 
-    await _check_position_drift(trading_repo, instruments, account_id, adapter)
+    await _check_position_drift(
+        trading_repo, instruments, account_id, adapter, resolved_now
+    )
     return refreshed, recorded
 
 
@@ -685,6 +694,7 @@ async def _check_position_drift(
     instruments: Mapping[int, Instrument],
     account_id: int,
     adapter: LiveExchangeAdapter,
+    resolved_now: datetime,
 ) -> None:
     """把交易所的真实持仓与"本地成交流水累加出来的持仓"对一遍,不一致就告警。
 
@@ -700,6 +710,13 @@ async def _check_position_drift(
     手续费、什么时间发生的——凭空补一行 `Fill` 就是编造财务数据(与
     `LiveTradingEngine` 不写 `Fill` 行是同一个原则)。这里的产出是一条
     足够定位问题的日志,由人去交易所核对。
+
+    **每条差异只在第一次出现(或差额变了)时通知一次。** 这个 cron 每 30 秒
+    跑一轮,而一个真实的差异永远不会自己消失——本地流水里那笔成交本来就不
+    存在,补不回来。原先的写法会把同一条告警一天发 2880 次,告警于是变成
+    背景噪音,真正新出现的差异反而淹没在里面。现在差异进 `reconciliation_
+    breaks` 台账,通知与否交给 `app/services/reconciliation_ledger.py` 那个
+    纯函数决定。
     """
     try:
         exchange_positions = await adapter.fetch_positions()
@@ -716,29 +733,86 @@ async def _check_position_drift(
         p.symbol: (p.qty if p.side is PositionSide.LONG else -p.qty) for p in exchange_positions
     }
 
+    instrument_id_by_symbol = {inst.symbol: iid for iid, inst in instruments.items()}
+    ledger = ReconciliationRepository(trading_repo.session)
+
     for symbol in sorted(set(local_by_symbol) | set(remote_by_symbol)):
         local_qty = local_by_symbol.get(symbol, Decimal(0))
         remote_qty = remote_by_symbol.get(symbol, Decimal(0))
-        if local_qty == remote_qty:
+        delta = remote_qty - local_qty
+
+        instrument_id = instrument_id_by_symbol.get(symbol)
+        if instrument_id is None:
+            # 交易所上有仓、本地却从没交易过这个合约(纯手工开的仓)。台账
+            # 按 instrument_id 建外键,进不去——但这恰恰是最该被看见的一种
+            # 差异,不能因为记不进台账就静默。走老路径喊一声。
+            if delta != 0:
+                logger.warning(
+                    "账户 %d 在交易所持有本系统从未交易过的合约 %s(数量 %s),"
+                    "无法记入对账台账,需要人工核对",
+                    account_id, symbol, remote_qty,
+                    extra={
+                        "account_id": account_id, "symbol": symbol,
+                        "remote_qty": str(remote_qty), "event": "position_drift_unknown_symbol",
+                    },
+                )
+                metrics.live_position_drift.labels(account_id=str(account_id)).inc()
             continue
-        logger.warning(
-            "账户 %d 合约 %s 持仓与交易所不一致:本地成交流水累加 %s,交易所 %s"
-            "(差额 %s)。可能的原因:交易所侧强平/ADL、在交易所端手工交易、"
-            "或有成交未被本系统捕获——本地成交流水因此不完整,需要人工核对",
-            account_id, symbol, local_qty, remote_qty, remote_qty - local_qty,
-            extra={
-                "account_id": account_id, "symbol": symbol,
-                "local_qty": str(local_qty), "remote_qty": str(remote_qty),
-                "event": "position_drift",
-            },
+
+        existing_row = await ledger.latest_for(account_id, instrument_id, _POSITION_DRIFT)
+        existing = (
+            None
+            if existing_row is None
+            else ExistingBreak(
+                is_open=existing_row.resolved_at is None,
+                acknowledged_delta=existing_row.acknowledged_delta,
+            )
         )
-        metrics.live_position_drift.labels(account_id=str(account_id)).inc()
-        await notify(
-            NotifyLevel.WARNING,
-            f"账户 {account_id} 持仓与交易所不一致",
-            f"{symbol}:本地成交流水累加 {local_qty},交易所 {remote_qty}。"
-            f"可能是交易所侧强平/ADL、或在交易所端手工交易——本地成交流水不完整。",
-        )
+        action = decide(delta, existing)
+
+        if action is BreakAction.TOUCH and existing_row is not None:
+            await ledger.touch(
+                existing_row.id, ts=resolved_now, local_qty=local_qty, remote_qty=remote_qty
+            )
+        elif action is BreakAction.CLEAR and existing_row is not None:
+            await ledger.resolve(
+                existing_row.id, ts=resolved_now, resolution="disappeared",
+                note="两边重新对上了。注意:这不代表当初那笔缺失的成交被补上了,"
+                     "只代表此刻的净持仓一致。",
+                acknowledged_delta=None,
+            )
+            logger.info(
+                "账户 %d 合约 %s 的持仓差异已自行消失",
+                account_id, symbol,
+                extra={"account_id": account_id, "symbol": symbol, "event": "position_drift_cleared"},
+            )
+        elif action in (BreakAction.OPEN, BreakAction.REOPEN):
+            await ledger.open_break(
+                account_id, instrument_id, kind=_POSITION_DRIFT,
+                ts=resolved_now, local_qty=local_qty, remote_qty=remote_qty,
+            )
+            logger.warning(
+                "账户 %d 合约 %s 持仓与交易所不一致:本地成交流水累加 %s,交易所 %s"
+                "(差额 %s)。可能的原因:交易所侧强平/ADL、在交易所端手工交易、"
+                "或有成交未被本系统捕获——本地成交流水因此不完整,需要人工核对",
+                account_id, symbol, local_qty, remote_qty, delta,
+                extra={
+                    "account_id": account_id, "symbol": symbol,
+                    "local_qty": str(local_qty), "remote_qty": str(remote_qty),
+                    "event": "position_drift",
+                },
+            )
+            metrics.live_position_drift.labels(account_id=str(account_id)).inc()
+
+        if should_notify(action):
+            changed = "(差额较上次核销时已变化)" if action is BreakAction.REOPEN else ""
+            await notify(
+                NotifyLevel.WARNING,
+                f"账户 {account_id} 持仓与交易所不一致{changed}",
+                f"{symbol}:本地成交流水累加 {local_qty},交易所 {remote_qty}。"
+                f"可能是交易所侧强平/ADL、或在交易所端手工交易——本地成交流水不完整。"
+                f"\n\n这条差异已记入对账台账;核销之前不会再重复通知。",
+            )
 
 
 async def run_auto_trading(ctx: dict[str, Any]) -> dict[str, int]:
@@ -757,6 +831,10 @@ async def run_auto_trading(ctx: dict[str, Any]) -> dict[str, int]:
 def _weights_to_json(weights: dict[str, Decimal]) -> dict[str, str]:
     return {s: str(w) for s, w in weights.items()}
 
+
+_POSITION_DRIFT = "position_drift"
+"""对账台账里持仓差异的类型标识。余额差异、成交笔数差异这些同类问题迟早也
+要进同一个台账,它们的生命周期(发现 → 重复观测 → 人工核销)完全一样。"""
 
 _SUBMITTING_GIVE_UP_AFTER = timedelta(minutes=5)
 """一笔订单停在 `SUBMITTING` 多久之后,若交易所仍确认从未收到过它,就判定

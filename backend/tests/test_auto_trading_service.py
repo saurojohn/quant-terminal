@@ -8,7 +8,7 @@ ping 不通就跳过,不在 CI/开发机没起 Redis 时把这类测试变成假
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -156,6 +156,86 @@ class TestRankTargets:
 
     def test_empty_scores_produce_no_targets(self) -> None:
         assert _rank_targets({}, top_n=3, allow_short=False) == {}
+
+
+class TestMinScoreGate:
+    """"分数不够就别做"的门槛。
+
+    **门槛为什么必要:** top-N 排名永远会挑满一个组合。实测过一次真实的
+    tick——全池两个标的分别是 -0.0011 和 -0.0012,模型预测两个**都要跌**,
+    而策略照样 100% 做多了其中"没那么差"的那个。
+    """
+
+    SCORES: ClassVar[dict[str, float]] = {"BTC": 0.9, "ETH": 0.5, "SOL": -0.2, "XRP": -0.9}
+
+    def test_disabled_by_default_is_byte_identical_to_before(self) -> None:
+        """既有账户的行为不能因为多了一个可选功能而悄悄变样(与
+        `build_folds` 在 `folds=1` 时的处理同一条纪律)。"""
+        for top_n in (1, 2, 3):
+            for allow_short in (False, True):
+                assert _rank_targets(
+                    self.SCORES, top_n=top_n, allow_short=allow_short
+                ) == _rank_targets(
+                    self.SCORES, top_n=top_n, allow_short=allow_short, min_score=None
+                )
+
+    def test_an_all_negative_universe_produces_no_positions(self) -> None:
+        """这是真实数据里出现过的那一幕:模型预测全池都要跌。"""
+        scores = {"ETH/USDT:USDT": -0.0011308, "BTC/USDT:USDT": -0.0012330}
+        assert _rank_targets(scores, top_n=1, allow_short=False, min_score=0.0) == {}
+        # 门槛关着的话,它照样会 100% 做多"没那么差"的那个。
+        assert _rank_targets(scores, top_n=1, allow_short=False) == {
+            "ETH/USDT:USDT": Decimal(1)
+        }
+
+    def test_unqualified_slots_stay_in_cash_instead_of_concentrating(self) -> None:
+        """**这是整个门槛最容易写错的地方。** 三个名额里只有一个够格时给它
+        100%,等于把"机会变少了"读成了"信心变强了"——这两件事恰好相反。"""
+        targets = _rank_targets(self.SCORES, top_n=3, allow_short=False, min_score=0.8)
+        assert targets == {"BTC": Decimal(1) / Decimal(3)}
+
+    def test_everything_qualifying_matches_the_ungated_result(self) -> None:
+        """门槛低到人人够格时,不该和没有门槛时有任何差别。"""
+        gated = _rank_targets(self.SCORES, top_n=2, allow_short=False, min_score=-10.0)
+        plain = _rank_targets(self.SCORES, top_n=2, allow_short=False)
+        assert gated == plain
+
+    def test_the_gate_is_symmetric_for_shorts(self) -> None:
+        """做空的理由是"模型认为它要跌",跌得不够多同样不值得动手。"""
+        # 门槛 0.8:BTC(0.9)够格做多;XRP(-0.9)够格做空;其余都不够。
+        targets = _rank_targets(self.SCORES, top_n=1, allow_short=True, min_score=0.8)
+        assert targets == {"BTC": Decimal("0.5"), "XRP": Decimal("-0.5")}
+
+    def test_one_side_failing_does_not_let_the_other_take_over(self) -> None:
+        """多空各占一半的约定不变——空头没人够格时,多头也不该顶上来占满。"""
+        scores = {"BTC": 0.9, "ETH": 0.5, "SOL": 0.4}
+        targets = _rank_targets(scores, top_n=1, allow_short=True, min_score=0.8)
+        assert targets == {"BTC": Decimal("0.5")}
+
+    def test_a_score_exactly_on_the_threshold_qualifies(self) -> None:
+        """门槛的语义是"至少要有这么好",不是"必须比这更好"。"""
+        assert _rank_targets({"BTC": 0.5}, top_n=1, allow_short=False, min_score=0.5) == {
+            "BTC": Decimal(1)
+        }
+
+    def test_a_negative_threshold_is_legitimate(self) -> None:
+        """"只要不是太差就做"是一个真实的策略立场,不该被当成配置错误。"""
+        targets = _rank_targets(self.SCORES, top_n=2, allow_short=False, min_score=-0.5)
+        assert set(targets) == {"BTC", "ETH"}
+
+    def test_the_gross_exposure_never_exceeds_the_ungated_one(self) -> None:
+        """门槛只该减少敞口,任何情况下都不该增加——增加的那一刻它就从
+        风控变成了加杠杆。"""
+        for top_n in (1, 2, 3, 4):
+            for allow_short in (False, True):
+                for threshold in (-1.0, -0.5, 0.0, 0.5, 0.9, 2.0):
+                    gated = _rank_targets(
+                        self.SCORES, top_n=top_n, allow_short=allow_short, min_score=threshold
+                    )
+                    plain = _rank_targets(self.SCORES, top_n=top_n, allow_short=allow_short)
+                    assert sum(abs(w) for w in gated.values()) <= sum(
+                        abs(w) for w in plain.values()
+                    ) + Decimal("0.0000001"), f"{top_n=} {allow_short=} {threshold=}"
 
 
 class TestIsDue:

@@ -72,6 +72,16 @@ class AutoTradeConfig(Base):
     min_weight_change: Mapped[Decimal] = mapped_column(
         RATE, nullable=False, default=Decimal("0.005")
     )
+    min_score: Mapped[Decimal | None] = mapped_column(Numeric(20, 12), nullable=True)
+    """最低分门槛,`None` 表示关闭(默认)。
+
+    分数不到这个数的名额留成现金,**不摊给够格的那几个**——三个名额里只有
+    一个够格时给它 100%,等于把"机会变少了"读成了"信心变强了"。见
+    `app/services/auto_trading.py::_gated_weights`。
+
+    对多空对称:做多要求 `score >= min_score`,做空要求 `score <= -min_score`。
+    """
+
     max_notional_per_tick: Mapped[Decimal | None] = mapped_column(NOTIONAL, nullable=True)
     """单次 tick 允许下单的目标仓位名义价值上限(实盘 Phase 4)——超过就
     整单拒绝,不做部分执行。模拟盘账户留 NULL(不强制,这套风险控制主要

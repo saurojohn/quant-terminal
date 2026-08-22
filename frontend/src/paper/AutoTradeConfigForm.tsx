@@ -279,6 +279,27 @@ export function AutoTradeConfigForm({
             {errors.minWeightChange && <span className="auto-trade-form-error">{errors.minWeightChange}</span>}
           </div>
 
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-min-score">最低分门槛(留空 = 不设)</label>
+            <input
+              id="atf-min-score"
+              type="text"
+              inputMode="decimal"
+              placeholder="留空"
+              value={form.minScore}
+              onChange={(e) => update({ minScore: e.target.value })}
+            />
+            {/* 这句话是这个字段存在的理由,不是可有可无的说明文字:排名永远
+                会挑满一个组合,所以"没有门槛"意味着策略在模型看空全池时照样
+                满仓。上面调仓记录里的「全池最高分为负」角标就是这种情况。 */}
+            <span className="auto-trade-form-hint">
+              排名永远会挑满一个组合,哪怕模型对全池都是负预测。设了门槛之后,
+              分数不够的名额留成现金(不会摊给够格的那几个)。做空对称:要求
+              分数低于门槛的相反数。打分实测在 1e-3 量级。
+            </span>
+            {errors.minScore && <span className="auto-trade-form-error">{errors.minScore}</span>}
+          </div>
+
           {isLive && (
             <div className="auto-trade-form-row">
               <label htmlFor="atf-max-notional">单次调仓名义价值上限(实盘必填)</label>

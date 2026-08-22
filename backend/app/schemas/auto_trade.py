@@ -24,6 +24,16 @@ class AutoTradeConfigIn(BaseModel):
     min_rebalance_interval_minutes: int = Field(default=60, gt=0)
     margin_buffer: Decimal = Field(default=Decimal("0.10"), ge=0, lt=1)
     min_weight_change: Decimal = Field(default=Decimal("0.005"), ge=0, lt=1)
+
+    min_score: Decimal | None = Field(default=None)
+    """最低分门槛,留空表示关闭。
+
+    **不设上下界。** 打分是模型的原始输出,尺度随算法和特征而变(实测在
+    1e-3 量级,但换个目标变量就可能是 1e-1),任何写死的范围校验都会在某个
+    合理配置上误伤。负门槛也是合法的——"只要不是太差就做"是一个真实的策略
+    立场,不该被表单挡住。
+    """
+
     max_drawdown_pct: Decimal | None = Field(default=None, gt=0, lt=1)
     """相对历史权益高点的回撤上限(0.15 = 15%)。实盘开启时必填。"""
 
@@ -48,6 +58,7 @@ class AutoTradeConfigOut(BaseModel):
     min_rebalance_interval_minutes: int
     margin_buffer: Decimal
     min_weight_change: Decimal
+    min_score: Decimal | None
     max_notional_per_tick: Decimal | None
     max_drawdown_pct: Decimal | None
     max_daily_loss_pct: Decimal | None

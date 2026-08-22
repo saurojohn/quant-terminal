@@ -132,6 +132,7 @@ describe("buildAutoTradeConfigIn", () => {
       min_rebalance_interval_minutes: 60,
       margin_buffer: "0.10",
       min_weight_change: "0.005",
+      min_score: null,
       max_notional_per_tick: null,
       max_drawdown_pct: null,
       max_daily_loss_pct: null,
@@ -149,7 +150,7 @@ describe("stateFromConfig", () => {
     const config: AutoTradeConfigOut = {
       account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
-      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", max_notional_per_tick: null,
+      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", min_score: null, max_notional_per_tick: null,
     max_drawdown_pct: null, max_daily_loss_pct: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
@@ -168,11 +169,54 @@ describe("stateFromConfig", () => {
       account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
       margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
-      max_notional_per_tick: "10000.00000000",
+      min_score: null, max_notional_per_tick: "10000.00000000",
       max_drawdown_pct: null, max_daily_loss_pct: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
     };
     expect(stateFromConfig(config).maxNotionalPerTick).toBe("10000.00000000");
+  });
+});
+
+function savedConfig(): AutoTradeConfigOut {
+  return {
+    account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
+    leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
+    margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
+    min_score: null, max_notional_per_tick: null,
+    max_drawdown_pct: null, max_daily_loss_pct: null,
+    kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
+    created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
+  };
+}
+
+describe("最低分门槛", () => {
+  it("留空是合法配置——表示不设门槛", () => {
+    const errors = validateAutoTradeForm({ ...baseState(), minScore: "" });
+    expect(errors.minScore).toBeUndefined();
+  });
+
+  it("留空时不往后端发 0", () => {
+    // `min_score: 0` 的含义是"只做预测为正的",和"不设门槛"完全是两回事。
+    expect(buildAutoTradeConfigIn({ ...baseState(), minScore: "" }).min_score).toBeNull();
+  });
+
+  it("负门槛合法——「只要不是太差就做」是一个真实的策略立场", () => {
+    const errors = validateAutoTradeForm({ ...baseState(), minScore: "-0.002" });
+    expect(errors.minScore).toBeUndefined();
+    expect(buildAutoTradeConfigIn({ ...baseState(), minScore: "-0.002" }).min_score).toBe("-0.002");
+  });
+
+  it("不校验上界——打分的尺度随模型而变,写死范围会误伤合理配置", () => {
+    expect(validateAutoTradeForm({ ...baseState(), minScore: "5" }).minScore).toBeUndefined();
+  });
+
+  it("不是数字的挡下来", () => {
+    expect(validateAutoTradeForm({ ...baseState(), minScore: "高一点" }).minScore).toBeDefined();
+  });
+
+  it("原样带回已保存的门槛,不把它变成空", () => {
+    const state = stateFromConfig({ ...savedConfig(), min_score: "0.0012" });
+    expect(state.minScore).toBe("0.0012");
   });
 });

@@ -16,6 +16,7 @@
 纯函数、不挑数据来源,原样复用。
 """
 
+import logging
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -39,6 +40,8 @@ from app.services.paper_engine import UnknownSymbolError
 from app.services.trading_engine_factory import create_engine_for
 from app.services.universe_resolution import resolve_universe_members
 from app.strategies.weighting import equal_weights, normalise
+
+logger = logging.getLogger(__name__)
 
 
 class AutoTradingSkipped(Exception):
@@ -95,6 +98,13 @@ class AutoTradeConfigSnapshot:
     margin_buffer: Decimal
     min_weight_change: Decimal
     last_run_at: datetime | None
+    min_score: Decimal | None = None
+    """最低分门槛,`None` 表示关闭(默认)。
+
+    见 `_rank_targets`:top-N 排名永远会挑满一个组合,哪怕模型对全池都是
+    负预测。开着这个门槛时,分数不够的名额留成现金而不是摊给够格的那几个。
+    """
+
     max_notional_per_tick: Decimal | None = None
     """实盘专属安全阀(实盘 Phase 4)——模拟盘账户恒为 `None`,`None` 时
     不做任何名义价值限制。见 `AutoTradeConfig.max_notional_per_tick` 与
@@ -122,6 +132,7 @@ def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
         min_rebalance_interval_minutes=config.min_rebalance_interval_minutes,
         margin_buffer=config.margin_buffer,
         min_weight_change=config.min_weight_change,
+        min_score=config.min_score,
         last_run_at=config.last_run_at,
         max_notional_per_tick=config.max_notional_per_tick,
         max_drawdown_pct=config.max_drawdown_pct,
@@ -148,30 +159,78 @@ class AutoTradingTickResult:
 
 
 def _rank_targets(
-    scores: dict[str, float], *, top_n: int, allow_short: bool
+    scores: dict[str, float],
+    *,
+    top_n: int,
+    allow_short: bool,
+    min_score: float | None = None,
 ) -> dict[str, Decimal]:
     """打分 → 目标权重。与 `RotationStrategy._targets` 同一套算法(多空
     两条腿各占一半总敞口),但直接写成一个独立的纯函数——原方法是实例
     方法且依赖 `Context`,这里没有 `Context` 可用,复制这几行逻辑比硬凑
     一个假 `Context` 更清楚也更安全。
+
+    `min_score` 是"分数不够就别做"的门槛,**默认关闭**。关闭时这个函数与
+    加入这个参数之前逐字节等价(与 `build_folds` 在 `folds=1` 时的处理
+    同一条纪律):既有账户的行为不能因为多了一个可选功能而悄悄变样。
+
+    **门槛为什么必要:** top-N 排名永远会挑满一个组合。实测过一次真实的
+    tick——全池两个标的分别是 -0.0011 和 -0.0012,模型预测两个**都要跌**,
+    而策略照样 100% 做多了其中"没那么差"的那个。没有门槛,策略在没有机会
+    的行情里也会一直满仓换手,白交手续费。
+
+    **门槛对多空是对称的:** 做多要求 `score >= min_score`,做空要求
+    `score <= -min_score`。做空的理由是"模型认为它要跌",跌得不够多同样
+    不值得动手。
     """
     ranked = sorted(scores, key=lambda s: (-scores[s], s))
     longs = ranked[:top_n]
     shorts = ranked[-top_n:] if allow_short else []
     shorts = [s for s in shorts if s not in longs]
 
-    if not longs:
-        return {}
+    if min_score is None:
+        if not longs:
+            return {}
+        long_weights = equal_weights(longs)
+        if not shorts:
+            return normalise(long_weights, Decimal(1))
+        short_weights = equal_weights(shorts)
+        return {
+            **normalise(long_weights, Decimal("0.5")),
+            **{s: -w for s, w in normalise(short_weights, Decimal("0.5")).items()},
+        }
 
-    long_weights = equal_weights(longs)
-    if not shorts:
-        return normalise(long_weights, Decimal(1))
+    qualified_longs = [s for s in longs if scores[s] >= min_score]
+    qualified_shorts = [s for s in shorts if scores[s] <= -min_score]
+    return _gated_weights(
+        qualified_longs, qualified_shorts, top_n=top_n, allow_short=allow_short
+    )
 
-    short_weights = equal_weights(shorts)
-    return {
-        **normalise(long_weights, Decimal("0.5")),
-        **{s: -w for s, w in normalise(short_weights, Decimal("0.5")).items()},
-    }
+
+def _gated_weights(
+    longs: list[str], shorts: list[str], *, top_n: int, allow_short: bool
+) -> dict[str, Decimal]:
+    """门槛筛过之后的权重分配。
+
+    **没通过门槛的那些名额留成现金,不摊给通过的那几个。** 三个名额里只有
+    一个标的够格时,给它 100% 而不是 33%,等于把"机会变少了"读成了"信心
+    变强了"——这两件事恰好相反,而前者的正确反应是**减少**敞口。这也是
+    这个函数存在的全部理由:没有它,门槛会在最不该加杠杆的时候加杠杆。
+
+    多空各占一半总敞口的约定不变(`allow_short` 时),所以一边没人够格
+    时另一边也不会顶上来占满。
+    """
+    side_gross = Decimal(1) if not allow_short else Decimal("0.5")
+    slots = Decimal(top_n)
+
+    weights: dict[str, Decimal] = {}
+    if longs:
+        gross = side_gross * Decimal(len(longs)) / slots
+        weights.update(normalise(equal_weights(longs), gross))
+    if shorts:
+        gross = Decimal("0.5") * Decimal(len(shorts)) / slots
+        weights.update({s: -w for s, w in normalise(equal_weights(shorts), gross).items()})
+    return weights
 
 
 def _skipped_to_json(plan: RebalancePlan) -> list[dict[str, Any]]:
@@ -241,8 +300,22 @@ async def run_auto_trading_tick(
     if not scores:
         raise AutoTradingSkipped("模型对当前标的池全部打不出分")
 
-    targets = _rank_targets(scores, top_n=config.top_n, allow_short=config.allow_short)
-    if not targets:
+    min_score = None if config.min_score is None else float(config.min_score)
+    targets = _rank_targets(
+        scores, top_n=config.top_n, allow_short=config.allow_short, min_score=min_score
+    )
+    if not targets and min_score is not None:
+        # **空仓是这一轮的正确答案,不是失败。** 门槛开着、没有任何标的够格,
+        # 说明模型认为此刻没有值得做的机会——这正是门槛要达成的效果。仍然
+        # 要走完后面的调仓流程(把已有仓位平掉),不能在这里 raise 掉:
+        # `AutoTradingSkipped` 的含义是"这一轮什么都不用做",而这里恰恰
+        # 相反,该做的是清仓。
+        logger.info(
+            "账户 %d 本轮没有标的达到最低分门槛 %s,目标为空仓",
+            account_id, min_score,
+            extra={"account_id": account_id, "event": "min_score_gate_flat"},
+        )
+    elif not targets:
         raise AutoTradingSkipped("排名结果为空")
 
     trading_repo = TradingRepository(session)

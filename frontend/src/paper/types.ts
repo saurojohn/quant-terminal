@@ -191,6 +191,8 @@ export interface AutoTradeConfigIn {
   min_rebalance_interval_minutes: number;
   margin_buffer: string;
   min_weight_change: string;
+  /** 最低分门槛,null 表示关闭。 */
+  min_score: string | null;
   max_notional_per_tick: string | null;
   max_drawdown_pct: string | null;
   max_daily_loss_pct: string | null;
@@ -208,6 +210,8 @@ export interface AutoTradeConfigOut {
   min_rebalance_interval_minutes: number;
   margin_buffer: string;
   min_weight_change: string;
+  /** 最低分门槛,null 表示关闭。 */
+  min_score: string | null;
   max_notional_per_tick: string | null;
   max_drawdown_pct: string | null;
   max_daily_loss_pct: string | null;

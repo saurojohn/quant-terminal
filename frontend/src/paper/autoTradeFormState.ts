@@ -11,6 +11,8 @@ export interface AutoTradeFormState {
   minRebalanceIntervalMinutes: number;
   marginBuffer: string;
   minWeightChange: string;
+  /** 最低分门槛,空串表示关闭。 */
+  minScore: string;
   maxNotionalPerTick: string;
   maxDrawdownPct: string;
   maxDailyLossPct: string;
@@ -33,6 +35,7 @@ export function emptyAutoTradeFormState(): AutoTradeFormState {
     minRebalanceIntervalMinutes: 60,
     marginBuffer: "0.10",
     minWeightChange: "0.005",
+    minScore: "",
     maxNotionalPerTick: "",
     maxDrawdownPct: "",
     maxDailyLossPct: "",
@@ -51,6 +54,7 @@ export function stateFromConfig(config: AutoTradeConfigOut): AutoTradeFormState 
     minRebalanceIntervalMinutes: config.min_rebalance_interval_minutes,
     marginBuffer: config.margin_buffer,
     minWeightChange: config.min_weight_change,
+    minScore: config.min_score ?? "",
     maxNotionalPerTick: config.max_notional_per_tick ?? "",
     maxDrawdownPct: config.max_drawdown_pct ?? "",
     maxDailyLossPct: config.max_daily_loss_pct ?? "",
@@ -81,6 +85,14 @@ export function validateAutoTradeForm(
   const minWeightChange = Number(state.minWeightChange);
   if (!Number.isFinite(minWeightChange) || minWeightChange < 0 || minWeightChange >= 1) {
     errors.minWeightChange = "必须在 [0, 1) 之间";
+  }
+
+  // 留空 = 关闭门槛,是合法配置。**不校验上下界**:打分是模型的原始输出,
+  // 尺度随算法和特征而变(实测在 1e-3 量级,换个目标变量就可能是 1e-1),
+  // 任何写死的范围都会在某个合理配置上误伤。负门槛也合法——"只要不是太差
+  // 就做"是一个真实的策略立场。只挡"根本不是数字"。
+  if (state.minScore.trim() !== "" && !Number.isFinite(Number(state.minScore))) {
+    errors.minScore = "必须是数字,留空表示不设门槛";
   }
 
   // 实盘账户开启自动调仓必须设置这个安全阀——与后端 `app/api/auto_
@@ -131,6 +143,7 @@ export function buildAutoTradeConfigIn(state: AutoTradeFormState): AutoTradeConf
     min_rebalance_interval_minutes: state.minRebalanceIntervalMinutes,
     margin_buffer: state.marginBuffer,
     min_weight_change: state.minWeightChange,
+    min_score: state.minScore.trim() === "" ? null : state.minScore,
     max_notional_per_tick: state.maxNotionalPerTick.trim() === "" ? null : state.maxNotionalPerTick,
     max_drawdown_pct: state.maxDrawdownPct.trim() === "" ? null : state.maxDrawdownPct,
     max_daily_loss_pct: state.maxDailyLossPct.trim() === "" ? null : state.maxDailyLossPct,

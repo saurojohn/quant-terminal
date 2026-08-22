@@ -377,8 +377,14 @@ export function fetchPaperPendingOrders(accountId: number): Promise<PendingOrder
   return getJSON<PendingOrderOut[]>(`/api/paper/accounts/${accountId}/orders`);
 }
 
-export function fetchPaperFills(accountId: number): Promise<FillOut[]> {
-  return getJSON<FillOut[]>(`/api/paper/accounts/${accountId}/fills`);
+export function fetchPaperFills(
+  accountId: number,
+  params: { days?: number; limit?: number } = {},
+): Promise<FillOut[]> {
+  return getJSON<FillOut[]>(`/api/paper/accounts/${accountId}/fills`, {
+    ...(params.days === undefined ? {} : { days: params.days }),
+    ...(params.limit === undefined ? {} : { limit: params.limit }),
+  });
 }
 
 export function fetchPaperFunding(accountId: number): Promise<FundingPaymentOut[]> {

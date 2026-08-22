@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchPaperFills } from "../api/client";
 import { num } from "./format";
+import { FillsExportButton } from "./FillsExportButton";
 import "./FillsHistoryTable.css";
 
 export function FillsHistoryTable({ accountId }: { accountId: number }) {
@@ -15,7 +16,10 @@ export function FillsHistoryTable({ accountId }: { accountId: number }) {
 
   return (
     <section className="paper-fills-table" data-testid="paper-fills-table">
-      <h3>成交历史</h3>
+      <div className="paper-fills-header">
+        <h3>成交历史</h3>
+        <FillsExportButton accountId={accountId} />
+      </div>
       {fillsQuery.isLoading && <p className="paper-fills-status">加载中…</p>}
       {fills.length === 0 && !fillsQuery.isLoading && <p className="paper-fills-status">暂无成交</p>}
       {fills.length > 0 && (

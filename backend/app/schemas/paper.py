@@ -184,6 +184,32 @@ class SymbolAttributionOut(BaseModel):
     fill_count: int
 
 
+class CurveMetricsOut(BaseModel):
+    points: int
+    span_days: float
+    sample_interval_seconds: float
+    annualized_return: Decimal | None
+    sharpe: Decimal | None
+    max_drawdown: Decimal | None
+
+
+class ComparisonOut(BaseModel):
+    """账户 vs 回测的并排指标。
+
+    **只放按周期归一化、因而可比的三个指标。** 总收益不在其中:回测跑三年、
+    账户跑三周,放在一起没有意义。两边的 `span_days` 和 `points` 一并给出,
+    读的人得知道自己在拿多长的样本做判断。
+    """
+
+    backtest: CurveMetricsOut | None
+    live: CurveMetricsOut | None
+    resampled_to_seconds: float | None
+    """账户权益被重采样到的间隔(取自回测曲线)。不对齐采样频率的话,夏普
+    系统性地让实盘显得更差,而那会让人去改一个根本没坏的策略。"""
+
+    note: str | None
+
+
 class AttributionOut(BaseModel):
     """盈亏归因。符号约定与回测报告(`compute_report`)逐字一致,两份可以
     直接并排比较——否则"实盘比回测差"永远说不清是策略退化还是口径不同。"""

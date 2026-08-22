@@ -402,3 +402,22 @@ export interface ThresholdPreviewOut {
    * "跑够了但没有可区分的候选"。 */
   scored_runs: number;
 }
+
+export interface CurveMetricsOut {
+  points: number;
+  span_days: number;
+  sample_interval_seconds: number;
+  annualized_return: string | null;
+  sharpe: string | null;
+  /** 正数表示回撤幅度(0.2 = 回撤 20%)。 */
+  max_drawdown: string | null;
+}
+
+/** 账户 vs 回测的并排指标。只放按周期归一化、因而可比的三个——总收益不在
+ * 其中:回测跑三年、账户跑三周,放在一起没有意义。 */
+export interface ComparisonOut {
+  backtest: CurveMetricsOut | null;
+  live: CurveMetricsOut | null;
+  resampled_to_seconds: number | null;
+  note: string | null;
+}

@@ -13,6 +13,7 @@ import { EmergencyControls } from "./EmergencyControls";
 import { EquityCurve } from "./EquityCurve";
 import { AttributionPanel } from "./AttributionPanel";
 import { ReconciliationPanel } from "./ReconciliationPanel";
+import { BacktestComparison } from "./BacktestComparison";
 import { FillsHistoryTable } from "./FillsHistoryTable";
 import { FundingHistoryTable } from "./FundingHistoryTable";
 import { AutoTradeConfigForm } from "./AutoTradeConfigForm";
@@ -127,6 +128,9 @@ export function PaperPanel() {
       </div>
       <div className="paper-panel-body">
         <AttributionPanel accountId={accountId} />
+      </div>
+      <div className="paper-panel-body">
+        <BacktestComparison accountId={accountId} />
       </div>
       <div className="paper-panel-body">
         <ReconciliationPanel accountId={accountId} />

@@ -1,0 +1,89 @@
+.cmp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.cmp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.cmp-header h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.cmp-header select {
+  font-size: 0.78rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid #3a3a3a;
+  background: #1c1c1c;
+  color: #ddd;
+  max-width: 22rem;
+}
+
+.cmp-status,
+.cmp-samples,
+.cmp-hint {
+  margin: 0;
+  color: #888;
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+
+.cmp-hint {
+  color: #777;
+}
+
+.cmp-status--error {
+  color: #f87171;
+}
+
+/* 样本不足之类的说明。这条不是错误,是"还不能比"——用中性的琥珀色。 */
+.cmp-note {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 5px;
+  background: #1a1a12;
+  border: 1px solid #3a3a2a;
+  color: #d8d8b0;
+  font-size: 0.76rem;
+  line-height: 1.7;
+}
+
+.cmp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.cmp-table th,
+.cmp-table td {
+  text-align: right;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.cmp-table thead th {
+  color: #888;
+  font-weight: 500;
+}
+
+.cmp-label {
+  text-align: left !important;
+  color: #bbb;
+}
+
+.cmp-good {
+  color: #22c55e;
+}
+
+.cmp-bad {
+  color: #f87171;
+}

@@ -9,6 +9,7 @@ Task 23 已经验证过的重启恢复路径,不需要在进程里维护一份"�
 
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -25,6 +26,7 @@ from app.domain.instruments import Instrument
 from app.models.account import Account as AccountRow
 from app.models.user import User
 from app.redis_client import get_redis
+from app.repositories.backtest import BacktestRunRepository
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.trading import PendingOrder, TradingRepository
 from app.schemas.paper import (
@@ -32,6 +34,8 @@ from app.schemas.paper import (
     AccountOut,
     AttentionOrderOut,
     AttributionOut,
+    ComparisonOut,
+    CurveMetricsOut,
     EquityPointOut,
     FillOut,
     FundingPaymentOut,
@@ -46,6 +50,7 @@ from app.schemas.paper import (
 )
 from app.services import attribution
 from app.services.live_engine import LiveExchangeUnavailableError, LiveTradingEngine
+from app.services.live_vs_backtest import compare
 from app.services.paper_engine import (
     AccountSnapshot,
     PaperTradingEngine,
@@ -53,6 +58,20 @@ from app.services.paper_engine import (
     UnknownSymbolError,
 )
 from app.services.trading_engine_factory import create_engine_for
+
+
+@dataclass(frozen=True)
+class _CurvePoint:
+    """喂给 `app/backtest/metrics.py::EquityPoint` 协议的最小结构。
+
+    回测那边的点来自 JSONB、实盘那边来自 ORM 行,两者都不是 `EquitySnapshot`;
+    与其为了比较去重建完整的快照对象(那要编造 `used_margin` 之类根本不参与
+    计算的字段),不如只带上指标真正读的两个字段。
+    """
+
+    ts: datetime
+    equity: Decimal
+
 
 router = APIRouter(prefix="/api/paper", tags=["paper"])
 
@@ -524,6 +543,51 @@ async def list_equity_history(
         )
         for row in rows
     ]
+
+
+@router.get(
+    "/accounts/{account_id}/vs-backtest/{run_id}",
+    response_model=ComparisonOut,
+)
+async def compare_with_backtest(
+    account_id: int,
+    run_id: int,
+    session: AsyncSession = Depends(_session),
+    user: User = Depends(_current_user),
+) -> ComparisonOut:
+    """把这个账户跑出来的权益曲线和当初那份回测并排比较。
+
+    **这是量化系统里最该被回答、也最容易被含糊过去的问题。** 回测说年化 40%、
+    最大回撤 12%,跑了三周的账户实际是什么样?没有一个把两者摆在一起的地方,
+    人只能凭印象说"感觉差不多"。
+
+    只给按周期归一化、因而可比的三个指标(年化 / 夏普 / 最大回撤)。总收益
+    不给:回测跑三年、账户跑三周,放一起没有意义。
+
+    **账户权益先重采样到回测曲线的 bar 间隔**——不对齐的话高频采样会把更多
+    噪声计进波动率,夏普系统性地让实盘显得更差,而那会让人去改一个根本没坏
+    的策略。两边之后走的是同一套指标函数。
+    """
+    await authorize_account(account_id, session, user.id)
+    result_row = await BacktestRunRepository(session, user.id).get_result(run_id)
+    if result_row is None:
+        raise HTTPException(status_code=404, detail="回测结果不存在")
+
+    points = result_row.equity_curve.get("points", [])
+    backtest_curve = [
+        _CurvePoint(ts=datetime.fromisoformat(p["ts"]), equity=Decimal(p["equity"]))
+        for p in points
+    ]
+    snapshots = await TradingRepository(session).list_equity_snapshots(account_id)
+    live_curve = [_CurvePoint(ts=row.ts, equity=row.equity) for row in snapshots]
+
+    comparison = compare(backtest_curve, live_curve)
+    return ComparisonOut(
+        backtest=None if comparison.backtest is None else CurveMetricsOut(**asdict(comparison.backtest)),
+        live=None if comparison.live is None else CurveMetricsOut(**asdict(comparison.live)),
+        resampled_to_seconds=comparison.resampled_to_seconds,
+        note=comparison.note,
+    )
 
 
 @router.get("/accounts/{account_id}/attribution", response_model=AttributionOut)

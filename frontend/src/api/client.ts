@@ -37,6 +37,7 @@ import type {
   EmergencyStopAllOut,
   PendingOrderOut,
   PositionOut,
+  ComparisonOut,
   ReconciliationBreakOut,
   ThresholdPreviewOut,
   TestConnectionOut,
@@ -434,6 +435,13 @@ export function acknowledgeReconciliationBreak(
     `/api/paper/accounts/${accountId}/reconciliation/breaks/${breakId}/acknowledge`,
     { note },
   );
+}
+
+export function fetchBacktestComparison(
+  accountId: number,
+  runId: number,
+): Promise<ComparisonOut> {
+  return getJSON<ComparisonOut>(`/api/paper/accounts/${accountId}/vs-backtest/${runId}`);
 }
 
 export function fetchThresholdPreview(accountId: number): Promise<ThresholdPreviewOut> {

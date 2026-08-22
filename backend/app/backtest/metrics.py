@@ -39,8 +39,9 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Protocol
 
 import numpy as np
 
@@ -141,7 +142,23 @@ def attribute(result: BacktestResult) -> Attribution:
 # ----------------------------------------------------------------------
 
 
-def periods_per_year(curve: Sequence[EquitySnapshot]) -> Decimal:
+class EquityPoint(Protocol):
+    """只需要 `ts` 和 `equity` 的权益采样点。
+
+    下面三个函数(年化倍数 / 逐期收益 / 最大回撤)读的只有这两个字段。绑死
+    `EquitySnapshot` 会让实盘的权益采样行没法复用它们——而"实盘和回测用同一套
+    指标函数"正是这些指标能并排比较的前提;各写一份的话,两边一旦有一点差异,
+    比较结果就是在骗人。
+    """
+
+    @property
+    def ts(self) -> datetime: ...
+
+    @property
+    def equity(self) -> Decimal: ...
+
+
+def periods_per_year(curve: Sequence[EquityPoint]) -> Decimal:
     """由曲线本身的采样间隔推出年化倍数。
 
     **不接受一个写死的"一年 252 天"**:加密市场 7×24 不休市,而且本系统
@@ -159,7 +176,7 @@ def periods_per_year(curve: Sequence[EquitySnapshot]) -> Decimal:
     return SECONDS_PER_YEAR / average_interval
 
 
-def _returns(curve: Sequence[EquitySnapshot]) -> np.ndarray:
+def simple_returns(curve: Sequence[EquityPoint]) -> np.ndarray:
     """逐期简单收益率。权益非正的区段收益记为 0——**账户已经爆了**,
     再算"收益率"没有意义,而且负权益会让比值符号翻转,污染整条曲线。"""
     values = np.array([float(s.equity) for s in curve], dtype=np.float64)
@@ -186,7 +203,7 @@ class Drawdown:
     """
 
 
-def max_drawdown(curve: Sequence[EquitySnapshot]) -> Drawdown:
+def max_drawdown(curve: Sequence[EquityPoint]) -> Drawdown:
     if len(curve) < 2:
         return Drawdown(Decimal(0), 0, 0, timedelta(0))
 
@@ -290,7 +307,7 @@ def compute_report(
 
     total_return = (final - initial) / initial if initial > 0 else Decimal(0)
     ppy = periods_per_year(curve)
-    returns = _returns(curve)
+    returns = simple_returns(curve)
 
     annualized = Decimal(0)
     if ppy > 0 and len(curve) >= 2 and initial > 0 and final > 0:

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import numpy.typing as npt
 
+from app.domain.enums import OrderSide, OrderType, TimeInForce
 from app.domain.market_data import Kline
 from app.engine.account import (
     Account,
@@ -310,6 +311,35 @@ class Context:
         if qty == 0:
             return None
         built = market_order(symbol, qty)
+        self._orders.append(built)
+        return built
+
+    def limit_order(
+        self, symbol: str, qty: Decimal, price: Decimal, *, post_only: bool = True
+    ) -> Order | None:
+        """按**带符号数量**下一张限价单(正=买入,负=卖出)。
+
+        **在这个方法之前,策略根本下不出限价单** —— `order()` 只构造市价单,
+        撮合内核里那整条 LIMIT/POST_ONLY 分支从公开 API 完全够不着。
+
+        `post_only=True` 是默认:下限价单的动机通常就是拿 maker 费率(Gate.io
+        的 maker 是**返佣**),而一张能立即成交的限价单会变成吃单,费率反号。
+        宁可被拒、这一轮不交易,也不要拿着"我在赚返佣"的以为去付吃单费。
+
+        与 `order()` 一样,订单进待成交队列,不会在本根成交。**能不能挂住
+        等成交由 `BacktestConfig.limit_resting_bars` 决定**——默认 0 表示
+        下一根开盘价上不能成交就撤掉。
+        """
+        if qty == 0:
+            return None
+        built = Order(
+            symbol=symbol,
+            side=OrderSide.BUY if qty > 0 else OrderSide.SELL,
+            order_type=OrderType.LIMIT,
+            qty=abs(qty),
+            price=price,
+            time_in_force=TimeInForce.POST_ONLY if post_only else TimeInForce.GTC,
+        )
         self._orders.append(built)
         return built
 

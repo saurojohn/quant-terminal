@@ -33,13 +33,13 @@ from app.backtest.events import (
     MarkPriceEvent,
 )
 from app.backtest.strategy import Strategy
-from app.domain.enums import OrderSide, OrderType
+from app.domain.enums import OrderSide, OrderType, TimeInForce
 from app.domain.market_data import Kline
 from app.engine.account import Account, apply_fill_to_account, equity, used_margin
 from app.engine.funding import FundingPayment, settle_funding
 from app.engine.liquidation import LiquidationEvent, liquidate
-from app.engine.matching import SlippageModel, match_order
-from app.engine.orders import Order
+from app.engine.matching import MatchResult, SlippageModel, match_order
+from app.engine.orders import Order, round_price
 from app.engine.position import flat_position, notional
 from app.engine.spec import InstrumentSpec
 
@@ -85,11 +85,19 @@ class CanceledOrder:
 
 @dataclass
 class PendingOrder:
-    """待成交订单。在下一个开盘事件成交,成不了就顺延。"""
+    """待成交订单。在下一个开盘事件成交,成不了就顺延或挂住。"""
 
     order: Order
     submitted_at: datetime
     deferrals: int = 0
+
+    resting_bars: int = 0
+    """已经挂住了几根 bar。
+
+    **只要大于 0,这张单就不再是"刚到场"的了**,再成交一律算挂单(maker)
+    ——这正是 `match_order(is_first_bar=...)` 要区分的那件事,也是
+    DESIGN.md §4.4(5) 的规则本身。
+    """ 
 
 
 @dataclass
@@ -100,6 +108,25 @@ class BacktestConfig:
     默认 3:数据缺口通常是零星的,连续缺 3 根以上说明这个标的在这段时间
     根本不可交易,继续挂着只会在缺口结束后以一个**与决策时点严重脱节**的
     价格成交——那比撤单更糟,因为它看起来像正常成交。
+    """
+
+    limit_resting_bars: int = 0
+    """限价单最多挂住几根 bar 等成交。**默认 0 = 不成交即撤,与本字段加入
+    之前逐字节等价。**
+
+    这个默认值不是保守起见,是因为改它会改变既有回测的结果:此前限价单
+    在下一个开盘价上不能立即成交就直接撤掉,`MatchResult.resting` 由撮合
+    内核算出来、却从来没有被引擎消费过。于是"挂单等成交"这件事在回测里
+    根本不存在,而 maker 手续费(Gate.io 是**返佣**)也就永远拿不到。
+
+    **挂住不是未来函数。** 订单在第 N 根收盘时提交,第 N+1 根开盘时按开盘价
+    试一次(AD-4 原样保留:它永远看不到第 N 根的任何价格);没成交就继续挂
+    着,等第 N+1 根**走完之后**用那根的真实高低价判断有没有被触及。订单确实
+    在那根 bar 的全程都挂在盘口上,被触及就是被触及——这是现实里发生的事,
+    不是偷看未来。
+
+    设上限而不是永久挂着:一张挂了几百根 bar 才成交的单,成交时的决策依据
+    早就失效了,那种成交比不成交更有害(与 `max_deferrals` 同一条理由)。
     """
 
     slippage: SlippageModel = field(default_factory=SlippageModel)
@@ -202,6 +229,7 @@ class BacktestEngine:
                 case DelistingEvent():
                     self._force_close(event)
                 case BarCloseEvent():
+                    self._fill_resting(event)
                     self._run_strategy(event)
         self.result.account = self.account
         return self.result
@@ -251,42 +279,110 @@ class BacktestEngine:
                 )
                 continue
 
-            self._execute(item.order, spec, open_price, event.ts)
+            if self._execute(item, spec, open_price, event.ts):
+                still_pending.append(item)
+
+        self._pending = still_pending
+
+    def _fill_resting(self, event: BarCloseEvent) -> None:
+        """挂住的限价单在**这根 bar 走完之后**,按它的真实高低价判断有没有
+        被触及。
+
+        **这不是未来函数,而且 AD-4 的保证一字未动。** 能走到这里的订单,
+        必然已经经历过至少一次 `BarOpenEvent`(提交发生在上一根的收盘,
+        `_pending` 是在策略跑完之后才追加的)——也就是说,一张单永远看不到
+        它被提交的那根 bar 的任何价格。它看到的是**它挂在盘口期间**那根
+        bar 的价格,而它确实在那段时间挂着,被触及就是被触及。
+
+        在策略之前跑:这根 bar 里成交的仓位变化,`on_bar` 应当看得见。
+
+        `limit_resting_bars = 0`(默认)时 `_pending` 里不会有挂住的单,
+        这个方法整个是空转。
+        """
+        if self.config.limit_resting_bars <= 0:
+            return
+
+        still_pending: list[PendingOrder] = []
+        for item in self._pending:
+            bar = event.bars.get(item.order.symbol)
+            spec = self.specs.get(item.order.symbol)
+            if bar is None or spec is None or item.resting_bars == 0:
+                # `resting_bars == 0` 表示它还没经历过开盘那一次撮合(被顺延
+                # 了)——那种订单不该跳过 AD-4 那一步直接看整根 bar。
+                still_pending.append(item)
+                continue
+
+            result = match_order(
+                item.order, spec, bar, slippage=self.config.slippage, is_first_bar=False
+            )
+            if result.filled and result.fill_price is not None:
+                self._apply_fill(item.order, spec, result, event.ts)
+                continue
+
+            item.resting_bars += 1
+            if item.resting_bars > self.config.limit_resting_bars:
+                self.result.canceled.append(
+                    CanceledOrder(
+                        ts=event.ts, order=item.order,
+                        reason=f"挂住 {self.config.limit_resting_bars} 根 bar 仍未成交,撤单",
+                        deferrals=item.deferrals,
+                    )
+                )
+                continue
+            still_pending.append(item)
 
         self._pending = still_pending
 
     def _execute(
-        self, order: Order, spec: InstrumentSpec, open_price: Decimal, ts: datetime
-    ) -> None:
-        """按开盘价成交一张订单。
+        self, item: PendingOrder, spec: InstrumentSpec, open_price: Decimal, ts: datetime
+    ) -> bool:
+        """按开盘价成交一张订单。返回**这张单要不要继续挂着**。
 
         用一根**四价相等于开盘价**的合成 bar 喂给 `match_order`:待成交队列
         里的订单只被允许看见开盘价这一个数字,连当根的最高最低都拿不到。
         这样即使日后有人往撮合里加了"用 high/low 判断触发"的逻辑,也无法
         经由这条路径读到未来信息。
         """
+        order = item.order
         synthetic = Kline(
             open_time=ts, open=open_price, high=open_price,
             low=open_price, close=open_price,
         )
-        result = match_order(order, spec, synthetic, slippage=self.config.slippage)
+        result = match_order(
+            order, spec, synthetic,
+            slippage=self.config.slippage,
+            is_first_bar=item.resting_bars == 0,
+        )
         if not result.filled or result.fill_price is None:
+            if result.resting and item.resting_bars < self.config.limit_resting_bars:
+                # 开盘那一次没成交 —— 从这一刻起它就是"挂住"的了,后续成交
+                # 一律算 maker。
+                item.resting_bars = max(item.resting_bars, 1)
+                return True
             self.result.canceled.append(
                 CanceledOrder(
                     ts=ts, order=order,
                     reason=result.reason or f"未成交({result.status.value})",
-                    deferrals=0,
+                    deferrals=item.deferrals,
                 )
             )
-            return
+            return False
 
+        self._apply_fill(order, spec, result, ts)
+        return False
+
+    def _apply_fill(
+        self, order: Order, spec: InstrumentSpec, result: MatchResult, ts: datetime
+    ) -> None:
+        """把一次撮合结果落进账户与成交流水。开盘成交与挂单成交共用同一段
+        ——两处各写一份的话,手续费/已实现盈亏的处理迟早会漂开。"""
+        assert result.fill_price is not None
         position = self.account.position(order.symbol) or flat_position(
             order.symbol, min(self.config.default_leverage, spec.max_leverage)
         )
         self.account, effect = apply_fill_to_account(
             self.account, position, spec, result.filled_qty, result.fill_price, result.fee
         )
-
         self.result.fills.append(
             Fill(
                 ts=ts, symbol=order.symbol, qty=result.filled_qty,
@@ -438,6 +534,35 @@ class BacktestEngine:
             specs=self.specs,
             marks=marks,
         )
+
+
+def maker_limit_order(
+    symbol: str, qty: Decimal, mark: Decimal, offset_bps: Decimal, tick: Decimal
+) -> Order:
+    """按带符号数量构造一张**挂单侧**限价单。正=买入,负=卖出。
+
+    价格挂在标记价的**不利于立即成交**的一侧:买单在下方、卖单在上方。
+    这正是"挂单"与"吃单"的区别所在——挂在能立即成交的一侧就变成吃单了,
+    手续费从返佣变成成本,整件事的意义随之消失。
+
+    `time_in_force=POST_ONLY` 是第二道保险:万一偏移量算出来仍然可以立即
+    成交(标记价与实际盘口有差),交易所会直接拒单,而不是悄悄按吃单成交。
+    宁可这一轮不交易,也不要拿着"我在赚返佣"的以为去付吃单费。
+
+    `round_price` 本身就朝不利于成交的方向取整(买下卖上),与这里的意图
+    一致,不需要额外处理。
+    """
+    side = OrderSide.BUY if qty > 0 else OrderSide.SELL
+    offset = offset_bps / Decimal(10_000)
+    raw = mark * (Decimal(1) - offset) if side is OrderSide.BUY else mark * (Decimal(1) + offset)
+    return Order(
+        symbol=symbol,
+        side=side,
+        order_type=OrderType.LIMIT,
+        qty=abs(qty),
+        price=round_price(raw, tick, side),
+        time_in_force=TimeInForce.POST_ONLY,
+    )
 
 
 def market_order(symbol: str, qty: Decimal) -> Order:

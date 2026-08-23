@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchOrdersNeedingAttention } from "../api/client";
+import { QueryStatus } from "../shell/QueryStatus";
 import "./AttentionOrders.css";
 
 /** 提交结果不确定、系统不会再自动处理的订单。
@@ -25,11 +26,25 @@ export function AttentionOrders({ accountId }: { accountId: number }) {
   });
 
   const orders = query.data ?? [];
+
+  // **查不到不等于没有。** 这个面板的全部用途就是"有事必须让人看见",
+  // 而它平时是靠"没有就不渲染"来保持安静的——冷启动时查询失败会让它
+  // 直接消失,于是"没有待核对的单"和"我没查到"在界面上长得一模一样。
+  if (query.isError && query.data === undefined) {
+    return (
+      <section className="attention-orders" data-testid="attention-orders">
+        <h3>⚠ 无法确认是否有待人工核对的订单</h3>
+        <QueryStatus query={query} noun="待核对订单" />
+      </section>
+    );
+  }
+
   if (orders.length === 0) return null;
 
   return (
     <section className="attention-orders" data-testid="attention-orders">
       <h3>⚠ {orders.length} 笔订单的提交结果不确定,需要人工核对</h3>
+      <QueryStatus query={query} noun="待核对订单" compact />
       <p className="attention-orders-hint">
         这些单发出去了但没收到确认,交易所那边<strong>可能已经成立</strong>。
         系统不会自动重试或撤销——重试可能变成重复下单。请拿下面的

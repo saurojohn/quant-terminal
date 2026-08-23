@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchPaperFunding } from "../api/client";
 import { num, pct } from "./format";
+import { QueryStatus } from "../shell/QueryStatus";
 import "./FundingHistoryTable.css";
 
 export function FundingHistoryTable({ accountId }: { accountId: number }) {
@@ -16,7 +17,7 @@ export function FundingHistoryTable({ accountId }: { accountId: number }) {
   return (
     <section className="paper-funding-table" data-testid="paper-funding-table">
       <h3>资金费流水</h3>
-      {fundingQuery.isLoading && <p className="paper-funding-status">加载中…</p>}
+      <QueryStatus query={fundingQuery} noun="资金费流水" staleAfterMs={100000} />
       {payments.length === 0 && !fundingQuery.isLoading && (
         <p className="paper-funding-status">暂无资金费记录</p>
       )}

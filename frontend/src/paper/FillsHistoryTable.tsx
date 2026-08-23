@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchPaperFills } from "../api/client";
 import { num } from "./format";
 import { FillsExportButton } from "./FillsExportButton";
+import { QueryStatus } from "../shell/QueryStatus";
 import "./FillsHistoryTable.css";
 
 export function FillsHistoryTable({ accountId }: { accountId: number }) {
@@ -20,7 +21,7 @@ export function FillsHistoryTable({ accountId }: { accountId: number }) {
         <h3>成交历史</h3>
         <FillsExportButton accountId={accountId} />
       </div>
-      {fillsQuery.isLoading && <p className="paper-fills-status">加载中…</p>}
+      <QueryStatus query={fillsQuery} noun="成交历史" staleAfterMs={35000} />
       {fills.length === 0 && !fillsQuery.isLoading && <p className="paper-fills-status">暂无成交</p>}
       {fills.length > 0 && (
         <table>

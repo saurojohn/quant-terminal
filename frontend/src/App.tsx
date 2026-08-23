@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchAuthMode, fetchHealth } from "./api/client";
 import { MarketList } from "./market/MarketList";
 import { KlineChart } from "./chart/KlineChart";
@@ -15,6 +15,8 @@ import { useInstrumentStore } from "./shell/instrumentStore";
 import { usePaperAccountStore } from "./paper/accountStore";
 import { formatSymbolKey, parseSymbolKey, VIEWS, type View } from "./shell/route";
 import { useRoute } from "./shell/useRoute";
+import { PanelBoundary } from "./shell/PanelBoundary";
+import { useStalenessTick } from "./shell/useStalenessTick";
 import { useAuthStore } from "./auth/authStore";
 import { LoginPage } from "./auth/LoginPage";
 import { LogoutButton } from "./auth/LogoutButton";
@@ -39,11 +41,57 @@ function viewClassName(view: View, active: View): string {
 }
 
 function App() {
-  const { data, isLoading, isError } = useQuery({
+  const queryClient = useQueryClient();
+  const healthQuery = useQuery({
     queryKey: ["health"],
     queryFn: fetchHealth,
     refetchInterval: 10_000,
+    // **这条查询是整个应用的连通性探针**,所以它必须在后台标签页里也继续
+    // 探——否则后端恢复了没人知道。其它面板可以等被唤醒,它不行。
+    refetchIntervalInBackground: true,
+    // 探针不需要重试:失败本身就是要报告的结果,重试只会把"什么时候算断了"
+    // 推迟几秒。
+    retry: false,
   });
+  const { data } = healthQuery;
+  // **后端连不上时,这一栏绝不能还显示"ok"。** 它的全部职责就是回答
+  // "后端还活着吗";而 `isError` 在连接被拒时并不会变成真(见
+  // `QueryStatus` 的文档字符串:查询会停在 paused),所以这里跟它用同一个
+  // 判据。实测把后端 kill 掉两分钟,状态栏一直显示"后端状态: ok"。
+  // 判据用"多久没成功刷新过"而不是 `isError`/`paused`:实测同一次宕机,
+  // 不同查询落在不同状态上——持仓停在 paused、账户进了 error,而这条健康
+  // 查询在 fetching 与 idle 之间循环,两个标志都不为真,状态栏于是一直
+  // 显示"后端状态: ok"。轮询间隔 10 秒,连着三拍没成功就不正常了。
+  // 见 `useStalenessTick`:不加这一下,后端挂了之后这一栏不会重渲染,
+  // 判据写得再对也不会被重新求值。
+  useStalenessTick(true, 5_000);
+
+  const healthUnavailable =
+    healthQuery.isError ||
+    healthQuery.fetchStatus === "paused" ||
+    (healthQuery.dataUpdatedAt > 0 && Date.now() - healthQuery.dataUpdatedAt > 35_000);
+
+  // **后端恢复时让所有面板自己回来。**
+  //
+  // 不能指望各个查询自行恢复:实测后端挂掉之后,它们分别停在 `paused`、
+  // `error`、以及"根本没再发起"三种状态上,而 React Query 的 `onlineManager`
+  // 判定离线之后挂起的查询不会自动重来(试过 `networkMode: "always"` 和
+  // `onlineManager.setOnline(true)`,两者都没能阻止 paused,所以都没留在代码里)。
+  //
+  // 与其跟库的连通性模型较劲,不如把健康检查当成这个应用**唯一的**连通性
+  // 探针:它一旦从"连不上"变回"通了",就把全部查询作废重取。判据单一、
+  // 行为确定,也不依赖库怎么给失败归类。
+  const wasUnavailable = useRef(false);
+  useEffect(() => {
+    if (healthUnavailable) {
+      wasUnavailable.current = true;
+      return;
+    }
+    if (wasUnavailable.current) {
+      wasUnavailable.current = false;
+      void queryClient.invalidateQueries();
+    }
+  }, [healthUnavailable, queryClient]);
   // URL 是唯一事实来源:前后退、手动改地址栏、别人发来的链接走的是同一
   // 条路径。见 `shell/useRoute.ts`。
   const [route, navigate] = useRoute();
@@ -104,18 +152,30 @@ function App() {
         <TopBar
           health={
             <span data-testid="health-status">
-              {isLoading && <span>正在检查后端连接…</span>}
-              {isError && <span className="status-bad">无法连接后端</span>}
-              {data && (
-                <>
-                  <span className={data.status === "ok" ? "status-ok" : "status-bad"}>
-                    后端状态: {data.status}
-                  </span>
-                  {" · "}
-                  <span>数据库: {data.db ? "已连接" : "未连接"}</span>
-                  {" · "}
-                  <span>Redis: {data.redis ? "已连接" : "未连接"}</span>
-                </>
+              {/* **失败优先,而且不能与缓存的"ok"同时显示。** 此前这两段是
+                  各自独立渲染的:后端挂掉之后 `data` 还留着上一次成功的
+                  结果,状态栏于是一边显示"无法连接后端"、一边显示"后端
+                  状态: ok"——而这一栏的全部职责就是告诉人后端还活着没有。
+                  实测把后端 kill 掉之后,它确实还在显示 ok。 */}
+              {/* 三种状态互斥且**穷尽**:重试退避期间 `isLoading` 与
+                  `isError` 会同时为假、`data` 还是空的,只判这两个标志会让
+                  整栏变成空白——实测就撞上了。以"有没有数据"兜底。 */}
+              {healthUnavailable ? (
+                <span className="status-bad">无法连接后端</span>
+              ) : data === undefined ? (
+                <span>正在检查后端连接…</span>
+              ) : (
+                (
+                  <>
+                    <span className={data.status === "ok" ? "status-ok" : "status-bad"}>
+                      后端状态: {data.status}
+                    </span>
+                    {" · "}
+                    <span>数据库: {data.db ? "已连接" : "未连接"}</span>
+                    {" · "}
+                    <span>Redis: {data.redis ? "已连接" : "未连接"}</span>
+                  </>
+                )
               )}
             </span>
           }
@@ -126,40 +186,50 @@ function App() {
             各自的表单草稿/展开状态才不会在来回切换时丢掉(Task 31 验收标准)。*/}
         <div className="shell-content">
           <div className={viewClassName("market", view)}>
-            <MarketList
-              onSelect={(exchange, symbol) => selectInstrument(exchange, symbol)}
-              selected={selected}
-            />
-            {selected && <KlineChart key={`${selected.exchange}:${selected.symbol}`} {...selected} />}
+            <PanelBoundary name="行情列表">
+              <MarketList
+                onSelect={(exchange, symbol) => selectInstrument(exchange, symbol)}
+                selected={selected}
+              />
+            </PanelBoundary>
+            {selected && (
+              // 图表单独包一层:K 线渲染依赖第三方绘图库,它挂掉不该把
+              // 旁边的行情列表一起带走。
+              <PanelBoundary name="K 线图">
+                <KlineChart key={`${selected.exchange}:${selected.symbol}`} {...selected} />
+              </PanelBoundary>
+            )}
           </div>
 
           <div className={viewClassName("backtest", view)}>
-            <BacktestPanel />
+            <PanelBoundary name="回测"><BacktestPanel /></PanelBoundary>
           </div>
 
           <div className={viewClassName("paper", view)}>
-            <PaperPanel />
+            <PanelBoundary name="模拟盘"><PaperPanel /></PanelBoundary>
           </div>
 
           <div className={viewClassName("universe", view)}>
-            <UniversePanel />
+            <PanelBoundary name="标的池"><UniversePanel /></PanelBoundary>
           </div>
 
           <div className={viewClassName("screener", view)}>
-            <ScreenerPanel
-              onSelectSymbol={(exchange, symbol) => {
-                selectInstrument(exchange, symbol);
-                setView("market");
-              }}
-            />
+            <PanelBoundary name="选股">
+              <ScreenerPanel
+                onSelectSymbol={(exchange, symbol) => {
+                  selectInstrument(exchange, symbol);
+                  setView("market");
+                }}
+              />
+            </PanelBoundary>
           </div>
 
           <div className={viewClassName("factor", view)}>
-            <FactorEvalPanel />
+            <PanelBoundary name="因子分析"><FactorEvalPanel /></PanelBoundary>
           </div>
 
           <div className={viewClassName("models", view)}>
-            <ModelsPanel />
+            <PanelBoundary name="模型"><ModelsPanel /></PanelBoundary>
           </div>
         </div>
       </div>

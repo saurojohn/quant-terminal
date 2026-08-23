@@ -1,0 +1,30 @@
+.qs-loading,
+.qs-error,
+.qs-stale {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  line-height: 1.7;
+}
+
+.qs-loading {
+  color: #888;
+}
+
+.qs-error {
+  color: #f87171;
+}
+
+/* **陈旧不是错误,是一种更需要被看见的状态。** 面板里还有数字,人会照着
+   它们做判断——所以给它一个带背景的块,而不是一行灰字。 */
+.qs-stale {
+  padding: 0.4rem 0.65rem;
+  border-radius: 5px;
+  background: #2a1a12;
+  border: 1px solid #6b4520;
+  color: #f0b878;
+}
+
+.qs-compact {
+  margin: 0;
+  font-size: 0.73rem;
+}

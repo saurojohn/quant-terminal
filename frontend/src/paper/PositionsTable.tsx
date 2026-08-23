@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchPaperPositions } from "../api/client";
 import { marginRatioLevel, num, pct } from "./format";
 import { pnlLevel, positionSide } from "./positions";
+import { QueryStatus } from "../shell/QueryStatus";
 import "./PositionsTable.css";
 
 export function PositionsTable({ accountId }: { accountId: number }) {
@@ -21,7 +22,10 @@ export function PositionsTable({ accountId }: { accountId: number }) {
   return (
     <section className="paper-positions-table" data-testid="paper-positions-table">
       <h3>持仓</h3>
-      {positionsQuery.isLoading && <p className="paper-positions-status">加载中…</p>}
+      {/* **强平价与未实现盈亏是这个面板里最容易悄悄冻结的两个数**——它们被
+          设计成随行情持续更新,后端一断就停在最后一次成功的值上,而界面上
+          没有任何区别。取不到就必须说出来。 */}
+      <QueryStatus query={positionsQuery} noun="持仓" staleAfterMs={10000} />
       {positions.length === 0 && !positionsQuery.isLoading && (
         <p className="paper-positions-status">暂无持仓</p>
       )}

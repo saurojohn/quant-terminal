@@ -162,6 +162,32 @@ class TestNoLookahead:
         with pytest.raises(LookaheadError):
             v.resampled(BTC, "1d", "close")
 
+    def test_a_bucket_straddling_the_cursor_is_clipped_to_the_cursor(self) -> None:
+        """**桶跨在游标上时,游标之后那几根一根都不能进聚合。**
+
+        整点等距的数据里这种情况碰不到:桶跨着游标时,它必然就是 `now` 所在
+        的那个未完成桶,已经被丢掉了。但 bar 间距一旦不规整——补录的 K 线、
+        交易所重发的重复 K 线——就跨得出来:下面 01:30 那根和 01:00 同属一个
+        2h 桶,却排在游标之后。
+
+        少了那一句 `min(..., cursor)`,它会被算进这个桶的最高价里,而它是
+        游标之后的数据。这条测试是**在还原防护时发现原本没测到才补的**。
+        """
+        prices = [100.0, 101.0, 999.0, 103.0]      # 999 是那根越界的 01:30
+        times = [T0, T0 + HOUR, T0 + timedelta(minutes=90), T0 + 2 * HOUR]
+        bars = [
+            Kline(open_time=t, open=Decimal(str(v)), high=Decimal(str(v)),
+                  low=Decimal(str(v)), close=Decimal(str(v)),
+                  volume=Decimal(1), quote_volume=Decimal(1))
+            for t, v in zip(times, prices, strict=True)
+        ]
+        # 游标 = 2:只有 00:00 与 01:00 可见;now = 02:00 已经进了下一个 2h 桶。
+        v = HistoryView({BTC: SymbolPanel.from_klines(bars)}, {BTC: 2}, T0 + 2 * HOUR)
+
+        assert v.resampled(BTC, "2h", "high", lookback=1).tolist() == [101.0]
+        assert v.resampled(BTC, "2h", "close", lookback=1).tolist() == [101.0]
+        assert v.resampled(BTC, "2h", "volume", lookback=1).tolist() == [2.0]
+
     def test_the_returned_array_is_readonly(self) -> None:
         values = view(hourly(8)).resampled(BTC, "4h", "close", lookback=1)
         with pytest.raises(ValueError):

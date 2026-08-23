@@ -371,3 +371,39 @@ class TestMLSweeps:
         assert response.status_code == 404
         user = await seed_default_user(db_session)
         assert await MLModelSweepRepository(db_session, user.id).list_sweeps() == []
+
+
+class TestHyperparamNames:
+    """`GET /api/ml-hyperparams/{algorithm}`。
+
+    **这份清单此前只作为拒绝理由存在**——`validate()` 只在报错信息里把它列
+    出来,用户得先写错一次才知道有哪些可选。搜索的网格要人自己敲超参名,
+    正着给出来才能做补全。
+    """
+
+    async def test_it_returns_what_sklearn_itself_accepts(self, client: AsyncClient) -> None:
+        response = await client.get("/api/ml-hyperparams/ridge")
+        assert response.status_code == 200
+        names = response.json()["names"]
+        assert "alpha" in names
+        assert "fit_intercept" in names
+
+    async def test_the_two_algorithms_give_different_lists(self, client: AsyncClient) -> None:
+        """清单跟着算法走。两边发的是同一份的话,补全会主动把人引到一个
+        必然被 422 拒掉的名字上。"""
+        ridge = set((await client.get("/api/ml-hyperparams/ridge")).json()["names"])
+        hgb = set((await client.get("/api/ml-hyperparams/hist_gradient_boosting")).json()["names"])
+        assert ridge != hgb
+        assert "learning_rate" in hgb and "learning_rate" not in ridge
+
+    async def test_every_returned_name_is_actually_accepted(self, client: AsyncClient) -> None:
+        """**清单和校验器必须是同一份。** 补全给出一个提交时会被拒的名字,
+        比不做补全更糟。"""
+        from app.models.ml import MLAlgorithm
+        from app.services.hyperparams import validate
+
+        names = (await client.get("/api/ml-hyperparams/ridge")).json()["names"]
+        validate(MLAlgorithm.RIDGE, dict.fromkeys(names, 1))   # 不抛就是通过
+
+    async def test_an_unknown_algorithm_is_422(self, client: AsyncClient) -> None:
+        assert (await client.get("/api/ml-hyperparams/xgboost")).status_code == 422

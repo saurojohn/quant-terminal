@@ -33,13 +33,22 @@ function summary(overrides: Partial<MLModelSummaryOut> = {}): MLModelSummaryOut 
   };
 }
 
-function renderForm(onCompleted?: (id: number) => void) {
+function renderForm(onCompleted?: (id: number) => void, onSweepCreated?: (id: number) => void) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ModelForm onCompleted={onCompleted} />
+      <ModelForm onCompleted={onCompleted} onSweepCreated={onSweepCreated} />
     </QueryClientProvider>,
   );
+}
+
+async function enterSweepMode(): Promise<void> {
+  await userEvent.selectOptions(screen.getByLabelText("模式"), "sweep");
+}
+
+async function fillAxis(row: number, name: string, values: string): Promise<void> {
+  await userEvent.type(screen.getByLabelText(`超参名 ${row}`), name);
+  await userEvent.type(screen.getByLabelText(`取值 ${row}`), values);
 }
 
 async function fillMinimumValidForm(): Promise<void> {
@@ -145,5 +154,156 @@ describe("<ModelForm />", () => {
     await userEvent.click(screen.getByRole("button", { name: /开始训练/ }));
 
     await waitFor(() => expect(screen.getByText(/TrainingDataError/)).toBeInTheDocument());
+  });
+  describe("超参搜索模式", () => {
+    const SWEEP = {
+      id: 7,
+      name: "my-model",
+      algorithm: "ridge",
+      grid: { alpha: [0.1, 1, 10] },
+      created_at: "2026-01-01T00:00:00Z",
+      total_points: 3,
+      completed_points: 0,
+      failed_points: 0,
+    };
+
+    beforeEach(() => {
+      vi.spyOn(apiClient, "fetchHyperparamNames").mockResolvedValue({
+        algorithm: "ridge",
+        names: ["alpha", "fit_intercept", "max_iter", "solver"],
+      });
+    });
+
+    it("默认是单次训练——搜索那一栏不该在没选它的时候占着地方", async () => {
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+      expect(screen.queryByLabelText("超参名 1")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /开始训练/ })).toBeInTheDocument();
+    });
+
+    it("**把网格提交出去,并且带上整份训练配置**", async () => {
+      // 搜索的意义在于各格之间只有超参不同;配置漏掉一半的话这张表比较的
+      // 就不是超参了。
+      const createSpy = vi.spyOn(apiClient, "createMLSweep").mockResolvedValue(SWEEP as never);
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+
+      await fillMinimumValidForm();
+      await enterSweepMode();
+      await fillAxis(1, "alpha", "0.1, 1, 10");
+      await userEvent.click(screen.getByRole("button", { name: /开始搜索/ }));
+
+      await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+      const body = createSpy.mock.calls[0][0];
+      expect(body.grid).toEqual({ alpha: [0.1, 1, 10] });
+      expect(body.name).toBe("my-model");
+      expect(body.feature_factor_names).toEqual(["momentum_7"]);
+      expect(body.universe_id).toBe(1);
+      expect(body.train_start).toBeTruthy();
+    });
+
+    it("提交成功后直接跳到结果表", async () => {
+      vi.spyOn(apiClient, "createMLSweep").mockResolvedValue(SWEEP as never);
+      const onSweepCreated = vi.fn();
+      renderForm(undefined, onSweepCreated);
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+
+      await fillMinimumValidForm();
+      await enterSweepMode();
+      await fillAxis(1, "alpha", "0.1, 1, 10");
+      await userEvent.click(screen.getByRole("button", { name: /开始搜索/ }));
+
+      await waitFor(() => expect(onSweepCreated).toHaveBeenCalledWith(7));
+    });
+
+    it("**搜索模式下不能走单次训练那条路**", async () => {
+      // 两个 mutation 共用一个提交按钮,分支写反的话用户按下"开始搜索"
+      // 得到的是一个普通模型,而且要等它跑完才看得出来。
+      const modelSpy = vi.spyOn(apiClient, "createMLModel").mockResolvedValue(summary());
+      vi.spyOn(apiClient, "createMLSweep").mockResolvedValue(SWEEP as never);
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+
+      await fillMinimumValidForm();
+      await enterSweepMode();
+      await fillAxis(1, "alpha", "0.1, 1");
+      await userEvent.click(screen.getByRole("button", { name: /开始搜索/ }));
+
+      await waitFor(() => expect(apiClient.createMLSweep).toHaveBeenCalled());
+      expect(modelSpy).not.toHaveBeenCalled();
+    });
+
+    it("**组合数在按下之前就显示出来**", async () => {
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+      await enterSweepMode();
+
+      expect(screen.getByTestId("grid-combinations")).toHaveTextContent("还没有填任何取值");
+      await fillAxis(1, "alpha", "0.1, 1, 10");
+      await userEvent.click(screen.getByRole("button", { name: "+ 添加一个超参" }));
+      await fillAxis(2, "max_iter", "100, 200");
+      expect(screen.getByTestId("grid-combinations")).toHaveTextContent("将展开成 6 次训练");
+    });
+
+    it("网格非法时按钮是禁用的,哪怕训练配置本身填齐了", async () => {
+      const createSpy = vi.spyOn(apiClient, "createMLSweep").mockResolvedValue(SWEEP as never);
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+
+      await fillMinimumValidForm();
+      await enterSweepMode();
+      // 一根轴都没填。
+      expect(screen.getByRole("button", { name: /开始搜索/ })).toBeDisabled();
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it("**有非法行时不报组合数**——那个数字会在修好之后变", async () => {
+      // 报"将展开成 3 次训练"等于替用户做了一个他还没做完的决定:那一行
+      // 修好之后 3 会变成别的数。
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+      await enterSweepMode();
+      await fillAxis(1, "alpha", "0.1, 1, 10");
+      expect(screen.getByTestId("grid-combinations")).toHaveTextContent("将展开成 3 次训练");
+
+      await userEvent.click(screen.getByRole("button", { name: "+ 添加一个超参" }));
+      await fillAxis(2, "max_iter", "100, 100");
+      expect(screen.getByTestId("grid-combinations")).toHaveTextContent("先修好上面标红的行");
+      expect(screen.getByRole("button", { name: "开始搜索" })).toBeInTheDocument();
+    });
+
+    it("行内错误就显示在那一行上,不是笼统一句「有错」", async () => {
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+      await enterSweepMode();
+      await fillAxis(1, "alpha", "1, 1");
+      expect(screen.getByText("取值有重复")).toBeInTheDocument();
+    });
+
+    it("超参名的补全清单来自后端,跟着算法走", async () => {
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+      await enterSweepMode();
+
+      await waitFor(() =>
+        expect(document.querySelectorAll("#mf-hyperparam-names option")).toHaveLength(4),
+      );
+      await userEvent.selectOptions(screen.getByLabelText("算法"), "hist_gradient_boosting");
+      await waitFor(() =>
+        expect(apiClient.fetchHyperparamNames).toHaveBeenCalledWith("hist_gradient_boosting"),
+      );
+    });
+
+    it("最后一行不给删——删光了就没有地方能把它加回来", async () => {
+      renderForm();
+      await waitFor(() => expect(screen.getByLabelText("momentum_7")).toBeInTheDocument());
+      await enterSweepMode();
+
+      expect(screen.getByLabelText("删除第 1 行")).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "+ 添加一个超参" }));
+      expect(screen.getByLabelText("删除第 1 行")).toBeEnabled();
+      await userEvent.click(screen.getByLabelText("删除第 1 行"));
+      expect(screen.queryByLabelText("超参名 2")).not.toBeInTheDocument();
+    });
   });
 });

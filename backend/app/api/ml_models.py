@@ -12,12 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import build_current_user_dependency
 from app.db import get_session
-from app.models.ml import MLModelRun, MLModelStatus, MLModelSweep
+from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus, MLModelSweep
 from app.models.user import User
 from app.queue import get_arq_pool
 from app.repositories.ml_model import MLModelRunRepository, MLModelSweepRepository
 from app.repositories.universe import UniverseRepository
 from app.schemas.ml_model import (
+    HyperparamNamesOut,
     MLModelCreate,
     MLModelDetailOut,
     MLModelSummaryOut,
@@ -26,7 +27,11 @@ from app.schemas.ml_model import (
     MLSweepPointOut,
     MLSweepSummaryOut,
 )
-from app.services.hyperparams import UnknownHyperparamError, validate_grid
+from app.services.hyperparams import (
+    UnknownHyperparamError,
+    known_hyperparams,
+    validate_grid,
+)
 from app.services.hyperparams import validate as validate_hyperparams
 from app.services.sweep_grid import SweepGridError, expand_grid
 
@@ -229,6 +234,20 @@ async def create_ml_sweep(
         completed_points=0,
         failed_points=0,
     )
+
+
+@router.get("/ml-hyperparams/{algorithm}", response_model=HyperparamNamesOut)
+async def list_hyperparam_names(
+    algorithm: MLAlgorithm,
+    user: User = Depends(_current_user),
+) -> HyperparamNamesOut:
+    """这个算法认识的全部超参名。
+
+    **这份清单此前只作为拒绝理由存在**:`validate()` 在报错信息里把它列出来,
+    也就是说用户只有先写错一次才看得到有哪些可选项。搜索的网格要用户自己敲
+    超参名,写错的代价是一次 422——把同一份清单正着给出来,输入框就能做补全。
+    """
+    return HyperparamNamesOut(algorithm=algorithm, names=sorted(known_hyperparams(algorithm)))
 
 
 @router.get("/ml-sweeps", response_model=list[MLSweepSummaryOut])

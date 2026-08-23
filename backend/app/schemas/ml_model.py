@@ -98,6 +98,13 @@ class MLModelDetailOut(MLModelSummaryOut):
 # ----------------------------------------------------------------------
 
 
+class HyperparamNamesOut(BaseModel):
+    """某个算法认识的全部超参名,给前端的网格输入框做补全用。"""
+
+    algorithm: MLAlgorithm
+    names: list[str]
+
+
 class MLSweepCreate(MLModelCreate):
     """搜索请求 = 一份普通训练配置 + 一张超参网格。
 

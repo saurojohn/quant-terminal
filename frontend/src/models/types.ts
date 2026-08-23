@@ -96,6 +96,17 @@ export interface MLModelDetailOut extends MLModelSummaryOut {
 
 // --- 超参网格搜索。形状对应 app/schemas/ml_model.py。 ---
 
+/** 某个算法认识的全部超参名。 */
+export interface HyperparamNamesOut {
+  algorithm: MLAlgorithm;
+  names: string[];
+}
+
+/** 搜索请求 = 一份普通训练配置 + 一张超参网格。 */
+export interface MLSweepCreate extends MLModelCreate {
+  grid: Record<string, unknown[]>;
+}
+
 export interface MLSweepPointOut {
   model_id: number;
   status: MLModelStatus;

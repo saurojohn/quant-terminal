@@ -34,7 +34,7 @@ export function ModelsPanel() {
 
   return (
     <div className="models-panel">
-      <ModelForm onCompleted={setActiveModelId} />
+      <ModelForm onCompleted={setActiveModelId} onSweepCreated={setActiveSweepId} />
 
       {sweeps.length > 0 && (
         <section className="models-panel-history">

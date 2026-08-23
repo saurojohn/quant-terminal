@@ -53,10 +53,13 @@ import type {
 import type { FactorOut, ScreenerRequest, ScreenerResponse } from "../screener/types";
 import type { FactorEvalRequest, FactorEvalResponse } from "../factor/types";
 import type {
+  HyperparamNamesOut,
+  MLAlgorithm,
   MLModelCreate,
   MLModelDetailOut,
   MLModelSummaryOut,
   MLSweepDetailOut,
+  MLSweepCreate,
   MLSweepSummaryOut,
 } from "../models/types";
 import type { AuthModeOut, TokenResponse, UserOut } from "../auth/types";
@@ -536,6 +539,15 @@ export function fetchMLModel(id: number): Promise<MLModelDetailOut> {
 
 export function fetchMLModels(): Promise<MLModelSummaryOut[]> {
   return getJSON<MLModelSummaryOut[]>("/api/ml-models");
+}
+
+export function createMLSweep(body: MLSweepCreate): Promise<MLSweepSummaryOut> {
+  return postJSON<MLSweepSummaryOut>("/api/ml-sweeps", body);
+}
+
+/** 某个算法认识的全部超参名,用来给网格那一栏做补全。 */
+export function fetchHyperparamNames(algorithm: MLAlgorithm): Promise<HyperparamNamesOut> {
+  return getJSON<HyperparamNamesOut>(`/api/ml-hyperparams/${algorithm}`);
 }
 
 // --- 鉴权(Task 32) ---

@@ -13,6 +13,8 @@ export interface AutoTradeFormState {
   minWeightChange: string;
   /** 最低分门槛,空串表示关闭。 */
   minScore: string;
+  /** 挂单调仓的偏移基点,空串 = 走市价单。 */
+  makerOffsetBps: string;
   maxNotionalPerTick: string;
   maxDrawdownPct: string;
   maxDailyLossPct: string;
@@ -36,6 +38,7 @@ export function emptyAutoTradeFormState(): AutoTradeFormState {
     marginBuffer: "0.10",
     minWeightChange: "0.005",
     minScore: "",
+    makerOffsetBps: "",
     maxNotionalPerTick: "",
     maxDrawdownPct: "",
     maxDailyLossPct: "",
@@ -55,6 +58,7 @@ export function stateFromConfig(config: AutoTradeConfigOut): AutoTradeFormState 
     marginBuffer: config.margin_buffer,
     minWeightChange: config.min_weight_change,
     minScore: config.min_score ?? "",
+    makerOffsetBps: config.maker_offset_bps ?? "",
     maxNotionalPerTick: config.max_notional_per_tick ?? "",
     maxDrawdownPct: config.max_drawdown_pct ?? "",
     maxDailyLossPct: config.max_daily_loss_pct ?? "",
@@ -93,6 +97,16 @@ export function validateAutoTradeForm(
   // 就做"是一个真实的策略立场。只挡"根本不是数字"。
   if (state.minScore.trim() !== "" && !Number.isFinite(Number(state.minScore))) {
     errors.minScore = "必须是数字,留空表示不设门槛";
+  }
+
+  // 留空 = 走市价单。上界 1000bp(10%)挡的是单位搞错:想表达「0.05%」的人
+  // 写成 0.0005 只是激进(半个基点),写成 5000 则是挂到 50% 之外、永远不会
+  // 成交——那是这一轮静默地什么都不做,几天后才发现策略没在交易。
+  if (state.makerOffsetBps.trim() !== "") {
+    const bps = Number(state.makerOffsetBps);
+    if (!Number.isFinite(bps) || bps < 0 || bps > 1000) {
+      errors.makerOffsetBps = "必须在 0 到 1000 基点之间,留空表示走市价单";
+    }
   }
 
   // 实盘账户开启自动调仓必须设置这个安全阀——与后端 `app/api/auto_
@@ -144,6 +158,7 @@ export function buildAutoTradeConfigIn(state: AutoTradeFormState): AutoTradeConf
     margin_buffer: state.marginBuffer,
     min_weight_change: state.minWeightChange,
     min_score: state.minScore.trim() === "" ? null : state.minScore,
+    maker_offset_bps: state.makerOffsetBps.trim() === "" ? null : state.makerOffsetBps,
     max_notional_per_tick: state.maxNotionalPerTick.trim() === "" ? null : state.maxNotionalPerTick,
     max_drawdown_pct: state.maxDrawdownPct.trim() === "" ? null : state.maxDrawdownPct,
     max_daily_loss_pct: state.maxDailyLossPct.trim() === "" ? null : state.maxDailyLossPct,

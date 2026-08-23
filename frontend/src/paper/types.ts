@@ -193,6 +193,8 @@ export interface AutoTradeConfigIn {
   min_weight_change: string;
   /** 最低分门槛,null 表示关闭。 */
   min_score: string | null;
+  /** 挂单调仓的偏移基点,null = 走市价单。 */
+  maker_offset_bps: string | null;
   max_notional_per_tick: string | null;
   max_drawdown_pct: string | null;
   max_daily_loss_pct: string | null;
@@ -212,6 +214,8 @@ export interface AutoTradeConfigOut {
   min_weight_change: string;
   /** 最低分门槛,null 表示关闭。 */
   min_score: string | null;
+  /** 挂单调仓的偏移基点,null = 走市价单。 */
+  maker_offset_bps: string | null;
   max_notional_per_tick: string | null;
   max_drawdown_pct: string | null;
   max_daily_loss_pct: string | null;

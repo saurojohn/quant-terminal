@@ -25,7 +25,7 @@ function config(overrides: Partial<AutoTradeConfigOut> = {}): AutoTradeConfigOut
   return {
     account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
     leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
-    margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", min_score: null, max_notional_per_tick: null,
+    margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", min_score: null, maker_offset_bps: null, max_notional_per_tick: null,
     max_drawdown_pct: null, max_daily_loss_pct: null,
     kill_switch_tripped: false, kill_switch_reason: null, last_run_at: "2026-08-11T13:30:00Z",
     created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:30:01Z",

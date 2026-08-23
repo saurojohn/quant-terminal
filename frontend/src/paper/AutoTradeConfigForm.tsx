@@ -302,6 +302,28 @@ export function AutoTradeConfigForm({
             <ThresholdPreview accountId={accountId} />
           </div>
 
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-maker-offset">挂单调仓偏移(基点,留空 = 市价单)</label>
+            <input
+              id="atf-maker-offset"
+              type="text"
+              inputMode="decimal"
+              placeholder="留空"
+              value={form.makerOffsetBps}
+              onChange={(e) => update({ makerOffsetBps: e.target.value })}
+            />
+            <span className="auto-trade-form-hint">
+              调仓改为挂 post-only 限价单,挂在标记价 ± 该基点数处。省下的是
+              taker 与 maker 的费差(maker 常常是<strong>返佣</strong>),
+              代价是<strong>可能不成交</strong>——这一轮就没调到目标权重,
+              下一轮从实际持仓重新算。每轮开始会先撤掉上一轮自己挂的单
+              (不碰你手工挂的单)。
+            </span>
+            {errors.makerOffsetBps && (
+              <span className="auto-trade-form-error">{errors.makerOffsetBps}</span>
+            )}
+          </div>
+
           {isLive && (
             <div className="auto-trade-form-row">
               <label htmlFor="atf-max-notional">单次调仓名义价值上限(实盘必填)</label>

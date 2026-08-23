@@ -61,6 +61,17 @@ class RotationStrategy:
     top_n: int = 3
     weighting: Weighting = Weighting.EQUAL
     leverage: Decimal = Decimal(1)
+
+    maker_offset_bps: Decimal | None = None
+    """挂单调仓的偏移基点。`None`(默认)= 市价单,与这个字段加入之前一样。
+
+    给了数值就改下 post-only 限价单,挂在标记价 ± 该基点数处——省下的是
+    taker 与 maker 的费差,代价是**可能不成交**(见 `plan_rebalance`)。
+
+    **要让挂单真的有机会成交,回测还得把 `BacktestConfig.limit_resting_bars`
+    设成大于 0**:默认 0 表示下一根开盘价上不成交就撤掉,那样挂单调仓在回测
+    里会表现成"从来没交易过"。两个开关分处策略与引擎两层,是因为"挂多远"
+    是策略的决定,"挂多久"是执行环境的性质。"""
     allow_short: bool = False
     lookback: int = 60
 
@@ -112,7 +123,14 @@ class RotationStrategy:
         if not targets:
             return
 
-        self.plans.append((ctx.now, ctx.set_target_weights(targets, leverage=self.leverage)))
+        self.plans.append(
+            (
+                ctx.now,
+                ctx.set_target_weights(
+                    targets, leverage=self.leverage, maker_offset_bps=self.maker_offset_bps
+                ),
+            )
+        )
 
     # ------------------------------------------------------------------
 

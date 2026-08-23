@@ -39,6 +39,18 @@ class FeeConfigIn(BaseModel):
 class SlippageConfigIn(BaseModel):
     bps: Decimal = Decimal(0)
 
+    limit_resting_bars: int = Field(default=0, ge=0, le=100)
+    """限价单最多挂住几根 bar 等成交。**默认 0 = 不成交即撤。**
+
+    放在滑点配置里而不是另开一段:它和 `bps` 是同一类东西——都是"执行环境
+    长什么样"的描述,而不是策略的决定。策略决定挂多远(`maker_offset_bps`),
+    执行环境决定挂多久。
+
+    **挂单调仓必须把它设成大于 0,否则回测会显示"从来没交易过"**:限价单在
+    下一根开盘价上不能立即成交就被撤掉了。上界 100 根:挂了上百根 bar 才成交
+    的单,成交时的决策依据早已失效,那种成交比不成交更有害。
+    """
+
 
 class BacktestCreate(BaseModel):
     strategy_key: str = Field(description="策略注册表 key,取值见 GET /api/strategies")

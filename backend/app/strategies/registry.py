@@ -36,7 +36,12 @@ class InvalidStrategyParamsError(ValueError):
 @dataclass(frozen=True)
 class ParamField:
     type: str
-    """`"int" | "decimal" | "bool" | "weighting" | "period"`,决定校验与前端控件。"""
+    """`"int" | "decimal" | "optional_bps" | "bool" | "weighting" | "period"`,
+    决定校验与前端控件。
+
+    `optional_bps` 与 `decimal` 的区别有两处,而且都不是小事:**允许留空**
+    (表示这个功能不开)、**允许 0**(挂在标记价上是一个真实的选择)。拿
+    `decimal` 凑合会把这两种合法输入都判成错。"""
 
     default: Any
     description: str
@@ -64,6 +69,12 @@ def _common_params(cls: type[RotationStrategy]) -> dict[str, ParamField]:
             "decimal", str(cls.leverage), "目标组合杠杆——总敞口相对权益的倍数,不是保证金杠杆"
         ),
         "allow_short": ParamField("bool", cls.allow_short, "是否同时做空打分最低的 top_n 个标的"),
+        "maker_offset_bps": ParamField(
+            "optional_bps",
+            "" if cls.maker_offset_bps is None else str(cls.maker_offset_bps),
+            "挂单调仓偏移(基点),留空 = 市价单。挂 post-only 限价单省下 taker/maker 费差,"
+            "代价是可能不成交。回测里还要把「挂单可挂几根 bar」设成大于 0 才会有成交",
+        ),
     }
 
 
@@ -209,6 +220,17 @@ def _coerce(name: str, type_name: str, value: Any) -> Any:
             if coerced_decimal <= 0:
                 raise ValueError("必须为正数")
             return coerced_decimal
+        if type_name == "optional_bps":
+            # 留空 = 不开这个功能。**不能写成 0**——0 表示"挂在标记价上",
+            # 是最激进的挂单位置,与"走市价单"完全是两回事。
+            if value is None or str(value).strip() == "":
+                return None
+            coerced_bps = Decimal(str(value))
+            if coerced_bps < 0 or coerced_bps > 1000:
+                # 上界挡的是单位搞错:想写「0.05%」却写成 5000 的话,单会挂到
+                # 50% 之外、永远不会成交——那是静默地什么都不做。
+                raise ValueError("必须在 0 到 1000 基点之间,留空表示走市价单")
+            return coerced_bps
         if type_name == "bool":
             if not isinstance(value, bool):
                 raise ValueError("必须为布尔值")

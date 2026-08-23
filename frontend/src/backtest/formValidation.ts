@@ -15,6 +15,8 @@ export interface BacktestFormState {
   takerFee: string;
   liquidationFeeRate: string;
   slippageBps: string;
+  /** 限价单最多挂住几根 bar 等成交。空串按 0 处理(不成交即撤)。 */
+  limitRestingBars: string;
 }
 
 export function emptyFormState(): BacktestFormState {
@@ -32,6 +34,7 @@ export function emptyFormState(): BacktestFormState {
     takerFee: "",
     liquidationFeeRate: "0",
     slippageBps: "",
+    limitRestingBars: "0",
   };
 }
 
@@ -73,6 +76,11 @@ export function validateForm(
   // 无校验。而 0 不是一个中性的默认值,它是"假设每笔都按理想价成交"这个
   // 相当强的假设——换手越高的策略,回测收益因此偏高得越多。
   // 现在要求显式填写(可以填 0,但那必须是一次决定,不是一个没人看见的默认)。
+  const resting = Number(state.limitRestingBars);
+  if (!Number.isInteger(resting) || resting < 0 || resting > 100) {
+    errors.limitRestingBars = "必须是 0 到 100 之间的整数";
+  }
+
   const slippage = Number(state.slippageBps);
   if (state.slippageBps.trim() === "" || !Number.isFinite(slippage)) {
     errors.slippageBps = "必填,且必须是数字(填 0 表示假设零滑点)";
@@ -111,6 +119,7 @@ export function buildRequest(state: BacktestFormState): BacktestCreate {
       liquidation_fee_rate: state.liquidationFeeRate.trim() === "" ? "0" : state.liquidationFeeRate,
     },
     slippage_config: {
+      limit_resting_bars: Number(state.limitRestingBars || 0),
       bps: state.slippageBps,
     },
   };

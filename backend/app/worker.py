@@ -220,7 +220,9 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
         Account(wallet_balance=run.initial_capital, margin_mode=MarginMode.CROSS),
         strategy,
         BacktestConfig(
-            slippage=SlippageModel(bps=slippage_bps), default_leverage=default_leverage
+            slippage=SlippageModel(bps=slippage_bps),
+            default_leverage=default_leverage,
+            limit_resting_bars=int(run.slippage_config.get("limit_resting_bars", 0)),
         ),
         panels=panels,
     )

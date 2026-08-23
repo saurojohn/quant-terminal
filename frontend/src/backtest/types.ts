@@ -1,7 +1,14 @@
 // 回测任务(Task 21 API / Task 22 UI)相关类型。与 market/types.ts 同一约定:
 // 字段名跟后端 Pydantic schema 保持 snake_case,直接对应网络 JSON。
 
-export type ParamFieldType = "int" | "decimal" | "bool" | "weighting" | "period";
+export type ParamFieldType =
+  | "int"
+  | "decimal"
+  /** 留空 = 不开这个功能;允许 0。见后端 `registry.py::ParamField.type`。 */
+  | "optional_bps"
+  | "bool"
+  | "weighting"
+  | "period";
 
 export interface ParamFieldSchema {
   type: ParamFieldType;
@@ -23,6 +30,8 @@ export interface FeeConfigIn {
 }
 
 export interface SlippageConfigIn {
+  /** 限价单最多挂住几根 bar 等成交;0 = 不成交即撤(默认)。 */
+  limit_resting_bars?: number;
   bps: string;
 }
 

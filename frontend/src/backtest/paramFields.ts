@@ -42,6 +42,16 @@ export function validateParamValues(
     } else if (field.type === "decimal") {
       const n = Number(value);
       if (!Number.isFinite(n) || n <= 0) errors[name] = "必须为正数";
+    } else if (field.type === "optional_bps") {
+      // 留空 = 不开这个功能,是合法输入(而且是默认)。0 也合法——挂在标记价
+      // 上是最激进的挂单位置,不是"没填"。
+      const text = String(value ?? "").trim();
+      if (text !== "") {
+        const n = Number(text);
+        if (!Number.isFinite(n) || n < 0 || n > 1000) {
+          errors[name] = "必须在 0 到 1000 基点之间,留空表示走市价单";
+        }
+      }
     } else if (field.type === "period") {
       if (typeof value !== "string" || !isValidPeriod(value)) {
         errors[name] = "格式应为 <数字><m/h/d>,如 4h、1d,或 1w";

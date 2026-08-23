@@ -424,6 +424,26 @@ export function BacktestForm({
             </span>
           )}
         </div>
+        <div className="backtest-form-row">
+          <label htmlFor="bf-resting">挂单可挂几根 bar</label>
+          <input
+            id="bf-resting"
+            type="text"
+            inputMode="numeric"
+            value={form.limitRestingBars}
+            onChange={(e) => setForm((f) => ({ ...f, limitRestingBars: e.target.value }))}
+          />
+          {formErrors.limitRestingBars && (
+            <span className="backtest-form-error">{formErrors.limitRestingBars}</span>
+          )}
+          {/* 策略参数里开了挂单调仓、这里却留着 0,回测会显示"从来没交易过"
+              ——一个看起来像"这个策略不行"的结果,实际是执行环境没配对。 */}
+          <span className="backtest-form-hint">
+            0 = 限价单在下一根开盘价上不成交就撤掉(默认,与挂单调仓上线之前一致)。
+            <strong>策略参数里填了「挂单调仓偏移」就必须把这里设成大于 0</strong>,
+            否则挂单永远来不及成交,回测会显示成从来没交易过。
+          </span>
+        </div>
       </fieldset>
 
       <button

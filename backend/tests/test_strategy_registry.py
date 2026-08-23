@@ -143,6 +143,8 @@ class TestListStrategies:
             "mean_reversion",
             "low_volatility",
             "breakout_momentum",
+            # 多周期视图上线后新增:小周期挑入场、大周期定方向。
+            "trend_filtered_momentum",
         }
 
     def test_every_registered_strategy_can_actually_be_built(self) -> None:

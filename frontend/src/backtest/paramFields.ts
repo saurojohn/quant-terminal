@@ -9,9 +9,11 @@ export const WEIGHTING_LABELS: Record<string, string> = {
   risk_parity: "风险平价",
 };
 
-/** 调仓周期格式:<数字><m/h/d>(如 4h、1d),或 "1w"。与后端
- * `app/strategies/schedule.py` 的 `period_to_timedelta` 同一条正则,
- * 客户端先挡一道明显错误的输入,减少一次无谓的 422 往返。 */
+/** 周期格式:<数字><m/h/d>(如 4h、1d),或 "1w"。与后端
+ * `app/domain/periods.py` 的 `period_to_timedelta` 同一条正则,
+ * 客户端先挡一道明显错误的输入,减少一次无谓的 422 往返。
+ *
+ * 用它的不止调仓周期——多周期过滤的 `trend_period` 也是这个类型。 */
 const PERIOD_PATTERN = /^\d+[mhd]$/;
 
 export function isValidPeriod(value: string): boolean {

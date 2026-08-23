@@ -208,6 +208,7 @@ class TestListStrategies:
         assert keys == {
             "momentum_rotation", "volatility_adjusted_momentum", "funding_carry",
             "mean_reversion", "low_volatility", "breakout_momentum",
+            "trend_filtered_momentum",
         }
 
     async def test_each_entry_has_a_params_schema(self, client: AsyncClient) -> None:

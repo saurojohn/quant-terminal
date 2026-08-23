@@ -28,6 +28,7 @@ import numpy.typing as npt
 
 from app.domain.enums import OrderSide, OrderType, TimeInForce
 from app.domain.market_data import Kline
+from app.domain.periods import bucket_of
 from app.engine.account import (
     Account,
     available_margin,
@@ -137,6 +138,77 @@ class HistoryView:
         start = max(0, cursor - lookback)
         return _readonly(panel.columns[field][start:cursor])
 
+    def resampled(
+        self,
+        symbol: str,
+        period: str,
+        field: Field = "close",
+        lookback: int = 1,
+    ) -> npt.NDArray[np.float64]:
+        """把可见的基础周期 bar 聚成 `period` 周期,返回最近 `lookback` 个
+        **已完成**桶的 `field` 值,按时间升序。
+
+        **多周期不是靠再读一份数据实现的,是从已经截断过的窗口聚出来的。**
+        这不是图省事:再从数据库读一份日线,就要另建一套时间轴、另推一组
+        游标,而"日线游标推早了一格"是一条全新的、和现有防线无关的未来函数
+        路径。从 `[:cursor]` 这个已经防住的窗口聚合,则**在结构上不可能**
+        看到未来——聚合是它的纯函数。
+
+        **只返回已完成的桶。** 判据是 `bucket_of(now)`:属于当前这个桶的 bar
+        全部丢掉。一个走到一半的日线桶,它的 high/low/close 会在这一天里
+        反复变(repaint),按它算出来的信号可以在同一天内翻来覆去——而回测
+        里这种信号看起来还挺好,因为它悄悄用上了当天后面的走势。
+
+        这个判据是精确的、不损失新鲜度:一天最后一根 1h bar 收在次日 00:00,
+        `bucket_of` 那一刻已经落到新的一天,所以刚过完的那一天当场就可见。
+
+        聚合方式:`open` 取首、`close` 取尾、`high` 取最大、`low` 取最小、
+        `volume`/`quote_volume` 求和。
+
+        **按时间戳分桶,不按根数切。** 每 24 根算一天在有数据缺口时会整段
+        错位,而且错得没有任何提示——那正是加密永续数据里常有的情形。
+        """
+        if field not in FIELDS:
+            raise KeyError(f"未知字段 {field!r},可用:{FIELDS}")
+        if lookback <= 0:
+            raise ValueError(f"lookback 必须为正,收到 {lookback}")
+
+        panel = self._panels.get(symbol)
+        if panel is None:
+            return _readonly(np.empty(0, dtype=np.float64))
+        cursor = self._cursors.get(symbol, 0)
+        if cursor > len(panel):
+            raise LookaheadError(
+                f"{symbol} 的游标 {cursor} 超出面板长度 {len(panel)} —— 引擎内部错误"
+            )
+
+        current = bucket_of(self._now, period)
+        column = panel.columns[field]
+
+        # 从游标往回扫,只走到凑够 `lookback` 个已完成的桶为止——不做整段
+        # 历史的重采样。策略每根 bar 都会调这个方法,整段重采样会让一次
+        # 一年期回测多出上百万次没有用的聚合。
+        buckets: list[list[float]] = []
+        seen: tuple[int, ...] | None = None
+        for i in range(cursor - 1, -1, -1):
+            bucket = bucket_of(panel.open_times[i], period)
+            if bucket == current:
+                continue   # 还没走完的那个桶
+            if bucket != seen:
+                if len(buckets) == lookback:
+                    break
+                buckets.append([])
+                seen = bucket
+            buckets[-1].append(float(column[i]))
+
+        # 往回扫出来的是倒序:桶之间倒序,桶内部也倒序。
+        return _readonly(
+            np.array(
+                [_aggregate(field, values[::-1]) for values in reversed(buckets)],
+                dtype=np.float64,
+            )
+        )
+
     def available(self, symbol: str) -> int:
         """该标的到当前时刻为止可见的 bar 根数。策略据此判断预热是否够。"""
         return self._cursors.get(symbol, 0)
@@ -144,6 +216,26 @@ class HistoryView:
     @property
     def now(self) -> datetime:
         return self._now
+
+
+def _aggregate(field: Field, values: list[float]) -> float:
+    """把一个桶里的若干根基础 bar 聚成一个值。`values` 按时间升序。
+
+    全是 NaN(整个桶都缺数据)时返回 NaN——不往前借上一个桶的值填,那会
+    凭空造出一根实际不存在的 bar。
+    """
+    array = np.array(values, dtype=np.float64)
+    if np.all(np.isnan(array)):
+        return float("nan")
+    if field == "open":
+        return next(v for v in values if not np.isnan(v))
+    if field == "close":
+        return next(v for v in reversed(values) if not np.isnan(v))
+    if field == "high":
+        return float(np.nanmax(array))
+    if field == "low":
+        return float(np.nanmin(array))
+    return float(np.nansum(array))   # volume / quote_volume
 
 
 def _readonly(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:

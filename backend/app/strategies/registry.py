@@ -18,6 +18,7 @@ from app.strategies.examples import (
     LowVolatility,
     MeanReversion,
     MomentumRotation,
+    TrendFilteredMomentum,
     VolatilityAdjustedMomentum,
 )
 from app.strategies.rotation import RotationStrategy
@@ -87,6 +88,26 @@ REGISTRY: dict[str, StrategyDescriptor] = {
         params={
             **_common_params(MomentumRotation),
             "lookback": ParamField("int", MomentumRotation.lookback, "打分所需的历史 bar 数"),
+        },
+    ),
+    "trend_filtered_momentum": StrategyDescriptor(
+        key="trend_filtered_momentum",
+        display_name="趋势过滤动量",
+        description=(
+            "动量轮动,但只在标的自己的高周期趋势向上时才给分——"
+            "小周期挑入场,大周期定方向。"
+        ),
+        cls=TrendFilteredMomentum,
+        params={
+            **_common_params(TrendFilteredMomentum),
+            "lookback": ParamField("int", TrendFilteredMomentum.lookback, "打分所需的历史 bar 数"),
+            "trend_period": ParamField(
+                "period", TrendFilteredMomentum.trend_period,
+                "趋势过滤所用的高周期(如 4h、1d);应当大于回测的 K 线周期",
+            ),
+            "trend_lookback": ParamField(
+                "int", TrendFilteredMomentum.trend_lookback, "高周期上取几根算均线"
+            ),
         },
     ),
     "volatility_adjusted_momentum": StrategyDescriptor(

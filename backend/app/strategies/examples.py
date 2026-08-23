@@ -43,6 +43,53 @@ class MomentumRotation(RotationStrategy):
         return scores
 
 
+class TrendFilteredMomentum(RotationStrategy):
+    """动量轮动,但**只在标的自己的高周期趋势向上时才给分**。
+
+    这是最常见的一条多周期规则:小周期挑入场,大周期定方向。此前在这个
+    项目里写不出来——`ctx.history` 只能按回测的基础周期取数,没有第二个入口。
+
+    **过滤的是每个标的自己的高周期趋势,不是大盘。** 拿 BTC 当总闸的写法在
+    加密里很常见,但它会让整个标的池的仓位在同一时刻齐进齐出,把一个横截面
+    策略悄悄变成一个择时策略——那时再看回测,分不清收益来自选股还是来自
+    那一个择时判断。
+    """
+
+    rebalance = "1d"
+    top_n = 3
+    weighting = Weighting.EQUAL
+    leverage = Decimal(1)
+    lookback = 60
+
+    trend_period = "1d"
+    """趋势过滤所用的高周期。应当比回测的基础周期大,否则这个过滤没有意义
+    ——同周期下它退化成"收盘价高于自己的均线",那是另一回事。"""
+
+    trend_lookback = 20
+    """高周期上取几根算均线。20 根日线约等于一个月。"""
+
+    def rank(self, ctx: Context) -> Mapping[str, float]:
+        scores: dict[str, float] = {}
+        for symbol in ctx.universe:
+            closes = ctx.history(symbol, "close", lookback=self.lookback)
+            if len(closes) < self.lookback or closes[0] <= 0:
+                continue
+
+            daily = ctx.history.resampled(
+                symbol, self.trend_period, "close", lookback=self.trend_lookback
+            )
+            # **高周期预热不够就不给分**,和基础周期那条同一个理由:此时
+            # "趋势"这个词还没有内容,给分等于让过滤器在最初一段时间形同虚设,
+            # 而回测的开头恰恰会被后面几百根 bar 的表现盖过去,没人会发现。
+            if len(daily) < self.trend_lookback:
+                continue
+            if daily[-1] <= float(np.nanmean(daily)):
+                continue
+
+            scores[symbol] = float(closes[-1] / closes[0] - 1.0)
+        return scores
+
+
 class VolatilityAdjustedMomentum(RotationStrategy):
     """波动率调整动量:用夏普式的"收益/波动"打分,权重按风险平价分配。
 

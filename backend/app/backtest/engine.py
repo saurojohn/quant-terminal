@@ -38,7 +38,7 @@ from app.domain.market_data import Kline
 from app.engine.account import Account, apply_fill_to_account, equity, used_margin
 from app.engine.funding import FundingPayment, settle_funding
 from app.engine.liquidation import LiquidationEvent, liquidate
-from app.engine.matching import MatchResult, SlippageModel, match_order
+from app.engine.matching import MatchResult, SlippageModel, clamp_reduce_only, match_order
 from app.engine.orders import Order, round_price
 from app.engine.position import flat_position, notional
 from app.engine.spec import InstrumentSpec
@@ -127,6 +127,22 @@ class BacktestConfig:
 
     设上限而不是永久挂着:一张挂了几百根 bar 才成交的单,成交时的决策依据
     早就失效了,那种成交比不成交更有害(与 `max_deferrals` 同一条理由)。
+    """
+
+    stop_resting_bars: int | None = None
+    """条件单(止损/止盈)最多挂住几根 bar。**`None`(默认)= 一直挂到被
+    触发或失效**,也就是交易所里 GTC 的语义。
+
+    与 `limit_resting_bars` 分开是因为两者不是同一种东西:**一张只活一根
+    bar 的限价单是一个说得通的选择,一张只活一根 bar 的止损单不是**——止损
+    单的全部意义就是待在那里等一个可能几天后才发生的事件,给它一个短寿命
+    等于把它变成一个没有用的摆设。
+
+    这个默认值不改变任何既有回测:在 `Context.stop_order()` 之前,没有任何
+    路径能产出条件单(`plan_rebalance` 只出市价/限价,`ctx` 也没有入口)。
+
+    "失效"指的是只减仓单所保护的持仓已经不在了——见 `_reduce_only_blocked`。
+    那才是止损单真正的生命终点,而不是一个 bar 计数。
     """
 
     slippage: SlippageModel = field(default_factory=SlippageModel)
@@ -299,7 +315,9 @@ class BacktestEngine:
         `limit_resting_bars = 0`(默认)时 `_pending` 里不会有挂住的单,
         这个方法整个是空转。
         """
-        if self.config.limit_resting_bars <= 0:
+        if self.config.limit_resting_bars <= 0 and self.config.stop_resting_bars == 0:
+            # 两种挂单都不允许挂住时,`_pending` 里不会有挂住的单,整个方法
+            # 是空转。注意 `stop_resting_bars is None` 表示**不限**,不是关闭。
             return
 
         still_pending: list[PendingOrder] = []
@@ -312,19 +330,30 @@ class BacktestEngine:
                 still_pending.append(item)
                 continue
 
+            blocked = self._reduce_only_blocked(item.order)
+            if blocked is not None:
+                self.result.canceled.append(
+                    CanceledOrder(
+                        ts=event.ts, order=item.order, reason=blocked, deferrals=item.deferrals
+                    )
+                )
+                continue
+
             result = match_order(
-                item.order, spec, bar, slippage=self.config.slippage, is_first_bar=False
+                clamp_reduce_only(item.order, _position_qty(self.account, item.order.symbol)),
+                spec, bar, slippage=self.config.slippage, is_first_bar=False,
             )
             if result.filled and result.fill_price is not None:
                 self._apply_fill(item.order, spec, result, event.ts)
                 continue
 
+            budget = self._resting_budget(item.order)
             item.resting_bars += 1
-            if item.resting_bars > self.config.limit_resting_bars:
+            if budget is not None and item.resting_bars > budget:
                 self.result.canceled.append(
                     CanceledOrder(
                         ts=event.ts, order=item.order,
-                        reason=f"挂住 {self.config.limit_resting_bars} 根 bar 仍未成交,撤单",
+                        reason=f"挂住 {budget} 根 bar 仍未成交,撤单",
                         deferrals=item.deferrals,
                     )
                 )
@@ -348,21 +377,46 @@ class BacktestEngine:
             open_time=ts, open=open_price, high=open_price,
             low=open_price, close=open_price,
         )
+        blocked = self._reduce_only_blocked(order)
+        if blocked is not None:
+            self.result.canceled.append(
+                CanceledOrder(ts=ts, order=order, reason=blocked, deferrals=item.deferrals)
+            )
+            return False
+
         result = match_order(
-            order, spec, synthetic,
+            clamp_reduce_only(order, _position_qty(self.account, order.symbol)),
+            spec, synthetic,
             slippage=self.config.slippage,
             is_first_bar=item.resting_bars == 0,
         )
         if not result.filled or result.fill_price is None:
-            if result.resting and item.resting_bars < self.config.limit_resting_bars:
+            budget = self._resting_budget(order)
+            if result.resting and (budget is None or item.resting_bars < budget):
                 # 开盘那一次没成交 —— 从这一刻起它就是"挂住"的了,后续成交
                 # 一律算 maker。
                 item.resting_bars = max(item.resting_bars, 1)
                 return True
+            # **挂到期与从没挂住过要分开报。** 前者说的是"等了 N 根还是没
+            # 等到",后者说的是"这一根没成交";都写成"触发价未被触及"会让
+            # 排查的人以为订单从头到尾就没挂过。
+            # `budget > 0` 这一项不能省:预算为 0 时订单**从来没挂住过**,
+            # 报"挂住 0 根 bar 仍未成交"既不通顺,也把默认路径原本正确的
+            # "限价未被触及"给换掉了。
+            expired = (
+                result.resting
+                and budget is not None
+                and budget > 0
+                and item.resting_bars >= budget
+            )
             self.result.canceled.append(
                 CanceledOrder(
                     ts=ts, order=order,
-                    reason=result.reason or f"未成交({result.status.value})",
+                    reason=(
+                        f"挂住 {budget} 根 bar 仍未成交,撤单"
+                        if expired
+                        else result.reason or f"未成交({result.status.value})"
+                    ),
                     deferrals=item.deferrals,
                 )
             )
@@ -370,6 +424,40 @@ class BacktestEngine:
 
         self._apply_fill(order, spec, result, ts)
         return False
+
+    def _resting_budget(self, order: Order) -> int | None:
+        """这张单最多能挂几根 bar。`None` = 不限(条件单的默认)。
+
+        条件单与限价单分开算:止损单的全部意义就是待在那里等一个可能几天后
+        才发生的事件,拿限价单那个"不成交即撤"的默认去卡它,等于把它变成
+        一个没有用的摆设。
+        """
+        if order.order_type in (
+            OrderType.STOP_MARKET, OrderType.STOP_LIMIT, OrderType.TAKE_PROFIT
+        ):
+            return self.config.stop_resting_bars
+        return self.config.limit_resting_bars
+
+    def _reduce_only_blocked(self, order: Order) -> str | None:
+        """只减仓单在成交那一刻是否已经失效;失效则返回撤单原因。
+
+        **这是止损单能安全存在的前提。** 一张保护多头的止损卖单,如果它保护
+        的仓位已经被调仓平掉了,而它自己还挂着,触发时就会开出一个**裸空头**
+        ——策略从没打算持有的仓位,而且是在价格已经跌破止损价的时候开的。
+        这是条件单最经典也最难查的一类事故。
+
+        交易所对失效的只减仓单就是直接撤掉,这里保持一致。**回测引擎此前
+        完全不校验订单**(`validate_order` 只有 `PaperTradingEngine` 在调),
+        所以这一层是新加的,不是把既有校验搬过来。
+        """
+        if not order.reduce_only:
+            return None
+        position = self.account.position(order.symbol)
+        if position is None or position.is_flat:
+            return "只减仓单所保护的持仓已不存在,作废"
+        if (position.qty > 0) == (order.signed_qty > 0):
+            return "只减仓单方向与当前持仓相同,会开新仓,作废"
+        return None
 
     def _apply_fill(
         self, order: Order, spec: InstrumentSpec, result: MatchResult, ts: datetime
@@ -534,6 +622,12 @@ class BacktestEngine:
             specs=self.specs,
             marks=marks,
         )
+
+
+def _position_qty(account: Account, symbol: str) -> Decimal:
+    """带符号持仓数量;无持仓为 0。`clamp_reduce_only` 只需要这一个数。"""
+    position = account.position(symbol)
+    return Decimal(0) if position is None else position.qty
 
 
 def maker_limit_order(

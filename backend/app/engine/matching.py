@@ -128,6 +128,40 @@ def _stop_fill_price(order: Order, bar: Kline) -> Decimal | None:
     return max(stop, bar.open)
 
 
+def _take_profit_fill_price(order: Order, bar: Kline) -> Decimal | None:
+    """止盈单的触发与成交价。**方向与止损单相反,不能共用一套判定。**
+
+    止损卖单在价格**跌**破触发价时激活(保护多头);止盈卖单在价格**涨**到
+    目标价时激活(兑现多头利润)。此前两者都走 `_stop_fill_price`,于是一张
+    挂在上方的止盈卖单会被判成"价格已经低于触发价,立即成交"——在建仓价上
+    就成交了,离目标价还差着十万八千里。
+
+    这个错误此前碰不到,因为没有任何路径能产出止盈单(`plan_rebalance` 只出
+    市价/限价,`Context` 也没有入口);`Context.take_profit_order()` 一加上,
+    它就变成一条真实的路径了。实盘那侧一直是对的——`_TRIGGER_PARAM_BY_TYPE`
+    用 `takeProfitPrice` 而不是通用的 `triggerPrice`,注释里写明了正是因为
+    "方向语义不同"。
+
+    **跳空按开盘价成交,与止损单同一条规则**,只是这里跳空对交易者有利:
+    价格跳空越过止盈价,现实中就是在开盘价成交的,那比目标价更好。照搬止损
+    那种"取更不利的一个"会凭空吞掉一段真实存在的利润。
+    """
+    if order.stop_price is None:
+        return None
+    target = order.stop_price
+
+    if order.side is OrderSide.SELL:
+        # 卖出止盈:价格涨到目标价才激活。
+        if bar.high < target:
+            return None
+        return max(target, bar.open)
+
+    # 买入止盈(平空):价格跌到目标价才激活。
+    if bar.low > target:
+        return None
+    return min(target, bar.open)
+
+
 def match_order(
     order: Order,
     spec: InstrumentSpec,
@@ -150,8 +184,16 @@ def match_order(
         price = slip.apply(bar.open, order.side)
         return _filled(order, spec, price, is_maker=False)
 
-    if order.order_type in (OrderType.STOP_MARKET, OrderType.TAKE_PROFIT):
+    if order.order_type is OrderType.STOP_MARKET:
         trigger_price = _stop_fill_price(order, bar)
+        if trigger_price is None:
+            return MatchResult(
+                OrderStatus.NEW, reason="触发价未被触及", resting=True
+            )
+        return _filled(order, spec, slip.apply(trigger_price, order.side), is_maker=False)
+
+    if order.order_type is OrderType.TAKE_PROFIT:
+        trigger_price = _take_profit_fill_price(order, bar)
         if trigger_price is None:
             return MatchResult(
                 OrderStatus.NEW, reason="触发价未被触及", resting=True

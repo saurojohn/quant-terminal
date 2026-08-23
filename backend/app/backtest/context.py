@@ -343,6 +343,63 @@ class Context:
         self._orders.append(built)
         return built
 
+    def stop_order(
+        self, symbol: str, qty: Decimal, stop_price: Decimal, *, reduce_only: bool = True
+    ) -> Order | None:
+        """止损单:价格朝**不利**方向穿过 `stop_price` 时触发,按市价成交。
+
+        **在这个方法之前,策略根本下不出条件单。** 撮合内核里的触发逻辑、
+        跳空处理(`_stop_fill_price`:跳空时按开盘价而不是触发价成交)、以及
+        实盘适配器把三种条件单映射到交易所触发价字段的那一整套,全都建好也
+        测过了,却没有任何公开入口够得着。
+
+        **这补的是一个真实的风控缺口:内置策略的调仓间隔是 4h 到 1w,期间
+        一个走反的仓位没有任何手段被切掉。** 账户级的回撤熔断是事后的,而且
+        它明确不平仓——只阻止下一次调仓。
+
+        `reduce_only` 默认 **True**,这不是保守起见:一张保护多头的止损卖单,
+        如果它保护的仓位已经被调仓平掉、而它自己还挂着,触发时会开出一个
+        **裸空头**——策略从没打算持有的仓位,而且是在价格已经跌破止损价的
+        时候开的。默认 False 等于把这个事故设成默认行为。引擎在成交那一刻
+        重新校验(见 `_reduce_only_blocked`),仓位没了就作废。
+
+        与其它下单方法一样,订单进待成交队列,不会在本根成交;**条件单默认
+        一直挂到被触发或失效**(`BacktestConfig.stop_resting_bars`)。
+        """
+        return self._conditional(symbol, qty, stop_price, OrderType.STOP_MARKET, reduce_only)
+
+    def take_profit_order(
+        self, symbol: str, qty: Decimal, stop_price: Decimal, *, reduce_only: bool = True
+    ) -> Order | None:
+        """止盈单:价格朝**有利**方向穿过 `stop_price` 时触发,按市价成交。
+
+        方向语义与 `stop_order` 相反,这也正是实盘那边要用
+        `takeProfitPrice` 而不是通用 `triggerPrice` 的原因——后者把方向留给
+        交易所按 side 猜,而各家猜法不一致。
+        """
+        return self._conditional(symbol, qty, stop_price, OrderType.TAKE_PROFIT, reduce_only)
+
+    def _conditional(
+        self,
+        symbol: str,
+        qty: Decimal,
+        stop_price: Decimal,
+        order_type: OrderType,
+        reduce_only: bool,
+    ) -> Order | None:
+        if qty == 0:
+            return None
+        built = Order(
+            symbol=symbol,
+            side=OrderSide.BUY if qty > 0 else OrderSide.SELL,
+            order_type=order_type,
+            qty=abs(qty),
+            stop_price=stop_price,
+            reduce_only=reduce_only,
+        )
+        self._orders.append(built)
+        return built
+
     def set_target_weights(
         self,
         weights: Mapping[str, Decimal],

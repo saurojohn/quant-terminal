@@ -21,6 +21,8 @@ import { useAuthStore } from "./auth/authStore";
 import { LoginPage } from "./auth/LoginPage";
 import { LogoutButton } from "./auth/LogoutButton";
 import "./App.css";
+// 窄屏覆盖必须排在各组件 CSS 之后才盖得住(同优先级看顺序)。
+import "./shell/responsive.css";
 
 const NAV_LABELS: Record<View, string> = {
   market: "行情",

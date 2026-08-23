@@ -24,6 +24,7 @@ from app.domain.enums import (
     AccountMode,
     MarginMode,
     OrderSide,
+    OrderSource,
     OrderStatus,
     OrderType,
     PositionMode,
@@ -56,6 +57,17 @@ _OPEN_LIVE_ORDER_STATUSES = (
 """实盘订单(Phase 3)里还没有定论、需要对账 cron 持续核对的状态集合。
 `FILLED`/`CANCELED`/`REJECTED`/`EXPIRED` 是终态,交易所不会再更新它们,
 不需要反复查。"""
+
+_CANCELLABLE_STATUSES = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
+"""可以安全撤掉的状态。**比 `_OPEN_LIVE_ORDER_STATUSES` 窄两个,窄掉的
+那两个都不能撤:**
+
+- `SUBMITTING`:提交发出去了但还没拿到回执,这笔单在交易所那边到底存不存在
+  是未知的——拿一个可能不存在的 id 去撤单只会得到一个错误,而真正的风险是
+  它其实已经成立了、撤单又失败,于是我们以为撤掉了。
+- `SUBMISSION_UNKNOWN`:整个下单状态机里唯一一个刻意"停在这里等人"的状态。
+  系统对它不猜、不重试、不撤单,这条规矩不能因为多了个挂单调仓就破例。
+"""
 
 
 @dataclass(frozen=True)
@@ -438,6 +450,7 @@ class TradingRepository:
         order: DomainOrder,
         status: OrderStatus,
         created_at_bar: datetime,
+        source: OrderSource = OrderSource.MANUAL,
     ) -> int:
         row = OrderRow(
             account_id=account_id,
@@ -452,6 +465,7 @@ class TradingRepository:
             status=status,
             client_order_id=order.client_order_id or uuid4().hex,
             created_at_bar=created_at_bar,
+            source=source,
         )
         self.session.add(row)
         await self.session.flush()
@@ -530,6 +544,29 @@ class TradingRepository:
         result = await self.session.execute(
             select(OrderRow).where(
                 OrderRow.account_id == account_id, OrderRow.status.in_(_OPEN_LIVE_ORDER_STATUSES)
+            )
+        )
+        return list(result.scalars())
+
+    async def list_open_orders_from_source(
+        self, account_id: int, source: OrderSource
+    ) -> list[OrderRow]:
+        """这个来源下、还挂着没有定论的订单。
+
+        **挂单调仓每一轮都要先撤掉上一轮自己挂的单**——上一轮没成交的单还
+        在盘口,不撤就会和这一轮的单同时在场,成交起来是双倍仓位。
+
+        按来源过滤而不是"这个账户所有未完结的单":用户自己在界面上挂的
+        限价单必须原样留着,撤掉它是在毁掉用户的意图。
+
+        状态集合用 `_CANCELLABLE_STATUSES` 而不是 `_OPEN_LIVE_ORDER_STATUSES`
+        ——`SUBMITTING`/`SUBMISSION_UNKNOWN` 都不能撤,理由见那个常量。
+        """
+        result = await self.session.execute(
+            select(OrderRow).where(
+                OrderRow.account_id == account_id,
+                OrderRow.source == source,
+                OrderRow.status.in_(_CANCELLABLE_STATUSES),
             )
         )
         return list(result.scalars())

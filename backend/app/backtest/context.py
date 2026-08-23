@@ -344,7 +344,11 @@ class Context:
         return built
 
     def set_target_weights(
-        self, weights: Mapping[str, Decimal], *, leverage: Decimal = Decimal(1)
+        self,
+        weights: Mapping[str, Decimal],
+        *,
+        leverage: Decimal = Decimal(1),
+        maker_offset_bps: Decimal | None = None,
     ) -> "RebalancePlan":
         """按目标权重调仓(DESIGN.md §5.2)。订单同样进待成交队列,T+1 成交。
 
@@ -357,11 +361,17 @@ class Context:
         返回完整的 `RebalancePlan`:哪些目标没达成、被缩减了多少,都在里面。
         调用方**应当把它留档**——执行约束扭曲了组合而不自知,是回测结论
         失真的常见来源。
+
+        `maker_offset_bps` 见 `plan_rebalance`:给了值就改下 post-only 挂单,
+        省下 taker 与 maker 的费差,代价是可能不成交。要让挂单真的有机会
+        成交,还得把 `BacktestConfig.limit_resting_bars` 设成大于 0——否则
+        挂单在下一根开盘价上不成交就被撤掉了。
         """
         from app.backtest.rebalancer import plan_rebalance
 
         plan = plan_rebalance(
-            weights, self._account, self._specs, self._marks, leverage=leverage
+            weights, self._account, self._specs, self._marks,
+            leverage=leverage, maker_offset_bps=maker_offset_bps,
         )
         for order in plan.orders:
             self._orders.append(order)

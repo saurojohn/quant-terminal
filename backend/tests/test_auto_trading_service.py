@@ -8,6 +8,7 @@ ping 不通就跳过,不在 CI/开发机没起 Redis 时把这类测试变成假
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
@@ -18,10 +19,14 @@ from app.domain.enums import (
     InstrumentStatus,
     MarginMode,
     MarginModel,
+    OrderSide,
+    OrderStatus,
+    OrderType,
     PositionMode,
 )
 from app.domain.instruments import Instrument
 from app.domain.market_data import Kline
+from app.engine.orders import Order as DomainOrder
 from app.models.ml import MLAlgorithm
 from app.repositories.auto_trade import AutoTradeRepository
 from app.repositories.instrument import InstrumentRepository
@@ -341,3 +346,92 @@ class TestRunAutoTradingTick:
                 db_session, config, account_id=account_id, user_id=user.id,
                 ts=T0 + 90 * HOUR, redis=real_redis,
             )
+
+
+class TestCancelOwnRestingOrders:
+    """挂单调仓每一轮先撤掉上一轮自己挂的单。
+
+    **不撤会变成双倍仓位**:上一轮没成交的单还在盘口,这一轮又挂一批,两边
+    都成交就是两倍的调仓量。市价模式下不存在这个问题(市价单立即成交),
+    所以这一步只在 `maker_offset_bps` 非空时跑。
+    """
+
+    async def test_only_its_own_orders_are_cancelled(self, db_session: AsyncSession) -> None:
+        """**用户自己在界面上挂的限价单必须原样留着。** 撤掉它是在毁掉
+        用户的意图——而"撤掉这个账户所有未完结的单"正好会那样做。"""
+        from app.domain.enums import OrderSource
+        from app.repositories.trading import TradingRepository
+
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        instrument_id = (await InstrumentRepository(db_session).upsert_many([make_instrument(BTC)]))[BTC]
+        repo = TradingRepository(db_session)
+
+        for source in (OrderSource.MANUAL, OrderSource.AUTO_TRADE, OrderSource.EMERGENCY):
+            await repo.create_order(
+                account_id=account_id, instrument_id=instrument_id,
+                order=DomainOrder(
+                    symbol=BTC, side=OrderSide.BUY, order_type=OrderType.LIMIT,
+                    qty=Decimal(1), price=Decimal(100), client_order_id=f"co-{source.value}",
+                ),
+                status=OrderStatus.NEW, created_at_bar=T0, source=source,
+            )
+        await db_session.commit()
+
+        found = await repo.list_open_orders_from_source(account_id, OrderSource.AUTO_TRADE)
+        assert [o.client_order_id for o in found] == ["co-auto_trade"]
+
+    async def test_submitting_and_unknown_are_never_cancelled(
+        self, db_session: AsyncSession
+    ) -> None:
+        """`SUBMITTING` 时这笔单在交易所那边存不存在是未知的;
+        `SUBMISSION_UNKNOWN` 是整个状态机里唯一一个刻意停下来等人的状态。
+        两者都不能撤——挂单调仓不该为它们破例。"""
+        from app.domain.enums import OrderSource
+        from app.repositories.trading import TradingRepository
+
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        instrument_id = (await InstrumentRepository(db_session).upsert_many([make_instrument(BTC)]))[BTC]
+        repo = TradingRepository(db_session)
+
+        for status in (OrderStatus.SUBMITTING, OrderStatus.SUBMISSION_UNKNOWN, OrderStatus.NEW):
+            await repo.create_order(
+                account_id=account_id, instrument_id=instrument_id,
+                order=DomainOrder(
+                    symbol=BTC, side=OrderSide.BUY, order_type=OrderType.LIMIT,
+                    qty=Decimal(1), price=Decimal(100), client_order_id=f"co-{status.value}",
+                ),
+                status=status, created_at_bar=T0, source=OrderSource.AUTO_TRADE,
+            )
+        await db_session.commit()
+
+        found = await repo.list_open_orders_from_source(account_id, OrderSource.AUTO_TRADE)
+        assert [o.client_order_id for o in found] == ["co-new"]
+
+    async def test_a_failed_cancel_does_not_abort_the_whole_round(self) -> None:
+        """一笔撤不掉不该让整个 tick 失败——那会连带触发熔断,而其余的单
+        其实都撤干净了。撤不掉的那笔必须留痕:盘口上还挂着一笔这一轮没算
+        进去的单,那正是"双倍仓位"的来源。"""
+        from app.services.auto_trading import _cancel_own_resting_orders
+
+        class FlakyEngine:
+            def __init__(self) -> None:
+                self.attempts: list[int] = []
+
+            async def cancel_order_by_id(self, order_id: int) -> bool:
+                self.attempts.append(order_id)
+                if order_id == 2:
+                    raise RuntimeError("交易所拒绝了这次撤单")
+                return True
+
+        class FakeRepo:
+            async def list_open_orders_from_source(self, account_id: int, source: object):
+                return [SimpleNamespace(id=1), SimpleNamespace(id=2), SimpleNamespace(id=3)]
+
+        engine = FlakyEngine()
+        canceled = await _cancel_own_resting_orders(engine, FakeRepo(), 51)  # type: ignore[arg-type]
+
+        # 中间那笔失败,前后两笔照样撤掉了。
+        assert engine.attempts == [1, 2, 3]
+        assert canceled == 2

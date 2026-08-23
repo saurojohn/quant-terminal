@@ -72,6 +72,13 @@ class AutoTradeConfig(Base):
     min_weight_change: Mapped[Decimal] = mapped_column(
         RATE, nullable=False, default=Decimal("0.005")
     )
+    maker_offset_bps: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    """挂单调仓的偏移基点。`None`(默认)= 市价单,与这个字段加入之前一样。
+
+    给了数值就改下 post-only 限价单,挂在标记价 ± 该基点数处。省下的是
+    taker 与 maker 的费差(账户实测 maker 是**返佣** -0.0001、taker +0.00075),
+    代价是**可能不成交**——这一轮没调到目标权重,下一轮从实际持仓重新算。"""
+
     min_score: Mapped[Decimal | None] = mapped_column(Numeric(20, 12), nullable=True)
     """最低分门槛,`None` 表示关闭(默认)。
 

@@ -267,20 +267,25 @@ class TestPlaceOrder:
 
         assert "timeInForce" not in fake.create_order_calls[0]["params"]
 
-    async def test_post_only_is_rejected_before_any_network_call(self) -> None:
-        """`POST_ONLY` 不在 `_CCXT_TIME_IN_FORCE` 表里——ccxt 用独立的
-        `postOnly` 布尔参数表达它,不是 `timeInForce` 的取值,实盘目前不
-        支持。必须是干净的 `UnsupportedOrderTypeError`,不能是裸 `KeyError`
-        冒泡成 500。"""
+    async def test_post_only_uses_the_dedicated_boolean_not_time_in_force(self) -> None:
+        """ccxt 统一层对 post-only 用独立的 `postOnly` 布尔参数,**不是**
+        `timeInForce` 的一个取值。
+
+        两者不能同时给:各家交易所对"既有 postOnly 又有 timeInForce"的取舍
+        不一致,有的忽略前者、有的直接拒单。挂单调仓要是被悄悄按吃单成交了,
+        费率从返佣变成成本,整件事就反过来了。
+        """
         adapter, fake = await make_gateio_adapter()
+        fake._create_order_response = GATE_ORDER_RESPONSE
 
-        with pytest.raises(UnsupportedOrderTypeError):
-            await adapter.place_order(
-                "BTC/USDT:USDT", OrderSide.BUY, OrderType.LIMIT, Decimal(1), price=Decimal(60000),
-                client_order_id="co-abc", time_in_force=TimeInForce.POST_ONLY,
-            )
+        await adapter.place_order(
+            "BTC/USDT:USDT", OrderSide.BUY, OrderType.LIMIT, Decimal(1), price=Decimal(60000),
+            client_order_id="co-abc", time_in_force=TimeInForce.POST_ONLY,
+        )
 
-        assert fake.create_order_calls == []
+        params = fake.create_order_calls[0]["params"]
+        assert params["postOnly"] is True
+        assert "timeInForce" not in params
 
     async def test_network_error_propagates_without_any_retry(self) -> None:
         """核心行为:下单遇到网络类异常绝不重试——`with_retry` 默认会重试

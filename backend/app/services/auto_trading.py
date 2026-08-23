@@ -26,7 +26,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.backtest.rebalancer import RebalancePlan, plan_rebalance
-from app.domain.enums import MarginMode
+from app.domain.enums import MarginMode, OrderSource
 from app.engine.spec import InstrumentSpec
 from app.exchanges.retention import INTERVAL_SECONDS
 from app.factors.panel import build_panel
@@ -98,6 +98,15 @@ class AutoTradeConfigSnapshot:
     margin_buffer: Decimal
     min_weight_change: Decimal
     last_run_at: datetime | None
+    maker_offset_bps: Decimal | None = None
+    """挂单调仓的偏移基点。`None`(默认)= 走市价单,与这个字段加入之前
+    完全一样。
+
+    给了数值就改下 post-only 限价单,挂在标记价 ± 该基点数处——省下的是
+    taker 与 maker 的费差(Gate.io 的 maker 是**返佣**,两者差 0.00085),
+    代价是**可能不成交**:这一轮没调到目标权重,下一轮会从实际持仓重新算。
+    """
+
     min_score: Decimal | None = None
     """最低分门槛,`None` 表示关闭(默认)。
 
@@ -133,6 +142,7 @@ def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
         margin_buffer=config.margin_buffer,
         min_weight_change=config.min_weight_change,
         min_score=config.min_score,
+        maker_offset_bps=config.maker_offset_bps,
         last_run_at=config.last_run_at,
         max_notional_per_tick=config.max_notional_per_tick,
         max_drawdown_pct=config.max_drawdown_pct,
@@ -366,6 +376,19 @@ async def run_auto_trading_tick(
         if mark is not None:
             marks[symbol] = mark
 
+    # **挂单模式下必须先撤掉上一轮自己挂的单。** 上一轮没成交的单还在盘口,
+    # 不撤就会和这一轮的单同时在场,两边都成交就是双倍仓位。市价模式下没有
+    # 残留(市价单立即成交),这一步是空转。
+    #
+    # 只撤 `source=AUTO_TRADE` 的单——用户自己在界面上挂的限价单必须原样
+    # 留着,撤掉它是在毁掉用户的意图。
+    maker_offset = config.maker_offset_bps
+    if maker_offset is not None:
+        await _cancel_own_resting_orders(engine, trading_repo, account_id)
+        # 撤单会改变可用保证金(挂单占用的保证金被释放),所以要在重新读一次
+        # 账户之后再规划——拿撤单前的账户去算,可用保证金会被低估。
+        await engine.refresh_account()
+
     plan = plan_rebalance(
         targets,
         engine.account,
@@ -374,6 +397,7 @@ async def run_auto_trading_tick(
         leverage=config.leverage_cap,
         min_weight_change=config.min_weight_change,
         margin_buffer=config.margin_buffer,
+        maker_offset_bps=maker_offset,
     )
 
     if config.max_notional_per_tick is not None:
@@ -408,6 +432,9 @@ async def run_auto_trading_tick(
                 side=order.side,
                 order_type=order.order_type,
                 qty=order.qty,
+                price=order.price,
+                time_in_force=order.time_in_force,
+                source=OrderSource.AUTO_TRADE,
                 ts=ts,
             )
         except Exception as exc:
@@ -426,6 +453,41 @@ async def run_auto_trading_tick(
         scores=scores,
         model_id=config.model_id,
     )
+
+
+async def _cancel_own_resting_orders(
+    engine: Any, trading_repo: TradingRepository, account_id: int
+) -> int:
+    """撤掉这个账户上一轮自动调仓留下的挂单,返回撤掉几笔。
+
+    **单笔撤单失败不中断整轮。** 一笔撤不掉(交易所侧已经成交、或者网络
+    抖了一下)不该让整个 tick 失败——那会连带触发熔断,而实际上其余的单
+    都撤干净了。撤不掉的那笔会在下一轮对账里被重新核对。
+
+    但**撤不掉就必须留痕**:它意味着盘口上还挂着一笔这一轮没算进去的单,
+    而那正是"双倍仓位"的来源。
+    """
+    resting = await trading_repo.list_open_orders_from_source(account_id, OrderSource.AUTO_TRADE)
+    canceled = 0
+    for row in resting:
+        try:
+            if await engine.cancel_order_by_id(row.id):
+                canceled += 1
+        except Exception:
+            logger.exception(
+                "账户 %d 撤销上一轮调仓挂单 %d 失败,盘口上可能仍挂着它",
+                account_id, row.id,
+                extra={
+                    "account_id": account_id, "order_id": row.id,
+                    "event": "stale_maker_order_cancel_failed",
+                },
+            )
+    if canceled:
+        logger.info(
+            "账户 %d 撤掉上一轮调仓留下的 %d 笔挂单", account_id, canceled,
+            extra={"account_id": account_id, "event": "stale_maker_orders_canceled"},
+        )
+    return canceled
 
 
 def is_due(config: AutoTradeConfigSnapshot, ts: datetime) -> bool:

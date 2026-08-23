@@ -25,6 +25,19 @@ class AutoTradeConfigIn(BaseModel):
     margin_buffer: Decimal = Field(default=Decimal("0.10"), ge=0, lt=1)
     min_weight_change: Decimal = Field(default=Decimal("0.005"), ge=0, lt=1)
 
+    maker_offset_bps: Decimal | None = Field(default=None, ge=0, le=1000)
+    """挂单调仓的偏移基点,留空 = 走市价单(默认)。
+
+    **上界 1000bp(10%)不是怕人挂得太远,是挡明显的单位搞错。** 想表达
+    「0.05%」的人如果按小数写成 `0.0005`,那是半个基点、几乎贴着盘口;写成
+    `5000` 则是挂到 50% 之外,永远不会成交。前者只是激进,后者是这一轮
+    静默地什么都不做——把量级离谱的值挡在提交时,比让人几天后才发现策略
+    没在交易要好。
+
+    下界 0 而不是"必须为正":0 表示挂在标记价上,是最激进的挂单位置,
+    也是一个真实的选择(post-only 会在它变成吃单时拒单兜底)。
+    """
+
     min_score: Decimal | None = Field(default=None)
     """最低分门槛,留空表示关闭。
 
@@ -59,6 +72,7 @@ class AutoTradeConfigOut(BaseModel):
     margin_buffer: Decimal
     min_weight_change: Decimal
     min_score: Decimal | None
+    maker_offset_bps: Decimal | None
     max_notional_per_tick: Decimal | None
     max_drawdown_pct: Decimal | None
     max_daily_loss_pct: Decimal | None

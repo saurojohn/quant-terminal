@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from app.backtest.rebalancer import plan_rebalance
-from app.domain.enums import MarginMode
+from app.domain.enums import MarginMode, OrderSide, OrderType, TimeInForce
 from app.domain.instruments import MarginTier
 from app.engine.account import (
     Account,
@@ -577,3 +577,93 @@ class TestDeterminism:
         )
         assert {o.symbol for o in plan.orders} == {BTC, ETH}
         assert all(o.side.value == "sell" for o in plan.orders)
+
+
+class TestMakerOffset:
+    """挂单调仓。**默认关着**——`maker_offset_bps=None` 时与这个参数加入
+    之前逐字节等价。"""
+
+    def test_default_still_emits_market_orders(self) -> None:
+        plan = plan_rebalance({BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS)
+        assert plan.orders
+        assert all(o.order_type is OrderType.MARKET for o in plan.orders)
+        assert all(o.price is None for o in plan.orders)
+
+    def test_an_offset_emits_post_only_limits(self) -> None:
+        plan = plan_rebalance(
+            {BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal(5),
+        )
+        assert plan.orders
+        for order in plan.orders:
+            assert order.order_type is OrderType.LIMIT
+            assert order.time_in_force is TimeInForce.POST_ONLY
+
+    def test_a_buy_rests_below_the_mark(self) -> None:
+        """**挂在能立即成交的一侧就变成吃单了**,手续费从返佣变成成本,
+        整件事的意义随之消失。"""
+        plan = plan_rebalance(
+            {BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal(10),
+        )
+        buys = [o for o in plan.orders if o.side is OrderSide.BUY]
+        assert buys
+        for order in buys:
+            assert order.price is not None
+            assert order.price < MARKS[BTC]
+
+    def test_a_sell_rests_above_the_mark(self) -> None:
+        plan = plan_rebalance(
+            {}, account(**{BTC: "1"}), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal(10),
+        )
+        sells = [o for o in plan.orders if o.side is OrderSide.SELL]
+        assert sells
+        for order in sells:
+            assert order.price is not None
+            assert order.price > MARKS[BTC]
+
+    def test_the_offset_scales_the_distance(self) -> None:
+        near = plan_rebalance(
+            {BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal(1),
+        ).orders[0]
+        far = plan_rebalance(
+            {BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal(50),
+        ).orders[0]
+        assert near.price is not None and far.price is not None
+        # 偏移越大挂得越远——越不容易成交,但也越不容易变成吃单。
+        assert far.price < near.price < MARKS[BTC]
+
+    def test_prices_land_on_the_tick_grid(self) -> None:
+        """交易所会直接拒绝不符合 tick 的价格。"""
+        plan = plan_rebalance(
+            {BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal("3.7"),
+        )
+        tick = spec().tick_size
+        for order in plan.orders:
+            assert order.price is not None
+            assert order.price % tick == 0
+
+    def test_a_zero_offset_is_not_the_same_as_disabled(self) -> None:
+        """`None` = 走市价;`0` = 挂在标记价上。后者是一个真实的策略立场
+        (最激进的挂单位置),不是"没设置"。"""
+        plan = plan_rebalance(
+            {BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS,
+            maker_offset_bps=Decimal(0),
+        )
+        assert plan.orders[0].order_type is OrderType.LIMIT
+        assert plan.orders[0].price == MARKS[BTC]
+
+    def test_quantities_are_identical_to_market_mode(self) -> None:
+        """挂单只改价格与订单类型,**不该改变下多少**——数量取整、最小
+        下单量、保证金缩减那几条逻辑一步都没动。"""
+        common = ({BTC: Decimal("0.5")}, account(), {BTC: spec()}, MARKS)
+        market = plan_rebalance(*common)
+        maker = plan_rebalance(*common, maker_offset_bps=Decimal(5))
+        assert [(o.symbol, o.side, o.qty) for o in market.orders] == [
+            (o.symbol, o.side, o.qty) for o in maker.orders
+        ]
+        assert market.achieved_weights == maker.achieved_weights

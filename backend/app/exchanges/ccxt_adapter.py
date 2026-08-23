@@ -134,10 +134,9 @@ _CCXT_TIME_IN_FORCE = {
     TimeInForce.IOC: "IOC",
     TimeInForce.FOK: "FOK",
 }
-"""`POST_ONLY` 故意不在这张表里——ccxt 统一层对 post-only 用独立的
-`postOnly` 布尔参数,不是 `timeInForce` 的一个取值;实盘下单目前不支持
-`POST_ONLY`(与内核回测引擎不同,内核的 `TimeInForce.POST_ONLY` 分支
-只在纯撮合模拟里生效)。"""
+"""`POST_ONLY` 故意不在这张表里——ccxt 统一层对 post-only 用的是独立的
+`postOnly` 布尔参数,不是 `timeInForce` 的一个取值。见 `place_order` 里对
+它的单独处理。"""
 
 _CCXT_ORDER_STATUS = {
     "open": OrderStatus.NEW,
@@ -779,16 +778,28 @@ class CcxtAdapter:
         # 剩余部分自动取消",这正是 IOC 的语义)——只在限价单上设置,避免
         # 给市价单传一个 ccxt/交易所可能拒绝或忽略的多余参数。
         if order_type is OrderType.LIMIT:
-            try:
-                params["timeInForce"] = _CCXT_TIME_IN_FORCE[time_in_force]
-            except KeyError:
-                # `POST_ONLY` 是唯一不在表里的取值(见 `_CCXT_TIME_IN_FORCE`
-                # 文档字符串)——`OrderCreate.time_in_force` 这个 schema 是
-                # 模拟盘/实盘共用的,模拟盘允许 POST_ONLY,实盘目前不支持,
-                # 这里必须显式拒绝而不是让 KeyError 冒泡成一个无意义的 500。
-                raise UnsupportedOrderTypeError(
-                    f"实盘下单目前不支持 time_in_force={time_in_force.value}"
-                ) from None
+            if time_in_force is TimeInForce.POST_ONLY:
+                # ccxt 统一层对 post-only 用独立的布尔参数,**不能**同时再传
+                # `timeInForce`——两者一起给的时候各家交易所的取舍不一致,
+                # 有的忽略前者、有的直接拒单。
+                #
+                # post-only 的语义是"只做挂单":这张单如果会立即成交,交易所
+                # 直接拒掉,而不是按吃单成交。挂单调仓的全部意义就在这里
+                # ——宁可这一轮不交易,也不要拿着"我在赚返佣"的以为去付吃单费。
+                params["postOnly"] = True
+            else:
+                try:
+                    params["timeInForce"] = _CCXT_TIME_IN_FORCE[time_in_force]
+                except KeyError:
+                    # **现在 `TimeInForce` 的每个取值都有去处了**,这条分支
+                    # 对真实枚举值已经走不到——它是给"日后加了新取值却忘了
+                    # 映射"留的防线,要的是一个干净的错误而不是裸 `KeyError`
+                    # 冒泡成 500。刻意不为它写测试:唯一能触发它的输入是一个
+                    # 类型上就不合法的值,那种测试测的是错误消息怎么拼,
+                    # 不是这里真正要保证的行为。
+                    raise UnsupportedOrderTypeError(
+                        f"实盘下单目前不支持 time_in_force={time_in_force.value}"
+                    ) from None
         # **不经 with_retry**——见 base.py::AuthenticatedExchangeAdapter.place_order
         # 的文档字符串:下单遇到网络类异常时提交是否成功是未知的,这里只
         # 允许尝试一次,幂等确认交给 `LiveTradingEngine`。

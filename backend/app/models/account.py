@@ -21,6 +21,7 @@ from app.domain.enums import (
     AccountMode,
     MarginMode,
     OrderSide,
+    OrderSource,
     OrderStatus,
     OrderType,
     PositionMode,
@@ -189,6 +190,14 @@ class Order(Base):
     )
     client_order_id: Mapped[str] = mapped_column(String(64), nullable=False)
     """幂等键。"""
+
+    source: Mapped[OrderSource] = mapped_column(
+        str_enum_column(OrderSource, "order_source"), nullable=False,
+        server_default=OrderSource.MANUAL.value,
+    )
+    """这张单是谁下的。挂单调仓要撤掉"上一轮自己挂的单",而**撤掉账户全部
+    未完结订单会把用户手工挂的单一起撤掉**——那是在毁掉用户的意图。默认
+    `manual`:不确定时选不会造成撤单的那一边。"""
 
     exchange_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     """实盘订单专属(Phase 2)——交易所返回的订单 id,提交成功后回填。模拟盘/

@@ -30,6 +30,7 @@ from redis.asyncio import Redis
 from app.domain.enums import (
     AccountMode,
     OrderSide,
+    OrderSource,
     OrderStatus,
     OrderType,
     PositionSide,
@@ -423,6 +424,7 @@ class LiveTradingEngine:
         reduce_only: bool = False,
         time_in_force: TimeInForce = TimeInForce.GTC,
         client_order_id: str | None = None,
+        source: OrderSource = OrderSource.MANUAL,
         ts: datetime,
     ) -> PlaceOrderResult:
         """幂等提交流程(见计划文档「下单幂等性」章节):
@@ -455,7 +457,7 @@ class LiveTradingEngine:
         )
         order_id = await self._trading_repo.create_order(
             account_id=self.account_id, instrument_id=instrument.id, order=domain_order,
-            status=OrderStatus.SUBMITTING, created_at_bar=ts,
+            status=OrderStatus.SUBMITTING, created_at_bar=ts, source=source,
         )
         await self._trading_repo.session.commit()
 

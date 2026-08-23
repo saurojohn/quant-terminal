@@ -58,6 +58,26 @@ class TimeInForce(str, Enum):
     POST_ONLY = "post_only"
 
 
+class OrderSource(str, Enum):
+    """这张单是谁下的。
+
+    **存在的理由是"撤掉上一轮自己挂的单"这个动作必须精确。** 挂单调仓时,
+    上一轮没成交的单会一直挂在盘口,下一轮必须先撤掉再重新挂;而"撤掉这个
+    账户所有未完结的单"会把用户自己挂的限价单一起撤掉——那是在毁掉用户的
+    意图。
+    """
+
+    MANUAL = "manual"
+    """人在界面上下的单。**自动调仓永远不碰它们。**"""
+
+    AUTO_TRADE = "auto_trade"
+    """自动调仓下的单。"""
+
+    EMERGENCY = "emergency"
+    """紧急平仓下的单。与 `AUTO_TRADE` 分开,是因为"撤掉上一轮的调仓单"
+    绝不该把一笔正在执行的紧急平仓也撤掉。"""
+
+
 class OrderStatus(str, Enum):
     NEW = "new"
     PARTIALLY_FILLED = "partially_filled"

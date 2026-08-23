@@ -25,7 +25,14 @@ from typing import Any
 
 from redis.asyncio import Redis
 
-from app.domain.enums import MarginMode, OrderSide, OrderStatus, OrderType, TimeInForce
+from app.domain.enums import (
+    MarginMode,
+    OrderSide,
+    OrderSource,
+    OrderStatus,
+    OrderType,
+    TimeInForce,
+)
 from app.domain.instruments import Instrument
 from app.engine.account import Account as DomainAccount
 from app.engine.account import (
@@ -544,6 +551,7 @@ class PaperTradingEngine:
         reduce_only: bool = False,
         time_in_force: TimeInForce = TimeInForce.GTC,
         client_order_id: str | None = None,
+        source: OrderSource = OrderSource.MANUAL,
         ts: datetime,
     ) -> PlaceOrderResult:
         spec = await self._resolve(exchange, symbol)
@@ -605,6 +613,7 @@ class PaperTradingEngine:
             order=order,
             status=status,
             created_at_bar=ts,
+            source=source,
         )
 
         if result is not None and result.filled:

@@ -10,11 +10,14 @@
 未来函数在结构上不可能发生。
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
+
+import numpy as np
 
 from app.backtest.context import (
     BarView,
@@ -146,6 +149,18 @@ class BacktestConfig:
     """
 
     slippage: SlippageModel = field(default_factory=SlippageModel)
+
+    liquidity_lookback: int = 20
+    """算"这个标的一根 bar 通常能吸收多少钱"时回看几根,取**中位数**。
+
+    只在 `slippage.impact_bps_at_full_bar > 0` 时用得上。
+
+    取中位数不取均值:成交额是重尾的,一根放量 bar 能把均值抬高几倍,
+    于是所有单都被判成"很容易成交"——而那恰恰是最需要谨慎的地方。
+
+    回看窗口只包含**已经收盘的** bar(游标截断),不含正在成交的这一根。
+    """
+
     missing_data_threshold: Decimal = Decimal("0.05")
 
     default_leverage: int = 1
@@ -229,6 +244,10 @@ class BacktestEngine:
         self._cursors: dict[str, int] = dict.fromkeys(self._panels, 0)
         self._leverage_attempts: list[LeverageAttempt] = []
         self._started = False
+        # 撞上滑点上限的成交笔数,以及见过的最大参与率——两者都只用来在
+        # 结束时报降级,不参与任何计算。
+        self._capped_fills = 0
+        self._max_participation = Decimal(0)
 
     # ------------------------------------------------------------------
 
@@ -248,7 +267,33 @@ class BacktestEngine:
                     self._fill_resting(event)
                     self._run_strategy(event)
         self.result.account = self.account
+        self._report_liquidity_degradations()
         return self.result
+
+    def _report_liquidity_degradations(self) -> None:
+        """把"这笔单相对市场太大了"如实报出来。
+
+        **这不是锦上添花的提示,是这个成本模型的诚实边界。** 冲击成本公式
+        在参与率很小的时候是可信的;到了"一单顶大半根 bar"的量级,现实里
+        这一单根本不会在一个瞬间成交,而是被拆到多根 bar 上、而且中途价格
+        会跑掉——bar 级回测两件事都给不了。给出一个精确的数字而不说这句话,
+        比不给数字更有害。
+        """
+        if self.config.slippage.impact_bps_at_full_bar == 0:
+            return
+        if self._capped_fills > 0:
+            self.result.degradations.append(
+                f"{self._capped_fills} 笔成交的冲击成本撞上了 "
+                f"{self.config.slippage.max_total_bps} bps 上限 —— "
+                "这些单相对市场深度过大,真实成本只会更高,而且现实里它们会被"
+                "拆到多根 bar 上执行,bar 级回测建模不了这件事"
+            )
+        elif self._max_participation > Decimal("0.1"):
+            self.result.degradations.append(
+                f"单笔最大下单量达到该标的一根 bar 典型成交额的 "
+                f"{self._max_participation:.0%} —— 冲击成本模型在这个量级上"
+                "已经是粗略估计"
+            )
 
     # ------------------------------------------------------------------
     # AD-4:T+1 开盘成交
@@ -339,9 +384,17 @@ class BacktestEngine:
                 )
                 continue
 
+            clamped = clamp_reduce_only(
+                item.order, _position_qty(self.account, item.order.symbol)
+            )
             result = match_order(
-                clamp_reduce_only(item.order, _position_qty(self.account, item.order.symbol)),
-                spec, bar, slippage=self.config.slippage, is_first_bar=False,
+                clamped, spec, bar, slippage=self.config.slippage, is_first_bar=False,
+                # 挂住的限价单成交是 maker,不吃冲击成本;但挂住的**条件单**
+                # 触发后是吃单,那一笔该按规模算。参与率用开盘价估名义价值
+                # ——这里只是给"这一单有多大"定个量级,不是定价。
+                participation=self._participation(
+                    item.order.symbol, clamped.signed_qty, bar.open
+                ),
             )
             if result.filled and result.fill_price is not None:
                 self._apply_fill(item.order, spec, result, event.ts)
@@ -361,6 +414,41 @@ class BacktestEngine:
             still_pending.append(item)
 
         self._pending = still_pending
+
+    def _trailing_liquidity(self, symbol: str) -> Decimal | None:
+        """该标的一根 bar 通常能吸收多少计价货币,取已收盘 bar 的中位数。
+
+        **只看游标之前的 bar。** 正在成交的这一根的成交额在成交那一刻还不
+        可知;拿它来算成本会引进一条新的未来函数,而且方向是乐观的——放量
+        的 bar 往往也是大涨大跌的 bar,"刚好赶上放量所以便宜"会让高换手
+        策略系统性地显得更好。
+
+        取不到(没有面板、没有 `quote_volume`、窗口内全是 NaN)返回 `None`,
+        调用方据此退回只算固定滑点——**不去猜一个数字填上**。
+        """
+        panel = self._panels.get(symbol)
+        if panel is None:
+            return None
+        column = panel.columns.get("quote_volume")
+        if column is None:
+            return None
+        cursor = min(self._cursors.get(symbol, 0), len(panel))
+        window = column[max(0, cursor - self.config.liquidity_lookback) : cursor]
+        if window.size == 0:
+            return None
+        median = float(np.nanmedian(window)) if not np.all(np.isnan(window)) else float("nan")
+        if not math.isfinite(median) or median <= 0:
+            return None
+        return Decimal(str(median))
+
+    def _participation(self, symbol: str, qty: Decimal, price: Decimal) -> Decimal | None:
+        """这一单的名义价值相对该标的一根 bar 典型成交额的比例。"""
+        if self.config.slippage.impact_bps_at_full_bar == 0:
+            return None
+        liquidity = self._trailing_liquidity(symbol)
+        if liquidity is None:
+            return None
+        return abs(qty) * price / liquidity
 
     def _execute(
         self, item: PendingOrder, spec: InstrumentSpec, open_price: Decimal, ts: datetime
@@ -384,11 +472,12 @@ class BacktestEngine:
             )
             return False
 
+        clamped = clamp_reduce_only(order, _position_qty(self.account, order.symbol))
         result = match_order(
-            clamp_reduce_only(order, _position_qty(self.account, order.symbol)),
-            spec, synthetic,
+            clamped, spec, synthetic,
             slippage=self.config.slippage,
             is_first_bar=item.resting_bars == 0,
+            participation=self._participation(order.symbol, clamped.signed_qty, open_price),
         )
         if not result.filled or result.fill_price is None:
             budget = self._resting_budget(order)
@@ -478,6 +567,10 @@ class BacktestEngine:
                 realized_pnl=effect.realized_pnl, is_maker=result.is_maker,
             )
         )
+        if result.participation is not None:
+            self._max_participation = max(self._max_participation, result.participation)
+            if self.config.slippage.capped(result.participation):
+                self._capped_fills += 1
 
     # ------------------------------------------------------------------
 

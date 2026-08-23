@@ -15,6 +15,7 @@ function validState(overrides: Partial<BacktestFormState> = {}): BacktestFormSta
     // 滑点现在是必填——它此前是这个表单里唯一不校验、还预填了 0 的
     // 执行成本字段,而 0 是"假设每笔都按理想价成交"这个相当强的假设。
     slippageBps: "5",
+    impactBps: "0",
     ...overrides,
   };
 }
@@ -125,5 +126,38 @@ describe("滑点校验", () => {
   it("负滑点不通过——那意味着每笔都成交在更好的价格上", () => {
     // 不是保守估计,是白送:回测收益会被系统性抬高,而且抬得毫无道理。
     expect(validateForm(validState({ slippageBps: "-5" }), {}).slippageBps).toBeTruthy();
+  });
+});
+
+describe("冲击成本系数(impactBps)", () => {
+  it("默认关闭 —— 与这个字段加入之前的行为一致", () => {
+    expect(emptyFormState().impactBps).toBe("0");
+    expect(buildRequest(validState()).slippage_config.impact_bps_at_full_bar).toBe("0");
+  });
+
+  it("填了就原样带进请求", () => {
+    expect(
+      buildRequest(validState({ impactBps: "150" })).slippage_config.impact_bps_at_full_bar,
+    ).toBe("150");
+  });
+
+  it("空串按 0 处理,不发一个空字符串给后端", () => {
+    // 后端那边是 Decimal 字段,空串会变成一次 422,而用户看到的是"我什么
+    // 都没填怎么就错了"。
+    expect(
+      buildRequest(validState({ impactBps: "" })).slippage_config.impact_bps_at_full_bar,
+    ).toBe("0");
+  });
+
+  it("负数不让提交 —— 负的冲击成本意味着单越大成交价越好", () => {
+    expect(validateForm(validState({ impactBps: "-1" }), {}).impactBps).toBeTruthy();
+  });
+
+  it("非数字不让提交", () => {
+    expect(validateForm(validState({ impactBps: "abc" }), {}).impactBps).toBeTruthy();
+  });
+
+  it("**留空不算错**——这个字段是可选的,不该一进表单就亮红", () => {
+    expect(validateForm(validState({ impactBps: "" }), {}).impactBps).toBeUndefined();
   });
 });

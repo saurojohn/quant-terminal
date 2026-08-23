@@ -38,6 +38,21 @@ class FeeConfigIn(BaseModel):
 
 class SlippageConfigIn(BaseModel):
     bps: Decimal = Decimal(0)
+    """与订单大小无关的固定滑点。"""
+
+    impact_bps_at_full_bar: Decimal = Field(default=Decimal(0), ge=0, le=100_000)
+    """冲击成本系数。**0(默认)= 关闭,与这个字段加入之前逐字节等价。**
+
+    含义是"一笔吃掉整根 bar 全部成交额的单要付多少 bps",实际冲击按
+    `系数 × sqrt(参与率)` 缩放,参与率用该标的**此前**若干根 bar 的成交额
+    中位数作分母。
+
+    **为什么需要它**:本项目库里 1h `quote_volume` 的中位数,BTC 是 2.57 亿
+    美元,AKE 是 8000 美元——差五个数量级。同一笔一万美元的单在前者是一根
+    bar 的 0.004%、在后者是 125%,固定 bps 对两者收同样的滑点,等于假装
+    小票也能按理想价成交。选股类策略最容易撞上这件事,因为它们本来就会
+    把资金往冷门标的上放。
+    """
 
     limit_resting_bars: int = Field(default=0, ge=0, le=100)
     """限价单最多挂住几根 bar 等成交。**默认 0 = 不成交即撤。**

@@ -46,7 +46,13 @@ from app.engine.spec import InstrumentSpec
 if TYPE_CHECKING:
     from app.backtest.rebalancer import RebalancePlan
 
-FIELDS = ("open", "high", "low", "close", "volume")
+FIELDS = ("open", "high", "low", "close", "volume", "quote_volume")
+"""`quote_volume` 是**计价货币**成交额(USDT),`volume` 是标的数量。
+
+两个都留着不是冗余:滑点的冲击成本要拿"这根 bar 吸收了多少钱"跟订单的
+名义价值比,用 `volume × 收盘价` 凑出来的近似在长下影线那种 bar 上能差
+出几成——而这个数正是用来判断"我这一单相对这根 bar 有多大"的。
+"""
 Field = str
 
 

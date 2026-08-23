@@ -425,6 +425,29 @@ export function BacktestForm({
           )}
         </div>
         <div className="backtest-form-row">
+          <label htmlFor="bf-impact">冲击成本(bps)</label>
+          <input
+            id="bf-impact"
+            type="text"
+            inputMode="decimal"
+            placeholder="一笔吃掉整根 bar 全部成交额要付多少 bps;0 = 不建模"
+            value={form.impactBps}
+            onChange={(e) => setForm((f) => ({ ...f, impactBps: e.target.value }))}
+          />
+          {formErrors.impactBps && (
+            <span className="backtest-form-error">{formErrors.impactBps}</span>
+          )}
+          {/* **固定滑点不等于把执行成本考虑进去了。** 它对 BTC 和对一个
+              日成交额只有几千美元的小票收同样的钱,而后者才是真正会把回测
+              收益吃光的地方。填了滑点的人多半以为自己已经保守了。 */}
+          {form.impactBps.trim() === "0" && form.slippageBps.trim() !== "0" && (
+            <span className="backtest-form-warning" data-testid="zero-impact-warning">
+              上面那个滑点与下单量无关——同一笔单在 BTC 和在冷门小票上收一样多。
+              实测本库 1h 成交额中位数最高与最低的标的差五个数量级。
+            </span>
+          )}
+        </div>
+        <div className="backtest-form-row">
           <label htmlFor="bf-resting">挂单可挂几根 bar</label>
           <input
             id="bf-resting"

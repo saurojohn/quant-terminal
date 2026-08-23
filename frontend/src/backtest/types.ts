@@ -33,6 +33,9 @@ export interface SlippageConfigIn {
   /** 限价单最多挂住几根 bar 等成交;0 = 不成交即撤(默认)。 */
   limit_resting_bars?: number;
   bps: string;
+  /** 冲击成本系数:一笔吃掉整根 bar 全部成交额的单要付多少 bps。
+   *  0 = 关闭,滑点与下单量无关。 */
+  impact_bps_at_full_bar?: string;
 }
 
 export interface BacktestCreate {

@@ -19,10 +19,17 @@
 
 * **盘口深度**:没有深度就没有部分成交。因此 IOC 与 FOK 在本模型下行为
   **完全相同**(可成交则全成,否则全撤)。假装两者不同只会给出虚假精度。
+
+  `SlippageModel.impact_bps_at_full_bar` 建模的是**规模的代价**,不是深度
+  本身:一笔大单会付更差的均价,但仍然一次成交。现实里它会被拆到多根
+  bar 上执行、而且中途价格会跑掉——这两件事 bar 级回测都给不了。规模大到
+  滑点撞上 `max_total_bps` 时,引擎会把它报进降级清单,而不是给出一个
+  看起来很精确的数字。
 * **bar 内路径**:一根 bar 只有 OHLC,不知道高低点的先后。止损单因此按
   最不利的方式处理(见 `_stop_fill_price`)。
 """
 
+import math
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -34,22 +41,65 @@ from app.engine.spec import InstrumentSpec
 
 @dataclass(frozen=True)
 class SlippageModel:
-    """滑点模型。默认固定 bps,方向恒对交易者不利。
+    """滑点模型:固定部分 + 随订单大小增长的冲击成本。方向恒对交易者不利。
 
     **只对吃单成交生效。** 挂单成交是别人来吃你的价,你拿到的就是挂单价,
     再扣滑点等于凭空多收一笔成本。
     """
 
     bps: Decimal = Decimal(0)
+    """与订单大小无关的固定部分:半个价差,加上零碎的常量成本。"""
 
-    def apply(self, price: Decimal, side: OrderSide) -> Decimal:
-        """买单成交价上浮,卖单下压——滑点永远站在交易者的对立面。"""
-        if self.bps == 0:
+    impact_bps_at_full_bar: Decimal = Decimal(0)
+    """冲击成本系数,**0 = 关闭,与这个字段加入之前逐字节等价**。
+
+    含义是"一笔吃掉整根 bar 全部成交额的单要付多少 bps",实际冲击按
+    `系数 × sqrt(参与率)` 缩放。平方根而不是线性,是市场冲击最常用也
+    最经得起检验的形状:前几手吃掉的是盘口最好的价,越往后越差,但
+    深度本身也在补,所以成本增速低于规模增速。
+
+    **这个参数存在的理由是标的之间的流动性差了五个数量级。** 实测本项目
+    库里的 1h `quote_volume` 中位数:BTC 2.57 亿美元,AKE 8000 美元。同一笔
+    一万美元的单,在 BTC 是一根 bar 的 0.004%,在 AKE 是 125%——固定 bps
+    对这两者收同样的滑点,等于假装后者也能按理想价成交。
+    """
+
+    max_total_bps: Decimal = Decimal(5_000)
+    """滑点总量的上限(默认 50%)。
+
+    参与率大于 1(一笔单比整根 bar 的全部成交额还大)时冲击会继续涨,
+    不设上限的话卖单能算出负价格。**这个上限不是在把成本调温和,恰恰相反
+    ——撞到它说明这一单的规模已经超出了 bar 级回测能建模的范围**(现实里
+    它会被拆到多根 bar 上执行,而不是在一个瞬间以某个很差的价成交),
+    引擎会把这种情况报进降级清单。
+    """
+
+    def apply(
+        self, price: Decimal, side: OrderSide, *, participation: Decimal | None = None
+    ) -> Decimal:
+        """买单成交价上浮,卖单下压——滑点永远站在交易者的对立面。
+
+        `participation` = 订单名义价值 / 该标的一根 bar 的典型成交额。
+        `None`(实时撮合没有 bar 的概念、或者流动性数据缺失)时只算固定部分。
+        """
+        total = self.bps + self._impact_bps(participation)
+        if total == 0:
             return price
-        factor = self.bps / Decimal(10_000)
+        factor = min(total, self.max_total_bps) / Decimal(10_000)
         return price * (Decimal(1) + factor) if side is OrderSide.BUY else price * (
             Decimal(1) - factor
         )
+
+    def _impact_bps(self, participation: Decimal | None) -> Decimal:
+        if self.impact_bps_at_full_bar == 0 or participation is None or participation <= 0:
+            return Decimal(0)
+        # Decimal 的 sqrt 走 `**Decimal("0.5")` 会丢精度也慢;这里精度要求
+        # 不高(结果最终还要被 tick 取整),走 float 再回 Decimal 就够。
+        return self.impact_bps_at_full_bar * Decimal(str(math.sqrt(float(participation))))
+
+    def capped(self, participation: Decimal | None) -> bool:
+        """这次滑点是不是撞上了 `max_total_bps` 上限。"""
+        return self.bps + self._impact_bps(participation) > self.max_total_bps
 
 
 @dataclass(frozen=True)
@@ -70,6 +120,10 @@ class MatchResult:
 
     resting: bool = False
     """订单是否仍挂在簿上,等待后续 bar。"""
+
+    participation: Decimal | None = None
+    """这一笔吃单占该标的一根 bar 典型成交额的比例。挂单成交与未成交为
+    `None`——挂单不付冲击成本,报一个数字会让人以为它付了。"""
 
     @property
     def filled(self) -> bool:
@@ -169,6 +223,7 @@ def match_order(
     *,
     slippage: SlippageModel | None = None,
     is_first_bar: bool = True,
+    participation: Decimal | None = None,
 ) -> MatchResult:
     """把一张订单与一根 bar 撮合。
 
@@ -177,12 +232,19 @@ def match_order(
     这个区分正是 DESIGN.md §4.4(5) 的规则本身,不能省。
 
     数量取整与合法性校验由 `orders.validate_order` 负责,这里假定入参已合法。
+
+    `participation` 是这一单相对该标的一根 bar 典型成交额的比例,由调用方
+    (引擎)算好传进来。**不在这里就地用 `bar.quote_volume` 算**:那是正在
+    成交的这根 bar 的**已实现**成交额,在成交发生的那一刻还不可知,用它等于
+    引一条新的未来函数进来——高成交额的 bar 往往也是大涨大跌的 bar,"刚好
+    赶上放量所以成本低"会系统性地让回测偏乐观。引擎给的是收盘过的历史 bar
+    的中位数,那是决策时刻真的能知道的东西。
     """
     slip = slippage or SlippageModel()
 
     if order.order_type is OrderType.MARKET:
-        price = slip.apply(bar.open, order.side)
-        return _filled(order, spec, price, is_maker=False)
+        price = slip.apply(bar.open, order.side, participation=participation)
+        return _filled(order, spec, price, is_maker=False, participation=participation)
 
     if order.order_type is OrderType.STOP_MARKET:
         trigger_price = _stop_fill_price(order, bar)
@@ -190,7 +252,10 @@ def match_order(
             return MatchResult(
                 OrderStatus.NEW, reason="触发价未被触及", resting=True
             )
-        return _filled(order, spec, slip.apply(trigger_price, order.side), is_maker=False)
+        return _filled(
+            order, spec, slip.apply(trigger_price, order.side, participation=participation),
+            is_maker=False, participation=participation,
+        )
 
     if order.order_type is OrderType.TAKE_PROFIT:
         trigger_price = _take_profit_fill_price(order, bar)
@@ -198,17 +263,21 @@ def match_order(
             return MatchResult(
                 OrderStatus.NEW, reason="触发价未被触及", resting=True
             )
-        return _filled(order, spec, slip.apply(trigger_price, order.side), is_maker=False)
+        return _filled(
+            order, spec, slip.apply(trigger_price, order.side, participation=participation),
+            is_maker=False, participation=participation,
+        )
 
     if order.order_type is OrderType.STOP_LIMIT:
         if _stop_fill_price(order, bar) is None:
             return MatchResult(OrderStatus.NEW, reason="触发价未被触及", resting=True)
         # 触发后转为限价单,在**同一根 bar** 内按限价规则处理。
         return _match_limit(
-            replace(order, order_type=OrderType.LIMIT), spec, bar, slip, is_first_bar
+            replace(order, order_type=OrderType.LIMIT), spec, bar, slip, is_first_bar,
+            participation,
         )
 
-    return _match_limit(order, spec, bar, slip, is_first_bar)
+    return _match_limit(order, spec, bar, slip, is_first_bar, participation)
 
 
 def _match_limit(
@@ -217,6 +286,7 @@ def _match_limit(
     bar: Kline,
     slip: SlippageModel,
     is_first_bar: bool,
+    participation: Decimal | None = None,
 ) -> MatchResult:
     """限价单撮合。maker/taker 的判定全部集中在这里。"""
     assert order.price is not None  # validate_order 已保证
@@ -224,7 +294,7 @@ def _match_limit(
     if is_first_bar and is_marketable(order, bar.open):
         # 一到场就跨价差 —— 吃单。成交在开盘价(比限价更优),但滑点之后
         # **不能差于限价**:限价的意义就是"不接受比这更差的价"。
-        raw = slip.apply(bar.open, order.side)
+        raw = slip.apply(bar.open, order.side, participation=participation)
         price = min(raw, order.price) if order.side is OrderSide.BUY else max(raw, order.price)
 
         if order.time_in_force is TimeInForce.POST_ONLY:
@@ -232,11 +302,16 @@ def _match_limit(
                 OrderStatus.REJECTED,
                 reason="POST_ONLY 订单在开盘即可成交,会成为吃单",
             )
-        return _filled(order, spec, price, is_maker=False)
+        return _filled(order, spec, price, is_maker=False, participation=participation)
 
     if _touches(order, bar):
         # 挂住后被触及 —— 挂单成交,按限价成交,不计滑点。
-        return _filled(order, spec, order.price, is_maker=True)
+        # `participation` 照样传进去,由 `_filled` 按 maker/taker 决定丢不丢。
+        # **不在这里就地传 None**:那样"挂单不付冲击成本"这条规则会散在每个
+        # 调用点上,少写一处就是一次静默的多收费,而且从 `_filled` 里看不出来。
+        return _filled(
+            order, spec, order.price, is_maker=True, participation=participation
+        )
 
     # 本根 bar 未成交。IOC / FOK 在无深度模型下行为一致,都是直接撤单。
     if order.time_in_force in (TimeInForce.IOC, TimeInForce.FOK):
@@ -248,7 +323,12 @@ def _match_limit(
 
 
 def _filled(
-    order: Order, spec: InstrumentSpec, price: Decimal, *, is_maker: bool
+    order: Order,
+    spec: InstrumentSpec,
+    price: Decimal,
+    *,
+    is_maker: bool,
+    participation: Decimal | None = None,
 ) -> MatchResult:
     return MatchResult(
         status=OrderStatus.FILLED,
@@ -256,6 +336,8 @@ def _filled(
         fill_price=price,
         is_maker=is_maker,
         fee=fee_for(spec, order.signed_qty, price, is_maker=is_maker),
+        # 挂单成交不付冲击成本(它不吃盘口),所以不带这个数字出去。
+        participation=None if is_maker else participation,
     )
 
 

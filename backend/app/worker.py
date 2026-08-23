@@ -213,6 +213,7 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
     strategy = build_strategy(strategy_row.code_ref, strategy_params)
 
     slippage_bps = Decimal(str(run.slippage_config.get("bps", "0")))
+    impact_bps = Decimal(str(run.slippage_config.get("impact_bps_at_full_bar", "0")))
     default_leverage = int(run.params.get("leverage", 1))
 
     engine = BacktestEngine(
@@ -220,7 +221,9 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
         Account(wallet_balance=run.initial_capital, margin_mode=MarginMode.CROSS),
         strategy,
         BacktestConfig(
-            slippage=SlippageModel(bps=slippage_bps),
+            slippage=SlippageModel(
+                bps=slippage_bps, impact_bps_at_full_bar=impact_bps
+            ),
             default_leverage=default_leverage,
             limit_resting_bars=int(run.slippage_config.get("limit_resting_bars", 0)),
         ),
@@ -233,10 +236,19 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
     # 而 0 意味着"每一笔都按理想价成交"——高换手策略的回测收益会因此系统性
     # 偏高。把它记进降级清单,让结果自己带着这个前提,而不是让读结果的人
     # 去回忆当初表单里填了什么。
-    if slippage_bps == 0:
+    if slippage_bps == 0 and impact_bps == 0:
         result.degradations.append(
             "滑点设为 0 —— 本次回测假设每笔成交都按理想价格达成。"
             "换手越高的策略,这个假设让收益偏高得越多。"
+        )
+    elif impact_bps == 0:
+        # **固定 bps 不等于把执行成本考虑进去了。** 它对 BTC 和对一个日成交额
+        # 只有几千美元的小票收同样的滑点,而后者才是真正会把回测收益吃光的
+        # 地方。填了固定滑点的人多半以为自己已经保守了,这条注脚就是说明
+        # 保守的只有一半。
+        result.degradations.append(
+            "冲击成本未启用 —— 滑点与下单量无关。标的池里流动性差的标的,"
+            "实际成交价会比这里假设的差得多。"
         )
 
     report = compute_report(result)

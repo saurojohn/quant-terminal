@@ -15,6 +15,8 @@ export interface BacktestFormState {
   takerFee: string;
   liquidationFeeRate: string;
   slippageBps: string;
+  /** 冲击成本系数(bps)。空串按 0 处理 = 关闭,滑点与下单量无关。 */
+  impactBps: string;
   /** 限价单最多挂住几根 bar 等成交。空串按 0 处理(不成交即撤)。 */
   limitRestingBars: string;
 }
@@ -34,6 +36,7 @@ export function emptyFormState(): BacktestFormState {
     takerFee: "",
     liquidationFeeRate: "0",
     slippageBps: "",
+    impactBps: "0",
     limitRestingBars: "0",
   };
 }
@@ -89,6 +92,13 @@ export function validateForm(
     errors.slippageBps = "不能为负——负滑点意味着每笔都成交在更好的价格上";
   }
 
+  if (state.impactBps.trim() !== "") {
+    const impact = Number(state.impactBps);
+    if (!Number.isFinite(impact) || impact < 0) {
+      errors.impactBps = "必须是不小于 0 的数字(0 = 不建模冲击成本)";
+    }
+  }
+
   return errors;
 }
 
@@ -121,6 +131,7 @@ export function buildRequest(state: BacktestFormState): BacktestCreate {
     slippage_config: {
       limit_resting_bars: Number(state.limitRestingBars || 0),
       bps: state.slippageBps,
+      impact_bps_at_full_bar: state.impactBps.trim() === "" ? "0" : state.impactBps,
     },
   };
 }

@@ -303,7 +303,11 @@ class MarketDataRepository:
         }
 
     async def load_klines_for(
-        self, instrument_ids: Sequence[int], interval: str, limit: int
+        self,
+        instrument_ids: Sequence[int],
+        interval: str,
+        limit: int,
+        end: datetime | None = None,
     ) -> dict[int, list[Kline]]:
         """`load_klines(limit=...)` 的批量版本:一次查回多个合约各自最新的
         `limit` 根,按时间升序。
@@ -322,6 +326,10 @@ class MarketDataRepository:
         if not instrument_ids or limit <= 0:
             return {}
 
+        # `end` 是 point-in-time 计算的要害(见 `load_funding_rates` 的
+        # 文档字符串):截止某个历史时刻的"最新",不是库里真正最新的一条。
+        # 批量版本漏掉它就是一条数据层面的未来函数,而且比策略逻辑里的
+        # 更隐蔽——因子值看着完全正常。
         statement = text(
             """
             SELECT iid AS q_instrument_id, k.*
@@ -329,6 +337,7 @@ class MarketDataRepository:
             CROSS JOIN LATERAL (
                 SELECT * FROM klines
                 WHERE instrument_id = iid AND interval = :interval
+                  AND (CAST(:end_ts AS timestamptz) IS NULL OR open_time <= CAST(:end_ts AS timestamptz))
                 ORDER BY open_time DESC
                 LIMIT :limit
             ) k
@@ -336,7 +345,10 @@ class MarketDataRepository:
         )
         result = await self.session.execute(
             statement,
-            {"ids": list(instrument_ids), "interval": interval, "limit": limit},
+            {
+                "ids": list(instrument_ids), "interval": interval,
+                "limit": limit, "end_ts": end,
+            },
         )
 
         by_instrument: dict[int, list[Kline]] = {}
@@ -351,6 +363,74 @@ class MarketDataRepository:
         # LATERAL 内部是倒序取的,翻回升序——与 `load_klines` 的约定一致。
         for klines in by_instrument.values():
             klines.reverse()
+        return by_instrument
+
+    async def load_funding_rates_for(
+        self, instrument_ids: Sequence[int], limit: int, end: datetime | None = None
+    ) -> dict[int, list[FundingRate]]:
+        """`load_funding_rates(limit=..., end=...)` 的批量版本,与
+        `load_klines_for` 同构、同一个理由(因子引擎逐标的 4 次串行 await)。"""
+        if not instrument_ids or limit <= 0:
+            return {}
+        result = await self.session.execute(
+            text(
+                """
+                SELECT iid AS q_instrument_id, f.*
+                FROM unnest(CAST(:ids AS bigint[])) AS iid
+                CROSS JOIN LATERAL (
+                    SELECT * FROM funding_rates
+                    WHERE instrument_id = iid
+                      AND (CAST(:end_ts AS timestamptz) IS NULL
+                           OR funding_time <= CAST(:end_ts AS timestamptz))
+                    ORDER BY funding_time DESC
+                    LIMIT :limit
+                ) f
+                """
+            ),
+            {"ids": list(instrument_ids), "limit": limit, "end_ts": end},
+        )
+        by_instrument: dict[int, list[FundingRate]] = {}
+        for row in result.mappings():
+            by_instrument.setdefault(row["q_instrument_id"], []).append(
+                FundingRate(
+                    funding_time=row["funding_time"], rate=row["rate"],
+                    mark_price=row["mark_price"],
+                )
+            )
+        for series in by_instrument.values():
+            series.reverse()
+        return by_instrument
+
+    async def load_open_interest_for(
+        self, instrument_ids: Sequence[int], limit: int, end: datetime | None = None
+    ) -> dict[int, list[OpenInterestPoint]]:
+        """`load_open_interest(limit=..., end=...)` 的批量版本。"""
+        if not instrument_ids or limit <= 0:
+            return {}
+        result = await self.session.execute(
+            text(
+                """
+                SELECT iid AS q_instrument_id, o.*
+                FROM unnest(CAST(:ids AS bigint[])) AS iid
+                CROSS JOIN LATERAL (
+                    SELECT * FROM open_interest
+                    WHERE instrument_id = iid
+                      AND (CAST(:end_ts AS timestamptz) IS NULL
+                           OR ts <= CAST(:end_ts AS timestamptz))
+                    ORDER BY ts DESC
+                    LIMIT :limit
+                ) o
+                """
+            ),
+            {"ids": list(instrument_ids), "limit": limit, "end_ts": end},
+        )
+        by_instrument: dict[int, list[OpenInterestPoint]] = {}
+        for row in result.mappings():
+            by_instrument.setdefault(row["q_instrument_id"], []).append(
+                OpenInterestPoint(ts=row["ts"], oi=row["oi"], oi_value=row["oi_value"])
+            )
+        for series in by_instrument.values():
+            series.reverse()
         return by_instrument
 
     async def load_latest_funding_rates_for(

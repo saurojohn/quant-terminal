@@ -52,24 +52,36 @@ async def compute_and_store_factors(
     oi_by_symbol = {}
     symbol_to_id: dict[str, int] = {}
 
-    for instrument_id in instrument_ids:
-        instrument = await instrument_repo.get_by_id(instrument_id)
-        if instrument is None:
-            continue
-        klines = await market_repo.load_klines(
-            instrument_id, interval, end=ts, limit=lookback + 1
-        )
+    # **四次查询批量化,而不是 N 个标的各来一轮。** 此前是逐标的
+    # `get_by_id` + `load_klines` + `load_funding_rates` + `load_open_interest`
+    # 四次串行 await,20 个标的就是 80 次往返。实测 20 个标的 569ms。
+    #
+    # 没有改成 `asyncio.gather` 并发:**一个 `AsyncSession` 不能被并发使用**,
+    # 那样会踩到 SQLAlchemy 的并发保护(或者更糟,静默错乱)。要并发就得每个
+    # 标的开一条连接,而这里真正的问题是往返次数,批量化是对症的那一个。
+    instruments = await instrument_repo.get_by_ids(list(instrument_ids))
+    known_ids = [i for i in instrument_ids if i in instruments]
+
+    # `end=ts` 一个都不能漏:point-in-time 计算里"最新"必须是截止 ts 的最新,
+    # 读到 ts 之后的数据是数据层面的未来函数(见 `load_funding_rates` 的
+    # 文档字符串),而且因子值看着完全正常,查不出来。
+    klines_by_id = await market_repo.load_klines_for(
+        known_ids, interval, lookback + 1, end=ts
+    )
+    funding_by_id = await market_repo.load_funding_rates_for(
+        known_ids, lookback + 1, end=ts
+    )
+    oi_by_id = await market_repo.load_open_interest_for(known_ids, lookback + 1, end=ts)
+
+    for instrument_id in known_ids:
+        klines = klines_by_id.get(instrument_id)
         if not klines:
             continue  # 这个标的在 ts 之前完全没有行情,算不出任何因子
-
-        symbol_to_id[instrument.symbol] = instrument_id
-        klines_by_symbol[instrument.symbol] = klines
-        funding_by_symbol[instrument.symbol] = await market_repo.load_funding_rates(
-            instrument_id, end=ts, limit=lookback + 1
-        )
-        oi_by_symbol[instrument.symbol] = await market_repo.load_open_interest(
-            instrument_id, end=ts, limit=lookback + 1
-        )
+        symbol = instruments[instrument_id].symbol
+        symbol_to_id[symbol] = instrument_id
+        klines_by_symbol[symbol] = klines
+        funding_by_symbol[symbol] = funding_by_id.get(instrument_id, [])
+        oi_by_symbol[symbol] = oi_by_id.get(instrument_id, [])
 
     if not klines_by_symbol:
         return 0

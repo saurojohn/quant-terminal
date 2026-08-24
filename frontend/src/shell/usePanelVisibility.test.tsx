@@ -88,4 +88,64 @@ describe("面板可见性门控轮询", () => {
     );
     await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(2));
   });
+
+  it("**切回可见时用的是当前参数,不是离开时的旧闭包**", async () => {
+    // `useRefetchOnBecomingVisible` 的依赖数组里只有 `visible`,没有
+    // `refetch` —— 看着像典型的过期闭包。它其实是对的:React 每次渲染都会
+    // 重建 effect 函数,依赖变化时跑的是**最新那个**。
+    //
+    // 写成测试是因为这件事不显然:后来的人看到那行 eslint-disable 很可能
+    // 会"顺手修好",把 refetch 放进依赖——那样每帧都会重跑这个副作用。
+    // 隐藏期间换账户、再切回来,必须请求新账户而不是旧账户。
+    const seen: number[] = [];
+    function Panel({ accountId }: { accountId: number }) {
+      const query = useQuery({
+        queryKey: ["acct", accountId],
+        queryFn: async () => {
+          seen.push(accountId);
+          return accountId;
+        },
+        // **轮询间隔故意设得很长。** 设成几十毫秒的话,断言窗口里恢复的
+        // 轮询自己就会打一次请求,这条测试就分不出"切回来立刻取"和
+        // "轮询恢复了"——两种情况都会通过。
+        refetchInterval: useVisibleRefetchInterval(5000),
+        refetchIntervalInBackground: true,
+      });
+      useRefetchOnBecomingVisible(query.refetch);
+      return <p>{query.data ?? "—"}</p>;
+    }
+
+    function Switcher() {
+      const [visible, setVisible] = useState(true);
+      const [accountId, setAccountId] = useState(1);
+      return (
+        <>
+          <button type="button" onClick={() => setVisible((v) => !v)}>切换可见</button>
+          <button type="button" onClick={() => setAccountId(2)}>换账户</button>
+          <PanelVisible visible={visible}>
+            <Panel accountId={accountId} />
+          </PanelVisible>
+        </>
+      );
+    }
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <Switcher />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(seen).toContain(1));
+
+    screen.getByRole("button", { name: "切换可见" }).click();   // 隐藏
+    await new Promise((r) => setTimeout(r, 80));
+    screen.getByRole("button", { name: "换账户" }).click();      // 隐藏期间换账户
+    await new Promise((r) => setTimeout(r, 80));
+
+    seen.length = 0;
+    screen.getByRole("button", { name: "切换可见" }).click();   // 切回可见
+    // 轮询间隔 5000ms,这里只给 250ms —— 只有"立刻取一次"能让它变化。
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0), { timeout: 250 });
+    expect(seen.every((id) => id === 2)).toBe(true);
+  });
 });

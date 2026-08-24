@@ -16,6 +16,10 @@ export interface AutoTradeFormState {
   /** 挂单调仓的偏移基点,空串 = 走市价单。 */
   makerOffsetBps: string;
   maxNotionalPerTick: string;
+  /** 单个标的的加仓最多占该标的一根 bar 典型成交额的比例(0.1 = 10%)。
+   *  空串 = 不限制。**与 `maxNotionalPerTick` 不是一回事**:那个管一轮
+   *  动多少钱,这个管单个市场吃不吃得下。 */
+  maxBarParticipation: string;
   maxDrawdownPct: string;
   maxDailyLossPct: string;
   /** 空字符串 = 未设置(`buildAutoTradeConfigIn` 转成 `null`)——模拟盘
@@ -40,6 +44,7 @@ export function emptyAutoTradeFormState(): AutoTradeFormState {
     minScore: "",
     makerOffsetBps: "",
     maxNotionalPerTick: "",
+    maxBarParticipation: "",
     maxDrawdownPct: "",
     maxDailyLossPct: "",
   };
@@ -60,6 +65,7 @@ export function stateFromConfig(config: AutoTradeConfigOut): AutoTradeFormState 
     minScore: config.min_score ?? "",
     makerOffsetBps: config.maker_offset_bps ?? "",
     maxNotionalPerTick: config.max_notional_per_tick ?? "",
+    maxBarParticipation: config.max_bar_participation ?? "",
     maxDrawdownPct: config.max_drawdown_pct ?? "",
     maxDailyLossPct: config.max_daily_loss_pct ?? "",
   };
@@ -142,6 +148,18 @@ export function validateAutoTradeForm(
     }
   }
 
+  // 流动性闸对模拟盘和实盘都可选,所以**不放在上面那个 isLive 块里**:
+  // 它约束的是"下单相对市场深度",模拟盘上开着也有意义(能提前看出策略在
+  // 哪些标的上会撞墙)。只在填了的时候校验。
+  if (state.maxBarParticipation.trim() !== "") {
+    const participation = Number(state.maxBarParticipation);
+    if (!Number.isFinite(participation) || participation <= 0) {
+      errors.maxBarParticipation = "必须为正数(比例,0.1 = 10%)";
+    } else if (participation > 10) {
+      errors.maxBarParticipation = "上限 10(=1000%)。注意这里填的是比例不是百分数";
+    }
+  }
+
   return errors;
 }
 
@@ -160,6 +178,8 @@ export function buildAutoTradeConfigIn(state: AutoTradeFormState): AutoTradeConf
     min_score: state.minScore.trim() === "" ? null : state.minScore,
     maker_offset_bps: state.makerOffsetBps.trim() === "" ? null : state.makerOffsetBps,
     max_notional_per_tick: state.maxNotionalPerTick.trim() === "" ? null : state.maxNotionalPerTick,
+    max_bar_participation:
+      state.maxBarParticipation.trim() === "" ? null : state.maxBarParticipation,
     max_drawdown_pct: state.maxDrawdownPct.trim() === "" ? null : state.maxDrawdownPct,
     max_daily_loss_pct: state.maxDailyLossPct.trim() === "" ? null : state.maxDailyLossPct,
   };

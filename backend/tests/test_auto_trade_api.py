@@ -551,3 +551,60 @@ class TestThresholdPreview:
 # `test_auth.py::TestCrossUserIsolation::test_user_cannot_touch_another_users_auto_trade_config`
 # 里——那边用的是真实多用户模式 + 真实 token,不是单用户模式下没法伪造出
 # 第二个请求身份的场景,这类测试放在鉴权套件而不是这里更准确。
+
+
+class TestLiquidityCapRoundTrip:
+    """`max_bar_participation` 能存进去、读得回来。
+
+    **这个字段可空、默认关闭是有意的**——它会改变真实的下单行为(某些标的
+    的加仓会被拦下),不该因为升级了一个版本就自动生效。所以这里同时钉住
+    "不填也能正常保存"。
+    """
+
+    async def test_it_round_trips(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{account_id}/auto-trade",
+            json=_valid_body(model_id, universe_id, max_bar_participation="0.05"),
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["max_bar_participation"] == "0.050000"
+
+        read_back = await client.get(f"/api/paper/accounts/{account_id}/auto-trade")
+        assert read_back.json()["max_bar_participation"] == "0.050000"
+
+    async def test_leaving_it_out_keeps_the_guard_off(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{account_id}/auto-trade",
+            json=_valid_body(model_id, universe_id),
+        )
+        assert response.status_code == 200
+        assert response.json()["max_bar_participation"] is None
+
+    async def test_zero_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """0 表示"任何加仓都不允许",那不是一个说得通的配置——想关掉就留空。"""
+        user = await seed_default_user(db_session)
+        account_id = await _make_account(db_session, user.id)
+        universe_id = await _make_universe(db_session, user.id)
+        model_id = await _make_model(db_session, user.id, universe_id)
+
+        response = await client.put(
+            f"/api/paper/accounts/{account_id}/auto-trade",
+            json=_valid_body(model_id, universe_id, max_bar_participation="0"),
+        )
+        assert response.status_code == 422

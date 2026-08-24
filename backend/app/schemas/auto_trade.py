@@ -58,6 +58,16 @@ class AutoTradeConfigIn(BaseModel):
     校验),模拟盘账户可以留空——见 `AutoTradeConfig.max_notional_per_tick`
     的文档字符串,不给默认值是故意的。"""
 
+    max_bar_participation: Decimal | None = Field(default=None, gt=0, le=10)
+    """单个标的的加仓最多占该标的一根 bar 典型成交额的多少(0.1 = 10%)。
+    `None` = 不限制。
+
+    上界 10(= 1000%)而不是 1:允许"一单顶十根 bar"这种设定听起来荒唐,
+    但流动性极好的标的上确实做得到,而把上界卡在 1 等于替用户判断了他的
+    标的池。真正该拦的是把它当百分数填成 `10` 却以为是 10% ——所以文案里
+    写死"比例,0.1 = 10%",而不是靠上界去猜用户的意图。
+    """
+
 
 class AutoTradeConfigOut(BaseModel):
     account_id: int
@@ -74,6 +84,7 @@ class AutoTradeConfigOut(BaseModel):
     min_score: Decimal | None
     maker_offset_bps: Decimal | None
     max_notional_per_tick: Decimal | None
+    max_bar_participation: Decimal | None
     max_drawdown_pct: Decimal | None
     max_daily_loss_pct: Decimal | None
     kill_switch_tripped: bool

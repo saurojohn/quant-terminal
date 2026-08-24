@@ -196,6 +196,8 @@ export interface AutoTradeConfigIn {
   /** 挂单调仓的偏移基点,null = 走市价单。 */
   maker_offset_bps: string | null;
   max_notional_per_tick: string | null;
+  /** 单个标的的加仓最多占该标的一根 bar 典型成交额的比例(0.1 = 10%)。null = 不限制。 */
+  max_bar_participation: string | null;
   max_drawdown_pct: string | null;
   max_daily_loss_pct: string | null;
 }
@@ -217,6 +219,8 @@ export interface AutoTradeConfigOut {
   /** 挂单调仓的偏移基点,null = 走市价单。 */
   maker_offset_bps: string | null;
   max_notional_per_tick: string | null;
+  /** 单个标的的加仓最多占该标的一根 bar 典型成交额的比例(0.1 = 10%)。null = 不限制。 */
+  max_bar_participation: string | null;
   max_drawdown_pct: string | null;
   max_daily_loss_pct: string | null;
   kill_switch_tripped: boolean;

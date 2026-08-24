@@ -30,6 +30,8 @@ from app.models.base import Base
 RATE = Numeric(14, 10)
 LEVERAGE = Numeric(8, 4)
 NOTIONAL = Numeric(20, 8)
+PARTICIPATION = Numeric(10, 6)
+"""参与率:比例而非百分数(0.1 = 10%)。"""
 """金额精度,不是比率——`RATE` 只留 4 位整数部分,装不下名义价值这种量级
 的数字(与 `app/models/account.py::MONEY` 同一个精度诉求,这里不共享
 那个常量只是因为两个模型文件从建立起就各自定义自己的列类型,不是刻意
@@ -96,6 +98,20 @@ class AutoTradeConfig(Base):
     非空,不给默认值——理由与 `Account.maker_fee`/`taker_fee` 不给默认值
     完全一致:直接决定亏损上限的数字不该被系统替用户猜一个。
     """
+    max_bar_participation: Mapped[Decimal | None] = mapped_column(PARTICIPATION, nullable=True)
+    """单个标的的一笔加仓最多占该标的一根 bar 典型成交额的多少(0.1 = 10%)。
+    `NULL`(默认)= 不限制,与这个字段加入之前完全一样。
+
+    **与 `max_notional_per_tick` 不是一回事,两个都需要。** 那个看的是一次
+    tick 的名义总额(这个账户一轮愿意动多少钱),这个看的是单个标的相对
+    它自己的市场深度(这个市场吃不吃得下)。总额合规、单个标的却是它一小时
+    全部成交额的两倍,是完全可能的——实测库里最高与最低标的的 1h 成交额
+    差五个数量级。
+
+    只约束**加仓**;减仓与平仓永远放行,见
+    `app/services/liquidity_guard.py::screen`。
+    """
+
     max_drawdown_pct: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
     """相对**历史权益高点**的回撤触发熔断的阈值(0.15 = 回撤 15%)。
 

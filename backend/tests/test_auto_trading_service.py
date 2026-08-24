@@ -293,6 +293,84 @@ class TestRunAutoTradingTick:
         assert len(held) == 1
         assert held[0] in {BTC, ETH, SOL}
 
+    async def test_the_liquidity_cap_blocks_an_order_the_market_cannot_absorb(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """**这一条证明流动性闸真的接在了实盘调仓路径上。**
+
+        单元测试(`test_liquidity_guard.py`)验证的是判据本身;这里验证的是
+        它确实被 `run_auto_trading_tick` 调用、拦下的单确实没有下出去、
+        原因确实留了痕。种子数据里每根 bar 的成交额是价格 × 100,把上限压到
+        万分之一,任何一笔调仓都会超。
+        """
+        user = await seed_default_user(db_session)
+        ids = await _seed_three_symbols(db_session)
+        universe = await UniverseRepository(db_session, user.id).get_or_create_adhoc(
+            list(ids.values()), T0 + 10 * HOUR
+        )
+        model_id = await _train_a_real_model(db_session, user.id, ids, universe.id)
+        account_id = await _make_account(db_session, user.id)
+
+        for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
+            await real_redis.hset(LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=symbol), "price", price)
+
+        config = await AutoTradeRepository(db_session).upsert_config(
+            account_id, model_id=model_id, universe_id=universe.id, enabled=True,
+            top_n=1, allow_short=False, leverage_cap=Decimal(1), interval="1h",
+            min_rebalance_interval_minutes=60, margin_buffer=Decimal("0.10"),
+            min_weight_change=Decimal("0.005"),
+            max_bar_participation=Decimal("0.0001"),
+        )
+        await db_session.commit()
+
+        result = await run_auto_trading_tick(
+            db_session, config, account_id=account_id, user_id=user.id,
+            ts=T0 + 90 * HOUR, redis=real_redis,
+        )
+
+        assert result.order_count == 0, "超过流动性上限的加仓不该下出去"
+        assert any("典型成交额" in s["reason"] for s in result.skipped), (
+            f"拦下来必须留痕,实际 skipped = {result.skipped}"
+        )
+
+        from app.services.paper_engine import PaperTradingEngine
+
+        engine = await PaperTradingEngine.create(
+            account_id, InstrumentRepository(db_session), TradingRepository(db_session)
+        )
+        assert all(p.is_flat for p in engine.account.positions.values()), "不该有任何持仓"
+
+    async def test_a_generous_cap_lets_the_same_tick_through(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """对照组。少了它,上一条测试无法区分"被流动性闸拦下"和"这个配置
+        本来就下不出单"。"""
+        user = await seed_default_user(db_session)
+        ids = await _seed_three_symbols(db_session)
+        universe = await UniverseRepository(db_session, user.id).get_or_create_adhoc(
+            list(ids.values()), T0 + 10 * HOUR
+        )
+        model_id = await _train_a_real_model(db_session, user.id, ids, universe.id)
+        account_id = await _make_account(db_session, user.id)
+
+        for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
+            await real_redis.hset(LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=symbol), "price", price)
+
+        config = await AutoTradeRepository(db_session).upsert_config(
+            account_id, model_id=model_id, universe_id=universe.id, enabled=True,
+            top_n=1, allow_short=False, leverage_cap=Decimal(1), interval="1h",
+            min_rebalance_interval_minutes=60, margin_buffer=Decimal("0.10"),
+            min_weight_change=Decimal("0.005"),
+            max_bar_participation=Decimal(10),
+        )
+        await db_session.commit()
+
+        result = await run_auto_trading_tick(
+            db_session, config, account_id=account_id, user_id=user.id,
+            ts=T0 + 90 * HOUR, redis=real_redis,
+        )
+        assert result.order_count >= 1
+
     async def test_raises_skipped_for_an_empty_universe(self, db_session: AsyncSession, real_redis: Any) -> None:
         user = await seed_default_user(db_session)
         ids = await _seed_three_symbols(db_session)

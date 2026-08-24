@@ -134,7 +134,7 @@ describe("buildAutoTradeConfigIn", () => {
       min_weight_change: "0.005",
       min_score: null,
       maker_offset_bps: null,
-      max_notional_per_tick: null,
+      max_notional_per_tick: null, max_bar_participation: null,
       max_drawdown_pct: null,
       max_daily_loss_pct: null,
     });
@@ -151,7 +151,7 @@ describe("stateFromConfig", () => {
     const config: AutoTradeConfigOut = {
       account_id: 51, model_id: 4, universe_id: 10, enabled: true, top_n: 1, allow_short: false,
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
-      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", min_score: null, maker_offset_bps: null, max_notional_per_tick: null,
+      margin_buffer: "0.1000000000", min_weight_change: "0.0050000000", min_score: null, maker_offset_bps: null, max_notional_per_tick: null, max_bar_participation: null,
     max_drawdown_pct: null, max_daily_loss_pct: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
@@ -171,7 +171,7 @@ describe("stateFromConfig", () => {
       leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
       margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
       min_score: null,
-      maker_offset_bps: null, max_notional_per_tick: "10000.00000000",
+      maker_offset_bps: null, max_notional_per_tick: "10000.00000000", max_bar_participation: null,
       max_drawdown_pct: null, max_daily_loss_pct: null,
       kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
       created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
@@ -186,7 +186,7 @@ function savedConfig(): AutoTradeConfigOut {
     leverage_cap: "1.0000", interval: "1h", min_rebalance_interval_minutes: 1,
     margin_buffer: "0.1000000000", min_weight_change: "0.0050000000",
     min_score: null,
-    maker_offset_bps: null, max_notional_per_tick: null,
+    maker_offset_bps: null, max_notional_per_tick: null, max_bar_participation: null,
     max_drawdown_pct: null, max_daily_loss_pct: null,
     kill_switch_tripped: false, kill_switch_reason: null, last_run_at: null,
     created_at: "2026-08-11T13:26:03Z", updated_at: "2026-08-11T13:26:03Z",
@@ -258,5 +258,62 @@ describe("挂单调仓偏移", () => {
 
   it("原样带回已保存的值", () => {
     expect(stateFromConfig({ ...savedConfig(), maker_offset_bps: "5.0000" }).makerOffsetBps).toBe("5.0000");
+  });
+});
+
+describe("单标的流动性上限(maxBarParticipation)", () => {
+  it("默认关闭 —— 与这个字段加入之前的行为一致", () => {
+    expect(emptyAutoTradeFormState().maxBarParticipation).toBe("");
+    expect(buildAutoTradeConfigIn(baseState()).max_bar_participation).toBeNull();
+  });
+
+  it("填了就原样带进请求", () => {
+    expect(
+      buildAutoTradeConfigIn({ ...baseState(), maxBarParticipation: "0.05" })
+        .max_bar_participation,
+    ).toBe("0.05");
+  });
+
+  it("留空不算错 —— 这个字段是可选的", () => {
+    expect(
+      validateAutoTradeForm({ ...baseState(), maxBarParticipation: "" }, { isLive: true }),
+    ).not.toHaveProperty("maxBarParticipation");
+  });
+
+  it("0 与负数不让提交", () => {
+    for (const bad of ["0", "-0.1"]) {
+      expect(
+        validateAutoTradeForm({ ...baseState(), maxBarParticipation: bad }),
+      ).toHaveProperty("maxBarParticipation");
+    }
+  });
+
+  it("**大于 10 的值当成单位填错拦下** —— 想填 10% 却写了 10", () => {
+    // 这个字段是比例不是百分数。写 10 的人多半以为是 10%,而它实际是
+    // 1000%——等于把闸开到形同虚设,而且不会有任何提示。
+    expect(
+      validateAutoTradeForm({ ...baseState(), maxBarParticipation: "10.5" }),
+    ).toHaveProperty("maxBarParticipation");
+  });
+
+  it("模拟盘账户也能设 —— 它约束的是下单相对市场深度,不是资金安全", () => {
+    expect(
+      validateAutoTradeForm({ ...baseState(), maxBarParticipation: "0.1" }, { isLive: false }),
+    ).not.toHaveProperty("maxBarParticipation");
+  });
+
+  it("**填不填它都不影响实盘对回撤/日亏上限的强制要求**", () => {
+    // 这条针对的是一次真实的改坏:新字段的校验块把回撤/日亏那个循环
+    // 吞了进去,于是实盘账户只要不填流动性上限,就能在没有任何熔断阈值的
+    // 情况下开启自动调仓。
+    const live = { ...baseState(), enabled: true, maxNotionalPerTick: "10000" };
+    for (const participation of ["", "0.1"]) {
+      const errors = validateAutoTradeForm(
+        { ...live, maxBarParticipation: participation, maxDrawdownPct: "", maxDailyLossPct: "" },
+        { isLive: true },
+      );
+      expect(errors).toHaveProperty("maxDrawdownPct");
+      expect(errors).toHaveProperty("maxDailyLossPct");
+    }
   });
 });

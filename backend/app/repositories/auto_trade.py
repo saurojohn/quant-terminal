@@ -51,6 +51,7 @@ class AutoTradeRepository:
         min_score: Decimal | None = None,
         maker_offset_bps: Decimal | None = None,
         max_notional_per_tick: Decimal | None = None,
+        max_bar_participation: Decimal | None = None,
         max_drawdown_pct: Decimal | None = None,
         max_daily_loss_pct: Decimal | None = None,
     ) -> AutoTradeConfig:
@@ -76,6 +77,7 @@ class AutoTradeRepository:
             min_score=min_score,
             maker_offset_bps=maker_offset_bps,
             max_notional_per_tick=max_notional_per_tick,
+            max_bar_participation=max_bar_participation,
             max_drawdown_pct=max_drawdown_pct,
             max_daily_loss_pct=max_daily_loss_pct,
         )
@@ -95,6 +97,7 @@ class AutoTradeRepository:
                 "min_score": insert_stmt.excluded.min_score,
                 "maker_offset_bps": insert_stmt.excluded.maker_offset_bps,
                 "max_notional_per_tick": insert_stmt.excluded.max_notional_per_tick,
+                "max_bar_participation": insert_stmt.excluded.max_bar_participation,
                 "max_drawdown_pct": insert_stmt.excluded.max_drawdown_pct,
                 "max_daily_loss_pct": insert_stmt.excluded.max_daily_loss_pct,
             },

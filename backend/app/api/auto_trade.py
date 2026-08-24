@@ -64,6 +64,7 @@ def _to_config_out(row: AutoTradeConfig) -> AutoTradeConfigOut:
         min_score=row.min_score,
         maker_offset_bps=row.maker_offset_bps,
         max_notional_per_tick=row.max_notional_per_tick,
+        max_bar_participation=row.max_bar_participation,
         max_drawdown_pct=row.max_drawdown_pct,
         max_daily_loss_pct=row.max_daily_loss_pct,
         kill_switch_tripped=row.kill_switch_tripped,
@@ -146,6 +147,7 @@ async def upsert_auto_trade_config(
         min_score=body.min_score,
         maker_offset_bps=body.maker_offset_bps,
         max_notional_per_tick=body.max_notional_per_tick,
+        max_bar_participation=body.max_bar_participation,
         max_drawdown_pct=body.max_drawdown_pct,
         max_daily_loss_pct=body.max_daily_loss_pct,
     )

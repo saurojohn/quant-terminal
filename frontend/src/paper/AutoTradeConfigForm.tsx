@@ -343,6 +343,30 @@ export function AutoTradeConfigForm({
             </div>
           )}
 
+          {/* **不放在 isLive 里。** 这个闸约束的是"下单相对市场深度",
+              模拟盘上开着同样有意义——能在动真钱之前就看出策略会在哪些
+              标的上撞墙。 */}
+          <div className="auto-trade-form-row">
+            <label htmlFor="atf-max-participation">单标的流动性上限(可选)</label>
+            <input
+              id="atf-max-participation"
+              type="text"
+              inputMode="decimal"
+              placeholder="比例,如 0.1 = 一根 bar 成交额的 10%;留空 = 不限制"
+              value={form.maxBarParticipation}
+              onChange={(e) => update({ maxBarParticipation: e.target.value })}
+            />
+            {errors.maxBarParticipation && (
+              <span className="auto-trade-form-error">{errors.maxBarParticipation}</span>
+            )}
+            <span className="auto-trade-form-hint">
+              单个标的的**加仓**最多占该标的近 20 根 bar 成交额中位数的这个比例,
+              超过就跳过这一条腿(其余标的照常调仓),原因记进调仓流水。
+              <strong>减仓与平仓永远放行</strong>——把人锁在一个已经过大的仓位里更危险。
+              上面那个名义上限管的是"一轮动多少钱",这个管的是"这个市场吃不吃得下"。
+            </span>
+          </div>
+
           {isLive && (
             <div className="auto-trade-form-row">
               <label htmlFor="atf-max-drawdown">回撤上限(实盘必填)</label>

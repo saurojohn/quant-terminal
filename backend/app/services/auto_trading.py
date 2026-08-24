@@ -25,7 +25,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.backtest.rebalancer import RebalancePlan, plan_rebalance
+from app.backtest.rebalancer import RebalancePlan, SkippedAdjustment, plan_rebalance
 from app.domain.enums import MarginMode, OrderSource
 from app.engine.spec import InstrumentSpec
 from app.exchanges.retention import INTERVAL_SECONDS
@@ -34,6 +34,8 @@ from app.models.auto_trade import AutoTradeConfig
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.trading import TradingRepository
+from app.services.liquidity_guard import LiquidityBreach
+from app.services.liquidity_guard import screen as screen_liquidity
 from app.services.live_engine import LiveTradingEngine
 from app.services.ml_registry import MLModelNotAvailableError, load_ml_factor
 from app.services.paper_engine import UnknownSymbolError
@@ -119,6 +121,10 @@ class AutoTradeConfigSnapshot:
     不做任何名义价值限制。见 `AutoTradeConfig.max_notional_per_tick` 与
     `run_auto_trading_tick` 里这个字段的用法。"""
 
+    max_bar_participation: Decimal | None = None
+    """单个标的的加仓最多占该标的一根 bar 典型成交额的多少。`None` = 不限制。
+    见 `app/services/liquidity_guard.py`。"""
+
     max_drawdown_pct: Decimal | None = None
     max_daily_loss_pct: Decimal | None = None
     """结果反馈型安全阀的两个阈值。**判定不在这个模块里**——它发生在
@@ -145,6 +151,7 @@ def snapshot_config(config: AutoTradeConfig) -> AutoTradeConfigSnapshot:
         maker_offset_bps=config.maker_offset_bps,
         last_run_at=config.last_run_at,
         max_notional_per_tick=config.max_notional_per_tick,
+        max_bar_participation=config.max_bar_participation,
         max_drawdown_pct=config.max_drawdown_pct,
         max_daily_loss_pct=config.max_daily_loss_pct,
     )
@@ -399,6 +406,32 @@ async def run_auto_trading_tick(
         margin_buffer=config.margin_buffer,
         maker_offset_bps=maker_offset,
     )
+
+    # **流动性闸在名义总额闸之前跑。** 顺序不是随意的:被流动性拦下的单
+    # 不会下出去,把它算进"本次调仓的名义总额"再拿去比总额上限,会因为一笔
+    # 根本不会发生的下单而把整轮拒掉。
+    liquidity_breaches: list[LiquidityBreach] = []
+    if config.max_bar_participation is not None:
+        plan.orders, liquidity_breaches = screen_liquidity(
+            plan.orders,
+            positions={
+                symbol: position.qty for symbol, position in engine.account.positions.items()
+            },
+            marks=marks,
+            klines_by_symbol=klines_by_symbol,
+            max_participation=config.max_bar_participation,
+        )
+        for breach in liquidity_breaches:
+            # 留痕走既有的 `skipped` 通道——策略以为自己调到了目标权重、实际
+            # 没调成,是回测与实盘分叉的典型来源,静默跳过会让它完全不可见。
+            plan.skipped.append(
+                SkippedAdjustment(
+                    symbol=breach.symbol,
+                    reason=breach.reason,
+                    target_weight=plan.target_weights.get(breach.symbol, Decimal(0)),
+                    achieved_weight=plan.achieved_weights.get(breach.symbol, Decimal(0)),
+                )
+            )
 
     if config.max_notional_per_tick is not None:
         # 实盘专属安全阀(实盘 Phase 4)——`order.qty` 是无符号下单量

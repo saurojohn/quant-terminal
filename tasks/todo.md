@@ -2827,3 +2827,43 @@ ML 收益预测因子从"训练一个模型"到"这个模型自主驱动模拟�
    教训与前面那次"两个浏览器标签页"是同一个:**先怀疑测量环境**。
 
 **Scope:** M
+
+## 性能第三轮:模拟盘引擎不再把同一批行读两遍
+
+**Description:** `TradingRepository` 拆出 `load_position_rows`/`load_pending_order_rows`
+(取行)与 `domain_account_from_rows`/`pending_orders_from_rows`(纯映射);
+`PaperTradingEngine.create` 改成先取行、再从行里拿 `instrument_id`。
+
+**Acceptance criteria:**
+- [x] `create()` 的 SQL 条数从 7 降到 5,且持仓表/挂单表各只读一次
+- [x] 省查询不改变结果(新旧两条路径的账户与挂单逐项相同)
+- [x] 旧的 `load_domain_account`/`load_pending_orders` 保留(别处仍在用)
+
+**Verification:**
+- [x] `PaperTradingEngine.create` 实测 7 → 5 条 SQL(还原改动后测试报 `assert 7 == 5`)
+- [x] 走 `_load_engine` 的接口路径 6 → 4 条,同一段调用 82.2ms → 58.5ms
+- [x] `GET /api/paper/accounts` 六个账户 29 → 17 条,33.6ms → 24.3ms
+- [x] 两道防护各自还原都会失败(条数断言 / 同一张表被读两次)
+
+**实测发现:**
+
+1. **审计给的优先级是错的,按实测流量重排了。** 它盯的是
+   `GET /api/paper/accounts`(6 个账户 29 条 SQL),但实测流量里那个接口
+   **每分钟只调 1 次**;真正每分钟三十多次的是单账户的
+   `/accounts/{id}`、`/positions`、`/orders`——三个接口各自 `_load_engine`。
+   修单账户路径的收益比修列表路径大一个数量级,而且列表路径顺带也快了。
+
+2. **多余的两条查询是"为了知道要查什么而先查一遍"。** `create()` 先发
+   `list_position_instrument_ids` + `list_pending_order_instrument_ids`
+   只为得到 instrument_id 集合,然后 `load_domain_account` /
+   `load_pending_orders` 把**同一批行再查一遍**。而行里本来就带着
+   `instrument_id`——先取行,那两条就消失了。
+
+3. **测试里踩了两个环境坑,都不是被测代码的问题。** 一是把 SQL 监听挂到了
+   全局 `get_engine()` 上,而测试用的是绑在测试事件循环上的另一条引擎,
+   直接抛 "attached to a different loop";二是给文件加了
+   `pytestmark = pytest.mark.anyio`,而本仓库跑的是 pytest-asyncio 的
+   auto 模式,anyio 会另建一个循环,同样撞上跨循环。两处都是**测量装置**
+   的问题,不是被测对象。
+
+**Scope:** S

@@ -190,10 +190,16 @@ class PaperTradingEngine:
         if account_row is None:
             raise ValueError(f"账户 {account_id} 不存在")
 
-        position_ids = await trading_repo.list_position_instrument_ids(account_id)
-        order_ids = await trading_repo.list_pending_order_instrument_ids(account_id)
+        # **先取行,再从行里拿 instrument_id。** 此前是反过来的:先各发一次
+        # 「这个账户涉及哪些合约」的查询,再把同一批持仓/挂单**重新查一遍**
+        # 取数据——建一次引擎 6 条 SQL,而模拟盘面板每分钟要建三十多次
+        # (账户概览 / 持仓 / 挂单三个接口各自 `_load_engine`)。
+        # 行里本来就带着 `instrument_id`,那两次查询是纯粹多余的。
+        position_rows = await trading_repo.load_position_rows(account_id)
+        order_rows = await trading_repo.load_pending_order_rows(account_id)
 
-        held_instrument_ids = {*position_ids, *order_ids}
+        held_instrument_ids = {row.instrument_id for row in position_rows}
+        held_instrument_ids |= {row.instrument_id for row in order_rows}
         if instrument_cache is not None:
             missing = held_instrument_ids - instrument_cache.keys()
             instruments_by_id = dict(instrument_cache)
@@ -219,8 +225,8 @@ class PaperTradingEngine:
             )
             symbol_by_id[instrument_id] = instrument.symbol
 
-        account = await trading_repo.load_domain_account(account_row, symbol_by_id)
-        pending = await trading_repo.load_pending_orders(account_id, symbol_by_id)
+        account = trading_repo.domain_account_from_rows(account_row, position_rows, symbol_by_id)
+        pending = trading_repo.pending_orders_from_rows(order_rows, symbol_by_id)
         pending_by_symbol: dict[str, list[PendingOrder]] = defaultdict(list)
         for item in pending:
             pending_by_symbol[item.order.symbol].append(item)

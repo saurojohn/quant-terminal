@@ -305,6 +305,48 @@ class TradingRepository:
     # 持仓:领域 Account 的重建与持久化
     # ------------------------------------------------------------------
 
+    async def load_position_rows(self, account_id: int) -> list[PositionRow]:
+        """这个账户的全部持仓行。
+
+        **单独开出来是为了让调用方先拿行、再从行里取 `instrument_id`。**
+        此前 `PaperTradingEngine.create` 要先发一次
+        `list_position_instrument_ids` 只为知道涉及哪些合约,再发
+        `load_domain_account` 把同一批行**再查一遍**——挂单那边同理。
+        单账户建一次引擎因此要 6 条 SQL,而模拟盘面板每分钟要建三十多次。
+        """
+        result = await self.session.execute(
+            select(PositionRow).where(PositionRow.account_id == account_id)
+        )
+        return list(result.scalars())
+
+    def domain_account_from_rows(
+        self,
+        account_row: AccountRow,
+        position_rows: Sequence[PositionRow],
+        symbol_by_instrument_id: Mapping[int, str],
+    ) -> DomainAccount:
+        """把已经取回来的持仓行拼成领域账户。纯映射,不碰数据库。"""
+        positions: dict[str, DomainPosition] = {}
+        for row in position_rows:
+            symbol = symbol_by_instrument_id.get(row.instrument_id)
+            if symbol is None:
+                continue  # 合约元数据被删了——与 `create` 里的同一条兜底
+            positions[symbol] = DomainPosition(
+                symbol=symbol,
+                qty=row.qty,
+                entry_price=row.entry_price,
+                leverage=row.leverage,
+                isolated_margin=row.isolated_margin or Decimal(0),
+                realized_pnl=row.realized_pnl,
+                cum_funding=row.cum_funding,
+            )
+        return DomainAccount(
+            wallet_balance=account_row.wallet_balance,
+            margin_mode=account_row.margin_mode,
+            position_mode=account_row.position_mode,
+            positions=positions,
+        )
+
     async def load_domain_account(
         self, account_row: AccountRow, symbol_by_instrument_id: Mapping[int, str]
     ) -> DomainAccount:
@@ -423,6 +465,29 @@ class TradingRepository:
             .distinct()
         )
         return list(result.scalars())
+
+    async def load_pending_order_rows(self, account_id: int) -> list[OrderRow]:
+        """状态为 `NEW` 的挂单行。理由同 `load_position_rows`。"""
+        result = await self.session.execute(
+            select(OrderRow).where(
+                OrderRow.account_id == account_id, OrderRow.status == OrderStatus.NEW
+            )
+        )
+        return list(result.scalars())
+
+    def pending_orders_from_rows(
+        self, order_rows: Sequence[OrderRow], symbol_by_instrument_id: Mapping[int, str]
+    ) -> list[PendingOrder]:
+        """把已经取回来的挂单行映射成领域对象。纯映射,不碰数据库。"""
+        return [
+            PendingOrder(
+                id=row.id,
+                instrument_id=row.instrument_id,
+                order=_order_row_to_domain(row, symbol_by_instrument_id),
+            )
+            for row in order_rows
+            if row.instrument_id in symbol_by_instrument_id
+        ]
 
     async def load_pending_orders(
         self, account_id: int, symbol_by_instrument_id: Mapping[int, str]

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { fetchOrdersNeedingAttention } from "../api/client";
 import { QueryStatus } from "../shell/QueryStatus";
 import "./AttentionOrders.css";
@@ -23,7 +23,7 @@ export function AttentionOrders({ accountId }: { accountId: number }) {
     queryKey: ["orders-attention", accountId],
     queryFn: () => fetchOrdersNeedingAttention(accountId),
     // 比挂单刷得慢:这个列表的内容不会自己变好,快速轮询没有意义。
-    refetchInterval: useVisibleRefetchInterval(15_000),
+    ...useVisiblePolling(15_000),
   });
   useRefetchOnBecomingVisible(query.refetch);
 

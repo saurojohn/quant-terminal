@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
-import { useQuery } from "@tanstack/react-query";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   fetchFundingStatusBatch,
   fetchInstruments,
@@ -8,7 +8,7 @@ import {
   fetchOpenInterestBatch,
 } from "../api/client";
 import type { FundingStatus, OpenInterestStatus } from "./types";
-import { computeDailyStats, formatCountdown, type DailyStats } from "./stats";
+import { computeDailyStats, formatCountdown, instrumentSetKey, type DailyStats } from "./stats";
 import { filterRows, sortRows, type MarketRow, type SortDirection, type SortKey } from "./sorting";
 import { usePriceStore } from "./priceStore";
 import { useMarketSocket } from "./useMarketSocket";
@@ -61,7 +61,7 @@ export function MarketList({
   const instrumentsQuery = useQuery({
     queryKey: ["instruments", "trading"],
     queryFn: () => fetchInstruments({ status: "trading" }),
-    refetchInterval: useVisibleRefetchInterval(60_000),
+    ...useVisiblePolling(60_000),
   });
   useRefetchOnBecomingVisible(instrumentsQuery.refetch);
   const instruments = useMemo(() => instrumentsQuery.data ?? [], [instrumentsQuery.data]);
@@ -80,10 +80,8 @@ export function MarketList({
     () => instruments.map((inst) => ({ exchange: inst.exchange, symbol: inst.symbol })),
     [instruments],
   );
-  const instrumentKeys = useMemo(
-    () => instrumentRefs.map((r) => instrumentKey(r.exchange, r.symbol)).join(","),
-    [instrumentRefs],
-  );
+  const instrumentKeys = useMemo(() => instrumentSetKey(instrumentRefs), [instrumentRefs]);
+
 
   // **24h 涨跌此前是这个页面上最后一处扇出。** 资金费与持仓量早就改成
   // 批量了(见上面那段注释),`daily-stats` 却留在了逐个请求的老路上:
@@ -93,7 +91,11 @@ export function MarketList({
     queryKey: ["daily-stats-batch", instrumentKeys],
     queryFn: () => fetchKlinesBatch(instrumentRefs, "1h", KLINE_LOOKBACK),
     enabled: instrumentRefs.length > 0,
-    refetchInterval: useVisibleRefetchInterval(60_000),
+    // 合约列表**真的**变了(上新/下架)时,先接着显示上一批的数字,
+    // 而不是把整列清空再填回来 —— 后者会让默认按成交额排序的表格
+    // 整体重排一次再排回去。
+    placeholderData: keepPreviousData,
+    ...useVisiblePolling(60_000),
   });
   useRefetchOnBecomingVisible(dailyStatsQuery.refetch);
 
@@ -109,7 +111,7 @@ export function MarketList({
     queryKey: ["funding-status-batch", instrumentKeys],
     queryFn: () => fetchFundingStatusBatch(instrumentRefs),
     enabled: instrumentRefs.length > 0,
-    refetchInterval: useVisibleRefetchInterval(30_000),
+    ...useVisiblePolling(30_000),
   });
   useRefetchOnBecomingVisible(fundingStatusQuery.refetch);
   const fundingByKey = useMemo(() => {
@@ -124,7 +126,7 @@ export function MarketList({
     queryKey: ["open-interest-batch", instrumentKeys],
     queryFn: () => fetchOpenInterestBatch(instrumentRefs),
     enabled: instrumentRefs.length > 0,
-    refetchInterval: useVisibleRefetchInterval(30_000),
+    ...useVisiblePolling(30_000),
   });
   useRefetchOnBecomingVisible(openInterestQuery.refetch);
   const openInterestByKey = useMemo(() => {

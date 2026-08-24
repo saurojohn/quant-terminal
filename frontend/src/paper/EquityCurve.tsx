@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { fetchEquityHistory } from "../api/client";
 import { LineChart } from "../factor/LineChart";
 import { summarize, toEquitySeries } from "./equityData";
@@ -24,7 +24,7 @@ export function EquityCurve({ accountId }: { accountId: number }) {
   const query = useQuery({
     queryKey: ["equity-history", accountId],
     queryFn: () => fetchEquityHistory(accountId, 30),
-    refetchInterval: useVisibleRefetchInterval(60_000),
+    ...useVisiblePolling(60_000),
   });
   useRefetchOnBecomingVisible(query.refetch);
 

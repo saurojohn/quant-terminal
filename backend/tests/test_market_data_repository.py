@@ -215,3 +215,28 @@ class TestBatchLoadersMatchTheSingleOnes:
         repo = MarketDataRepository(db_session)
         assert len(await repo.load_klines_for([btc], "1h", 100)) == 1
         assert len((await repo.load_klines_for([btc], "1h", 100))[btc]) == 10
+
+    async def test_duplicate_instrument_ids_do_not_duplicate_the_series(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**重复的 instrument_id 不能让序列被追加两遍。**
+
+        `unnest(ARRAY[...])` 会为重复的 id 各跑一次 LATERAL,结果按 id 归并
+        时就会把同一段序列 append 两次——而且 reverse 之后顺序也不再是升序。
+        单标的版本一次只查一个,不存在这个行为,批量必须与它逐条等价。
+
+        调用方确实可能传进重复项:`compute_and_store_factors` 的
+        `instrument_ids` 来自上游标的池解析,并不保证唯一。
+        """
+        btc, _ = await self._seed_two(db_session)
+        repo = MarketDataRepository(db_session)
+
+        once = await repo.load_klines_for([btc], "1h", 5)
+        twice = await repo.load_klines_for([btc, btc, btc], "1h", 5)
+        assert twice[btc] == once[btc]
+
+        funding_twice = await repo.load_funding_rates_for([btc, btc], 5)
+        assert funding_twice[btc] == (await repo.load_funding_rates_for([btc], 5))[btc]
+
+        oi_twice = await repo.load_open_interest_for([btc, btc], 5)
+        assert oi_twice[btc] == (await repo.load_open_interest_for([btc], 5))[btc]

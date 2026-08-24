@@ -152,7 +152,14 @@ class InstrumentRepository:
         if status is not None:
             statement = statement.where(InstrumentRow.status == status)
 
-        result = await self.session.execute(statement.order_by(InstrumentRow.symbol))
+        # **按 (symbol, exchange) 排,不能只按 symbol。** 同一个 symbol 会在
+        # 多家交易所上出现(库里 BTC/USDT:USDT 与 ETH/USDT:USDT 各有两条),
+        # 只按 symbol 排时并列行的先后由堆内物理顺序决定,而合约同步走
+        # `on_conflict_do_update` 每次都会重写全部行、把元组挪位。于是"集合
+        # 完全没变、顺序变了"是常态,前端任何依赖这个顺序的东西都会莫名抖动。
+        result = await self.session.execute(
+            statement.order_by(InstrumentRow.symbol, InstrumentRow.exchange)
+        )
         return [self._to_domain(row, margin_tiers=[]) for row in result.scalars()]
 
     async def get_by_id(self, instrument_id: int) -> Instrument | None:

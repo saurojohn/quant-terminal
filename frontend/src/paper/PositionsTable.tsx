@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { fetchPaperPositions } from "../api/client";
 import { marginRatioLevel, num, pct } from "./format";
 import { pnlLevel, positionSide } from "./positions";
@@ -14,8 +14,7 @@ export function PositionsTable({ accountId }: { accountId: number }) {
     // WS 只在成交/强平/资金费这些离散事件时推送,标记价的连续漂移靠轮询
     // 兜底——与 AccountOverview 同一个理由,同样要带上
     // refetchIntervalInBackground(见 25a 的真机验证发现)。
-    refetchInterval: useVisibleRefetchInterval(3000),
-    refetchIntervalInBackground: true,
+    ...useVisiblePolling(3000),
   });
   useRefetchOnBecomingVisible(positionsQuery.refetch);
 

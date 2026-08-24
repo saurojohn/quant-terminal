@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useStalenessTick } from "./useStalenessTick";
+import { usePanelVisible, usePanelVisibleSince } from "./usePanelVisibility";
 import "./QueryStatus.css";
 
 function ageText(updatedAt: number): string {
@@ -35,11 +36,22 @@ export function QueryStatus({
   staleAfterMs?: number;
 }) {
   useStalenessTick(staleAfterMs !== undefined);
+  const visible = usePanelVisible();
+  const visibleSince = usePanelVisibleSince();
 
   // 冻住(paused)、失败(error)、或者干脆就是很久没成功过——对用户是同一
   // 件事:数字不再更新了。
+  //
+  // **但"很久没成功过"只在我们确实应该在轮询的时候才说明问题。** 面板不
+  // 可见时按设计就不轮询(见 `useVisiblePolling`),此时数据当然会变旧;
+  // 拿绝对时间去判,每次切回一个停留超过 `staleAfterMs` 的面板都会先闪一条
+  // 红色告警——而那是一个必然发生的良性操作,几次之后就没人再把这个信号
+  // 当回事了。所以从"这个面板变得可见"开始计时。
+  const pollingFor = Date.now() - visibleSince;
   const tooOld =
     staleAfterMs !== undefined &&
+    visible &&
+    pollingFor > staleAfterMs &&
     query.dataUpdatedAt > 0 &&
     Date.now() - query.dataUpdatedAt > staleAfterMs;
   const frozen = query.isError || query.fetchStatus === "paused" || tooOld;

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { fetchAttribution } from "../api/client";
 import { money } from "./format";
 import type { AttributionOut } from "./types";
@@ -52,7 +52,7 @@ export function AttributionPanel({ accountId }: { accountId: number }) {
   const query = useQuery({
     queryKey: ["attribution", accountId],
     queryFn: () => fetchAttribution(accountId, 30),
-    refetchInterval: useVisibleRefetchInterval(60_000),
+    ...useVisiblePolling(60_000),
   });
   useRefetchOnBecomingVisible(query.refetch);
 

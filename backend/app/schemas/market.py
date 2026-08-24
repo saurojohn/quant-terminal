@@ -9,7 +9,7 @@ float 再转字符串(`Decimal('0.1') → 0.1 → "0.1"`看似无害,但对价�
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 
@@ -65,6 +65,10 @@ class KlineOut(BaseModel):
     trades: int
 
 
+MAX_BATCH_KLINE_ROWS = 50_000
+"""`/klines/batch` 单次请求允许返回的总行数(合约数 × limit)。"""
+
+
 class KlineBatchRequest(InstrumentBatchRequest):
     """行情列表页要给当前展示的**全部**合约各取最近若干根 K 线算 24h 涨跌。
 
@@ -74,6 +78,31 @@ class KlineBatchRequest(InstrumentBatchRequest):
 
     interval: str
     limit: int = Field(ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def _bounded_total_rows(self) -> "KlineBatchRequest":
+        """**合约数与 limit 各自的上限挡不住它们的乘积。**
+
+        `instruments` 继承自 `InstrumentBatchRequest` 的 `max_length=2000`,
+        那个数字是按"每个合约回一行"(资金费/持仓量)定的;这里每个合约回
+        `limit` 行,两者相乘就是 200 万行——一个未鉴权的 POST 就能让后端
+        物化两百万个 `Kline`、序列化成几百 MB 的 JSON,再由 `GZipMiddleware`
+        在事件循环上整段压缩,期间整个 API 进程不响应任何请求。
+
+        实测 21 个合约 × 1000 根已经是 3.75 MB / 1.18s,而上限允许的是它的
+        九十多倍。单合约的 `GET /klines` 有 `MAX_KLINE_LIMIT=5000` 的硬顶,
+        批量端点在加上来的时候漏了对应的那一条。
+
+        上限取 50000 = 2000 × 25:2000 是合约数上限,25 是行情页算 24h 涨跌
+        真正要的根数(`KLINE_LOOKBACK`),也就是说**真实用法一格都不受影响**。
+        """
+        total = len(self.instruments) * self.limit
+        if total > MAX_BATCH_KLINE_ROWS:
+            raise ValueError(
+                f"{len(self.instruments)} 个合约 × {self.limit} 根 = {total} 行,"
+                f"超过单次批量上限 {MAX_BATCH_KLINE_ROWS} 行。请减少合约数或 limit"
+            )
+        return self
 
 
 class SymbolKlinesOut(BaseModel):

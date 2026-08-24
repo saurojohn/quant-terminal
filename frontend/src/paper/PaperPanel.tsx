@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, fetchPaperAccount } from "../api/client";
 import { usePaperAccountStore } from "./accountStore";
@@ -37,12 +37,7 @@ export function PaperPanel() {
     // 下单/成交/资金费结算都会改变账户总览,轮询给个保守的兜底——真正
     // 的实时更新走 WS(Task 25b 接入持仓表时一起做),这里先保证不看着一份
     // 长期过期的数字。
-    refetchInterval: useVisibleRefetchInterval(5000),
-    // TanStack Query 默认后台标签页暂停 refetchInterval(省电)——与
-    // Task 22a 的 BacktestForm 是同一个坑,真实浏览器验证时发现的:自动化
-    // 标签页长期处于 `document.visibilityState === "hidden"`,账户总览
-    // 因此永远停在下单前的旧数字,即使已经真的成交。
-    refetchIntervalInBackground: true,
+    ...useVisiblePolling(5000),
     // 这条查询的意义是"这个 account_id 现在还是我的账户吗",不是"尽力
     // 拿到账户数据"——404 表示账户不存在/不归当前用户,重试不会让它
     // 变成别的结果,默认的 3 次退避重试纯属浪费,还会让下面"账户不存在

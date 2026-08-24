@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { cancelPaperOrder, fetchPaperPendingOrders } from "../api/client";
 import { num } from "./format";
 import "./PendingOrdersTable.css";
@@ -18,8 +18,7 @@ export function PendingOrdersTable({ accountId }: { accountId: number }) {
   const ordersQuery = useQuery({
     queryKey: ["paper-pending-orders", accountId],
     queryFn: () => fetchPaperPendingOrders(accountId),
-    refetchInterval: useVisibleRefetchInterval(5000),
-    refetchIntervalInBackground: true,
+    ...useVisiblePolling(5000),
   });
   useRefetchOnBecomingVisible(ordersQuery.refetch);
 

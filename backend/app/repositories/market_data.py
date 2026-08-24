@@ -24,6 +24,16 @@ from app.models.market_data import MarkPriceKline as MarkPriceKlineRow
 from app.models.market_data import OpenInterest as OpenInterestRow
 
 
+def _unique(instrument_ids: Sequence[int]) -> list[int]:
+    """保序去重。
+
+    `unnest(ARRAY[...])` 会为重复的 id 各跑一次 LATERAL,于是同一个合约的
+    序列被追加两遍——单标的版本不会有这个行为(它一次只查一个)。批量与
+    单点必须逐条等价,所以在进 SQL 之前先去重。
+    """
+    return list(dict.fromkeys(instrument_ids))
+
+
 class MarketDataRepository:
     """行情时序数据的写入。
 
@@ -346,7 +356,7 @@ class MarketDataRepository:
         result = await self.session.execute(
             statement,
             {
-                "ids": list(instrument_ids), "interval": interval,
+                "ids": _unique(instrument_ids), "interval": interval,
                 "limit": limit, "end_ts": end,
             },
         )
@@ -387,7 +397,7 @@ class MarketDataRepository:
                 ) f
                 """
             ),
-            {"ids": list(instrument_ids), "limit": limit, "end_ts": end},
+            {"ids": _unique(instrument_ids), "limit": limit, "end_ts": end},
         )
         by_instrument: dict[int, list[FundingRate]] = {}
         for row in result.mappings():
@@ -422,7 +432,7 @@ class MarketDataRepository:
                 ) o
                 """
             ),
-            {"ids": list(instrument_ids), "limit": limit, "end_ts": end},
+            {"ids": _unique(instrument_ids), "limit": limit, "end_ts": end},
         )
         by_instrument: dict[int, list[OpenInterestPoint]] = {}
         for row in result.mappings():

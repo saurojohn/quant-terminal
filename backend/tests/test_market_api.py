@@ -633,3 +633,87 @@ class TestKlinesBatch:
             },
         )
         assert response.status_code == 422
+
+
+class TestKlinesBatchLimits:
+    """批量端点的总量上限。
+
+    **合约数与 limit 各自的上限挡不住它们的乘积。** `instruments` 的
+    `max_length=2000` 是按"每个合约回一行"(资金费/持仓量)定的,而这里每个
+    合约回 `limit` 行——两者相乘是 200 万行。端点未鉴权,一个 POST 就能让
+    后端物化两百万个 `Kline`、序列化成几百 MB,再由 `GZipMiddleware` 在事件
+    循环上整段压缩,期间整个 API 进程不响应任何请求。
+
+    单合约的 `GET /klines` 一直有 `MAX_KLINE_LIMIT` 的硬顶,批量端点加上来
+    的时候漏了对应的那条。
+    """
+
+    async def test_a_huge_product_is_rejected(self, client: AsyncClient, btc_id: int) -> None:
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [
+                    {"exchange": "gateio", "symbol": f"SYM{i}/USDT:USDT"} for i in range(2000)
+                ],
+                "interval": "1h",
+                "limit": 1000,
+            },
+        )
+        assert response.status_code == 422
+        assert "超过单次批量上限" in response.text
+
+    async def test_the_real_market_list_usage_is_unaffected(
+        self, client: AsyncClient, btc_id: int
+    ) -> None:
+        """**上限是按真实用法定的,不是拍的。** 行情页是 N 个合约 × 25 根
+        (`KLINE_LOOKBACK`),2000 × 25 = 50000 正好等于上限,一格都不受影响。"""
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [
+                    {"exchange": "gateio", "symbol": f"SYM{i}/USDT:USDT"} for i in range(2000)
+                ],
+                "interval": "1h",
+                "limit": 25,
+            },
+        )
+        assert response.status_code == 200
+
+    async def test_duplicate_symbols_collapse_to_one_entry(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """请求里写了两遍同一个合约,结果里只出现一次。
+
+        注:这一条走不到 LATERAL 的去重——`resolve_ids` 返回的是以
+        `(exchange, symbol)` 为键的字典,重复项在到达仓储层之前就已经合并了。
+        仓储层自己的去重由
+        `test_market_data_repository.py::TestBatchLoadersMatchTheSingleOnes`
+        那条覆盖(**这一点是在还原去重逻辑、发现这条测试照样通过时才弄清的**)。
+        """
+        ids = await InstrumentRepository(db_session).upsert_many([make_instrument("BTC/USDT:USDT")])
+        await db_session.commit()
+        await MarketDataRepository(db_session).upsert_klines(
+            ids["BTC/USDT:USDT"], "1h",
+            [
+                Kline(open_time=T + timedelta(hours=i), open=Decimal(i), high=Decimal(i),
+                      low=Decimal(i), close=Decimal(i), volume=Decimal(1),
+                      quote_volume=Decimal(1), trades=1)
+                for i in range(5)
+            ],
+        )
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [
+                    {"exchange": "gateio", "symbol": "BTC/USDT:USDT"},
+                    {"exchange": "gateio", "symbol": "BTC/USDT:USDT"},
+                ],
+                "interval": "1h", "limit": 5,
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert len(body) == 1, "同一个合约不该出现两次"
+        assert len(body[0]["klines"]) == 5, "序列被追加了两遍"

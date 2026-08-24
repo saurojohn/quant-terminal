@@ -310,4 +310,5 @@ describe("MarketList", () => {
     // 两个合约,仍然只有一次请求。
     expect(apiClient.fetchKlinesBatch).toHaveBeenCalledTimes(1);
   });
+
 });

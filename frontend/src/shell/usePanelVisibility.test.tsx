@@ -1,16 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PanelVisible } from "./PanelVisibility";
-import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "./usePanelVisibility";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "./usePanelVisibility";
 
 function Polled({ fetcher, withRefetchOnVisible }: { fetcher: () => Promise<number>; withRefetchOnVisible: boolean }) {
   const query = useQuery({
     queryKey: ["polled"],
     queryFn: fetcher,
-    refetchInterval: useVisibleRefetchInterval(20),
-    refetchIntervalInBackground: true,
+    ...useVisiblePolling(20),
   });
   // 两个变体共用一个组件,分支只影响挂不挂这个钩子。
   useRefetchOnBecomingVisible(() => {
@@ -108,8 +107,7 @@ describe("面板可见性门控轮询", () => {
         // **轮询间隔故意设得很长。** 设成几十毫秒的话,断言窗口里恢复的
         // 轮询自己就会打一次请求,这条测试就分不出"切回来立刻取"和
         // "轮询恢复了"——两种情况都会通过。
-        refetchInterval: useVisibleRefetchInterval(5000),
-        refetchIntervalInBackground: true,
+        ...useVisiblePolling(5000),
       });
       useRefetchOnBecomingVisible(query.refetch);
       return <p>{query.data ?? "—"}</p>;
@@ -147,5 +145,70 @@ describe("面板可见性门控轮询", () => {
     // 轮询间隔 5000ms,这里只给 250ms —— 只有"立刻取一次"能让它变化。
     await waitFor(() => expect(seen.length).toBeGreaterThan(0), { timeout: 250 });
     expect(seen.every((id) => id === 2)).toBe(true);
+  });
+
+  it("**看不见的面板不会被「窗口重新获得焦点」拉起来**", async () => {
+    // 这是第一版漏掉的那一半:门控只盖住了 `refetchInterval`,而
+    // `refetchOnWindowFocus` 默认是 true(main.tsx 用的是 `new QueryClient()`)。
+    // 于是用户 alt-tab 走开再回来,七个面板——包括看不见的六个——的全部
+    // 查询一次性重取,"看不见的面板不再轮询"在最常见的交互下不成立。
+    //
+    // 用默认配置的 QueryClient,与 `src/main.tsx` 一致;换成收紧过的
+    // client 就测不出这件事。
+    let calls = 0;
+    function Hidden() {
+      useQuery({
+        queryKey: ["focus-hidden"],
+        queryFn: async () => {
+          calls += 1;
+          return 1;
+        },
+        ...useVisiblePolling(3000),
+      });
+      return null;
+    }
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PanelVisible visible={false}>
+          <Hidden />
+        </PanelVisible>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(calls).toBe(1));   // 挂载那一次
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await new Promise((r) => setTimeout(r, 200));
+
+    expect(calls).toBe(1);
+  });
+
+  it("可见的面板仍然在窗口回焦时刷新 —— 那是有用的行为,没被一起关掉", async () => {
+    let calls = 0;
+    function Shown() {
+      useQuery({
+        queryKey: ["focus-visible"],
+        queryFn: async () => {
+          calls += 1;
+          return 1;
+        },
+        ...useVisiblePolling(3000),
+      });
+      return null;
+    }
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PanelVisible visible>
+          <Shown />
+        </PanelVisible>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(calls).toBe(1));
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(calls).toBeGreaterThan(1));
   });
 });

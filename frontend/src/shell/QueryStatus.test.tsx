@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { QueryStatus } from "./QueryStatus";
+import { PanelVisible } from "./PanelVisibility";
 
 function q(overrides: Record<string, unknown>) {
   return {
@@ -153,5 +154,43 @@ describe("<QueryStatus />", () => {
   it("错误对象缺失时不崩", () => {
     render(<QueryStatus query={q({ isError: true, error: null, data: undefined })} noun="持仓" />);
     expect(screen.getByTestId("query-error")).toHaveTextContent("刷新已停止");
+  });
+
+  it("**面板刚从隐藏切回来时不报陈旧** —— 那段时间本来就没在轮询", () => {
+    // 停轮询之后这条判据会必然误报:切到别的面板待够 `staleAfterMs`,
+    // 再切回来,在第一次 refetch 返回之前 `dataUpdatedAt` 还是离开前那一刻,
+    // 于是画出一条红色的「持仓已停止更新……下面显示的不是当前值」。
+    // 那是一个必然发生的良性操作,几次之后这个本来指示"后端断了"的信号
+    // 就没人当真了。
+    vi.spyOn(Date, "now").mockReturnValue(1_000_000_000);
+    const { container } = render(
+      <PanelVisible visible={false}>
+        <QueryStatus
+          query={q({ data: [1], dataUpdatedAt: 1_000_000_000 - 60_000 })}
+          noun="持仓"
+          staleAfterMs={10_000}
+        />
+      </PanelVisible>,
+    );
+    // 隐藏时不报
+    expect(container).toBeEmptyDOMElement();
+    vi.restoreAllMocks();
+  });
+
+  it("切回来之后确实开始轮询了,再久不刷新仍然要报", () => {
+    // 上一条不能演变成"永远不报"。面板可见、而且已经可见了足够久,
+    // 陈旧告警必须照常出现。
+    vi.spyOn(Date, "now").mockReturnValue(1_000_000_000);
+    render(
+      <PanelVisible visible>
+        <QueryStatus
+          query={q({ data: [1], dataUpdatedAt: 1_000_000_000 - 60_000 })}
+          noun="持仓"
+          staleAfterMs={10_000}
+        />
+      </PanelVisible>,
+    );
+    expect(screen.getByTestId("query-stale")).toHaveTextContent("已停止更新");
+    vi.restoreAllMocks();
   });
 });

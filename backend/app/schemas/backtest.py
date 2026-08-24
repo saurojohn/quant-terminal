@@ -54,6 +54,16 @@ class SlippageConfigIn(BaseModel):
     把资金往冷门标的上放。
     """
 
+    fill_requires_trade_through: bool = False
+    """挂单要**穿过**挂单价才算成交(默认 `False` = 触及即成交,与这个字段
+    加入之前完全一样)。
+
+    关着时,一根 bar 的最低价恰好等于买单价就算成交——等于假设你排在那个
+    价位队列的最前面且没有竞争者。开着更接近现实,但会改变**所有**用到挂单
+    的回测结果,所以是显式选项而不是新默认;关着的时候结果页的降级记录里
+    会带一条注脚。
+    """
+
     limit_resting_bars: int = Field(default=0, ge=0, le=100)
     """限价单最多挂住几根 bar 等成交。**默认 0 = 不成交即撤。**
 

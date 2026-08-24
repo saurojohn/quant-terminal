@@ -447,6 +447,31 @@ export function BacktestForm({
             </span>
           )}
         </div>
+        {/* **只在真的会挂单时才显示。** 不挂单的回测里根本没有"挂单成交"
+            这回事,摆一个与它无关的开关只会让人以为自己漏配了什么。 */}
+        {Number(form.limitRestingBars) > 0 && (
+          <div className="backtest-form-row">
+            <label htmlFor="bf-trade-through">挂单成交判据</label>
+            <select
+              id="bf-trade-through"
+              value={form.fillRequiresTradeThrough ? "through" : "touch"}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, fillRequiresTradeThrough: e.target.value === "through" }))
+              }
+            >
+              <option value="touch">触及即成交(默认,与此前一致)</option>
+              <option value="through">要求价格穿过挂单价</option>
+            </select>
+            {!form.fillRequiresTradeThrough && (
+              <span className="backtest-form-warning" data-testid="touch-fill-warning">
+                「触及即成交」相当于假设你排在该价位队列的最前面且没有竞争者。现实里
+                通常要价格<strong>穿过</strong>你的挂单价才轮得到,而穿过意味着行情正往
+                对你不利的方向走。结果页的「数据降级记录」里会留下这一条。
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="backtest-form-row">
           <label htmlFor="bf-resting">挂单可挂几根 bar</label>
           <input

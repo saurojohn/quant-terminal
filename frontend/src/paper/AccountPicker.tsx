@@ -19,6 +19,8 @@ interface CreateFormState {
   takerFee: string;
   /** 模拟盘半价差(基点)。空串 = 不收。 */
   spreadBps: string;
+  /** 挂单要穿过挂单价才算成交。默认 false = 触及即成交(与此前一致)。 */
+  fillRequiresTradeThrough: boolean;
 }
 
 function emptyCreateForm(): CreateFormState {
@@ -32,6 +34,7 @@ function emptyCreateForm(): CreateFormState {
     // 成交价,进而让既有模拟盘账户的历史权益曲线不再自洽——是不是要开、
     // 开多少,应当是一次有意识的选择。
     spreadBps: "",
+    fillRequiresTradeThrough: false,
   };
 }
 
@@ -82,6 +85,7 @@ function PaperAccountSection({ onSelect }: { onSelect: (accountId: number) => vo
           liquidation_fee_rate: "0",
           // 留空 = 不收价差,与这个字段加入之前完全一样。
           spread_bps: form.spreadBps.trim() === "" ? null : form.spreadBps,
+          fill_requires_trade_through: form.fillRequiresTradeThrough,
         },
       }),
     onSuccess: (account) => {
@@ -203,8 +207,29 @@ function PaperAccountSection({ onSelect }: { onSelect: (accountId: number) => vo
             <span className="paper-account-picker-hint">
               模拟盘此前<strong>完全不计价差</strong>——同一瞬间市价买与市价卖拿到同一个
               价格,一次市价往返只付两次手续费。填上之后市价单会付掉半个价差。
-              注意它<strong>补不上队列位置</strong>:挂单仍然按挂单价成交,现实里那部分
-              被扫单的成本模拟不出来。
+              价差只作用在<strong>吃单</strong>上;挂单那部分见下面一项。
+            </span>
+          </div>
+
+          <div className="paper-account-picker-row">
+            <label htmlFor="ap-trade-through">挂单成交判据</label>
+            <select
+              id="ap-trade-through"
+              value={form.fillRequiresTradeThrough ? "through" : "touch"}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  fillRequiresTradeThrough: e.target.value === "through",
+                }))
+              }
+            >
+              <option value="touch">触及即成交(默认,与此前一致)</option>
+              <option value="through">要求价格穿过挂单价</option>
+            </select>
+            <span className="paper-account-picker-hint">
+              「触及即成交」相当于假设你排在该价位队列的最前面且没有竞争者。它和上面的
+              价差是<strong>互补的两半</strong>:价差管吃单,这一项管挂单——只开价差的话,
+              maker 双边挂单往返在返佣账户上依然是净收入。
             </span>
           </div>
 
@@ -236,6 +261,8 @@ interface LiveCreateFormState {
   takerFee: string;
   /** 模拟盘半价差(基点)。空串 = 不收。 */
   spreadBps: string;
+  /** 挂单要穿过挂单价才算成交。默认 false = 触及即成交(与此前一致)。 */
+  fillRequiresTradeThrough: boolean;
   apiKey: string;
   apiSecret: string;
   apiPassphrase: string;
@@ -253,6 +280,7 @@ function emptyLiveCreateForm(): LiveCreateFormState {
     // 成交价,进而让既有模拟盘账户的历史权益曲线不再自洽——是不是要开、
     // 开多少,应当是一次有意识的选择。
     spreadBps: "",
+    fillRequiresTradeThrough: false,
     apiKey: "",
     apiSecret: "",
     apiPassphrase: "",

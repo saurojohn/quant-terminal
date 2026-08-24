@@ -86,6 +86,21 @@ class Account(Base):
     模拟都给不了。所以开着它也只是"没那么乐观",不是"真实"。
     """
 
+    fill_requires_trade_through: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False
+    )
+    """挂单要**穿过**挂单价才算成交,而不是**触及**即成交。默认 `False`
+    = 与这个字段加入之前逐字节等价。
+
+    **它和 `spread_bps` 是互补的两半。** 价差只作用在吃单上,挂单成交仍按
+    挂单价——所以光有价差,maker 双边往返在返佣账户上依然是净收入。挂单那
+    部分的真实成本来自队列位置与逆向选择:关着的时候,一笔恰好等于你挂单价
+    的成交就让你成交,等于假设你排在队首且没有竞争者。
+
+    与 `BacktestConfig.fill_requires_trade_through` 必须同进同退,否则回测与
+    模拟盘会对同一件事给出不同答案。
+    """
+
     liquidation_fee_rate: Mapped[Decimal] = mapped_column(RATE, nullable=False, default=Decimal(0))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

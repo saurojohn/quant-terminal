@@ -19,6 +19,8 @@ export interface BacktestFormState {
   impactBps: string;
   /** 限价单最多挂住几根 bar 等成交。空串按 0 处理(不成交即撤)。 */
   limitRestingBars: string;
+  /** 挂单要穿过挂单价才算成交。默认 false = 触及即成交(与此前一致)。 */
+  fillRequiresTradeThrough: boolean;
 }
 
 export function emptyFormState(): BacktestFormState {
@@ -38,6 +40,7 @@ export function emptyFormState(): BacktestFormState {
     slippageBps: "",
     impactBps: "0",
     limitRestingBars: "0",
+    fillRequiresTradeThrough: false,
   };
 }
 
@@ -132,6 +135,7 @@ export function buildRequest(state: BacktestFormState): BacktestCreate {
       limit_resting_bars: Number(state.limitRestingBars || 0),
       bps: state.slippageBps,
       impact_bps_at_full_bar: state.impactBps.trim() === "" ? "0" : state.impactBps,
+      fill_requires_trade_through: state.fillRequiresTradeThrough,
     },
   };
 }

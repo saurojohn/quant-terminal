@@ -36,6 +36,8 @@ export interface SlippageConfigIn {
   /** 冲击成本系数:一笔吃掉整根 bar 全部成交额的单要付多少 bps。
    *  0 = 关闭,滑点与下单量无关。 */
   impact_bps_at_full_bar?: string;
+  /** 挂单要**穿过**挂单价才算成交(默认 false = 触及即成交)。 */
+  fill_requires_trade_through?: boolean;
 }
 
 export interface BacktestCreate {

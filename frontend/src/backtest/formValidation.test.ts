@@ -16,6 +16,7 @@ function validState(overrides: Partial<BacktestFormState> = {}): BacktestFormSta
     // 执行成本字段,而 0 是"假设每笔都按理想价成交"这个相当强的假设。
     slippageBps: "5",
     impactBps: "0",
+    fillRequiresTradeThrough: false,
     ...overrides,
   };
 }
@@ -159,5 +160,19 @@ describe("冲击成本系数(impactBps)", () => {
 
   it("**留空不算错**——这个字段是可选的,不该一进表单就亮红", () => {
     expect(validateForm(validState({ impactBps: "" }), {}).impactBps).toBeUndefined();
+  });
+});
+
+describe("挂单成交判据(fillRequiresTradeThrough)", () => {
+  it("默认「触及即成交」 —— 与这个字段加入之前的行为一致", () => {
+    expect(emptyFormState().fillRequiresTradeThrough).toBe(false);
+    expect(buildRequest(validState()).slippage_config.fill_requires_trade_through).toBe(false);
+  });
+
+  it("选了「要求穿过」就带进请求", () => {
+    expect(
+      buildRequest(validState({ fillRequiresTradeThrough: true })).slippage_config
+        .fill_requires_trade_through,
+    ).toBe(true);
   });
 });

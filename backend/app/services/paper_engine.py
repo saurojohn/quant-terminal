@@ -165,6 +165,9 @@ class PaperTradingEngine:
         # 价差成本为 0。`spread_bps` 为 `NULL`(默认)时这里仍然是零滑点,
         # 与这个字段加入之前逐字节等价。
         self._slippage = SlippageModel(bps=account_row.spread_bps or Decimal(0))
+        # 与 `BacktestConfig.fill_requires_trade_through` 同一件事的模拟盘一侧,
+        # 两处必须同进同退,否则回测与模拟盘会对同一件事给出不同答案。
+        self._requires_trade_through = account_row.fill_requires_trade_through
         self.account = account
         self._instrument_repo = instrument_repo
         self._trading_repo = trading_repo
@@ -613,7 +616,8 @@ class PaperTradingEngine:
         result: MatchResult | None = None
         if match_price is not None:
             result = match_order_at_price(
-                order, spec, match_price, is_new_order=True, slippage=self._slippage
+                order, spec, match_price, is_new_order=True, slippage=self._slippage,
+                requires_trade_through=self._requires_trade_through,
             )
 
         if result is not None and result.status is OrderStatus.REJECTED:
@@ -690,7 +694,8 @@ class PaperTradingEngine:
         changed = False
         for item in pending:
             result = match_order_at_price(
-                item.order, spec, price, is_new_order=False, slippage=self._slippage
+                item.order, spec, price, is_new_order=False, slippage=self._slippage,
+                requires_trade_through=self._requires_trade_through,
             )
             if result.filled:
                 await self._settle_fill(item.instrument_id, item.id, item.order, result, ts)

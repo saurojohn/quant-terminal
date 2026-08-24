@@ -214,6 +214,7 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
 
     slippage_bps = Decimal(str(run.slippage_config.get("bps", "0")))
     impact_bps = Decimal(str(run.slippage_config.get("impact_bps_at_full_bar", "0")))
+    trade_through = bool(run.slippage_config.get("fill_requires_trade_through", False))
     default_leverage = int(run.params.get("leverage", 1))
 
     engine = BacktestEngine(
@@ -226,6 +227,7 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
             ),
             default_leverage=default_leverage,
             limit_resting_bars=int(run.slippage_config.get("limit_resting_bars", 0)),
+            fill_requires_trade_through=trade_through,
         ),
         panels=panels,
     )
@@ -241,7 +243,16 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
             "滑点设为 0 —— 本次回测假设每笔成交都按理想价格达成。"
             "换手越高的策略,这个假设让收益偏高得越多。"
         )
-    elif impact_bps == 0:
+    if not trade_through and int(run.slippage_config.get("limit_resting_bars", 0)) > 0:
+        # **只在真的挂了单的回测上报。** 不挂单(默认 0)的回测里根本没有
+        # "挂单成交"这回事,报一条与它无关的注脚只会稀释降级清单的价值。
+        result.degradations.append(
+            "挂单按「触及即成交」判定 —— 相当于假设你排在该价位队列的最前面"
+            "且没有竞争者。现实里通常要价格穿过你的挂单价才轮得到,而穿过意味着"
+            "行情正往对你不利的方向走。挂单越多的策略,这个假设让收益偏高得越多。"
+        )
+
+    if impact_bps == 0 and slippage_bps != 0:
         # **固定 bps 不等于把执行成本考虑进去了。** 它对 BTC 和对一个日成交额
         # 只有几千美元的小票收同样的滑点,而后者才是真正会把回测收益吃光的
         # 地方。填了固定滑点的人多半以为自己已经保守了,这条注脚就是说明

@@ -153,4 +153,27 @@ describe("<AccountPicker /> 实盘账户 · 交易所选项", () => {
       expect(screen.getByText(/必须在 0 到 1000 基点之间/)).toBeInTheDocument();
     });
   });
+
+  describe("挂单成交判据", () => {
+    it("默认「触及即成交」,发出去的是 false", async () => {
+      const create = vi.spyOn(apiClient, "createPaperAccount").mockResolvedValue(PAPER_ACCOUNT as never);
+      renderPicker();
+      await openPaperForm();
+      await userEvent.type(screen.getByLabelText("账户名"), "n");
+      await userEvent.click(screen.getByRole("button", { name: /创建并使用/ }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create.mock.calls[0][0].fee_config.fill_requires_trade_through).toBe(false);
+    });
+
+    it("选了「要求穿过」就带进请求", async () => {
+      const create = vi.spyOn(apiClient, "createPaperAccount").mockResolvedValue(PAPER_ACCOUNT as never);
+      renderPicker();
+      await openPaperForm();
+      await userEvent.type(screen.getByLabelText("账户名"), "n");
+      await userEvent.selectOptions(screen.getByLabelText("挂单成交判据"), "through");
+      await userEvent.click(screen.getByRole("button", { name: /创建并使用/ }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create.mock.calls[0][0].fee_config.fill_requires_trade_through).toBe(true);
+    });
+  });
 });

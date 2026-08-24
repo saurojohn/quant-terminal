@@ -151,11 +151,29 @@ def is_marketable(order: Order, price: Decimal) -> bool:
     return order.price >= price if order.side is OrderSide.BUY else order.price <= price
 
 
-def _touches(order: Order, bar: Kline) -> bool:
-    """挂单价是否落在这根 bar 的价格区间内。"""
+def _touches(order: Order, bar: Kline, *, requires_trade_through: bool = False) -> bool:
+    """挂单价是否落在这根 bar 的价格区间内。
+
+    `requires_trade_through` 决定"触及"还是"穿过"算成交:
+
+    * `False`(默认,与这个参数加入之前逐字节等价):最低价**触及**买单价
+      就算成交。这等于假设你排在那个价位队列的**最前面、而且没有任何竞争者**
+      ——最低价恰好等于你的挂单价时,现实里成交的是队首那批人,排在后面的
+      根本轮不到。
+    * `True`:要求价格**穿过**你的挂单价(严格低于买单价 / 严格高于卖单价)。
+      穿过意味着那个价位被吃穿了,队列清空了,你才轮得到——**而穿过同时
+      意味着行情正在往对你不利的方向走**,这正是挂单真实成本的来源
+      (逆向选择),也是"触及即成交"最乐观的地方。
+
+    两者都不是真相:真相要有队列深度与逐笔成交量才算得出来,bar 级(以及
+    本项目的 tick 级模拟)都给不了。**默认取乐观的那一侧是为了不改变既有
+    结果,不是因为它更对**;所以关着它的时候报告里会带一条降级记录。
+    """
     if order.price is None:
         return False
-    return bar.low <= order.price if order.side is OrderSide.BUY else bar.high >= order.price
+    if order.side is OrderSide.BUY:
+        return bar.low < order.price if requires_trade_through else bar.low <= order.price
+    return bar.high > order.price if requires_trade_through else bar.high >= order.price
 
 
 def _stop_fill_price(order: Order, bar: Kline) -> Decimal | None:
@@ -224,6 +242,7 @@ def match_order(
     slippage: SlippageModel | None = None,
     is_first_bar: bool = True,
     participation: Decimal | None = None,
+    requires_trade_through: bool = False,
 ) -> MatchResult:
     """把一张订单与一根 bar 撮合。
 
@@ -274,10 +293,12 @@ def match_order(
         # 触发后转为限价单,在**同一根 bar** 内按限价规则处理。
         return _match_limit(
             replace(order, order_type=OrderType.LIMIT), spec, bar, slip, is_first_bar,
-            participation,
+            participation, requires_trade_through,
         )
 
-    return _match_limit(order, spec, bar, slip, is_first_bar, participation)
+    return _match_limit(
+        order, spec, bar, slip, is_first_bar, participation, requires_trade_through
+    )
 
 
 def _match_limit(
@@ -287,6 +308,7 @@ def _match_limit(
     slip: SlippageModel,
     is_first_bar: bool,
     participation: Decimal | None = None,
+    requires_trade_through: bool = False,
 ) -> MatchResult:
     """限价单撮合。maker/taker 的判定全部集中在这里。"""
     assert order.price is not None  # validate_order 已保证
@@ -304,7 +326,7 @@ def _match_limit(
             )
         return _filled(order, spec, price, is_maker=False, participation=participation)
 
-    if _touches(order, bar):
+    if _touches(order, bar, requires_trade_through=requires_trade_through):
         # 挂住后被触及 —— 挂单成交,按限价成交,不计滑点。
         # `participation` 照样传进去,由 `_filled` 按 maker/taker 决定丢不丢。
         # **不在这里就地传 None**:那样"挂单不付冲击成本"这条规则会散在每个

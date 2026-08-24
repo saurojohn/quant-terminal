@@ -66,7 +66,7 @@ class TestTheRealCase:
         assert len(breaches) == 1
         # 断言参与率本身,不断言那个百分号字符串——四舍五入到整百分比是
         # 展示细节,钉住它只会让改文案时冒出一次假失败。
-        assert breaches[0].participation == Decimal("16700") / Decimal(8000)
+        assert breaches[0].participation == Decimal(16700) / Decimal(8000)
         assert breaches[0].participation > Decimal(2), "这一单是整整一小时全部成交额的两倍"
         assert "超过上限" in breaches[0].reason
 

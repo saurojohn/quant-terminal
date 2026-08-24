@@ -148,6 +148,21 @@ class BacktestConfig:
     那才是止损单真正的生命终点,而不是一个 bar 计数。
     """
 
+    fill_requires_trade_through: bool = False
+    """挂单要**穿过**挂单价才算成交,而不是**触及**即成交。
+    **默认 `False` = 与这个字段加入之前逐字节等价。**
+
+    关着的时候,一根 bar 的最低价恰好等于买单价就算成交——等于假设你排在
+    那个价位队列的最前面、而且没有任何竞争者。现实里成交的是队首那批人,
+    排在后面的根本轮不到;而价格**穿过**你的挂单价才意味着那个价位被吃穿、
+    队列清空。更要紧的是:**穿过同时意味着行情正往对你不利的方向走**,
+    这正是挂单真实成本的来源(逆向选择)。
+
+    两者都不是真相——真相要有队列深度与逐笔成交量。默认取乐观的那一侧
+    只是为了不改变既有结果,所以**关着的时候报告里会带一条降级记录**,
+    与"滑点设为 0"同一个待遇。
+    """
+
     slippage: SlippageModel = field(default_factory=SlippageModel)
 
     liquidity_lookback: int = 20
@@ -395,6 +410,7 @@ class BacktestEngine:
                 participation=self._participation(
                     item.order.symbol, clamped.signed_qty, bar.open
                 ),
+                requires_trade_through=self.config.fill_requires_trade_through,
             )
             if result.filled and result.fill_price is not None:
                 self._apply_fill(item.order, spec, result, event.ts)
@@ -478,6 +494,7 @@ class BacktestEngine:
             slippage=self.config.slippage,
             is_first_bar=item.resting_bars == 0,
             participation=self._participation(order.symbol, clamped.signed_qty, open_price),
+            requires_trade_through=self.config.fill_requires_trade_through,
         )
         if not result.filled or result.fill_price is None:
             budget = self._resting_budget(order)

@@ -25,6 +25,14 @@ class FeeConfigIn(BaseModel):
 
     maker_fee: Decimal
     taker_fee: Decimal
+    fill_requires_trade_through: bool = Field(
+        default=False,
+        description=(
+            "挂单要**穿过**挂单价才算成交(默认 false = 触及即成交,与这个字段"
+            "加入之前完全一样)。它与 spread_bps 是互补的两半:价差只作用在吃单上,"
+            "挂单那部分的真实成本来自队列位置与逆向选择。"
+        ),
+    )
     spread_bps: Decimal | None = Field(
         default=None,
         ge=0,
@@ -77,6 +85,7 @@ class AccountOut(BaseModel):
     taker_fee: Decimal
     liquidation_fee_rate: Decimal
     spread_bps: Decimal | None
+    fill_requires_trade_through: bool
     mode: AccountMode
     """实盘 Phase 2 新增——前端靠这个字段区分模拟盘/实盘账户,驱动下单
     二次确认弹窗、真实资金警示横幅这类只在 `mode="live"` 时才该出现的

@@ -196,6 +196,7 @@ def _to_account_out(row: AccountRow, snapshot: AccountSnapshot) -> AccountOut:
         taker_fee=row.taker_fee,
         liquidation_fee_rate=row.liquidation_fee_rate,
         spread_bps=row.spread_bps,
+        fill_requires_trade_through=row.fill_requires_trade_through,
         mode=row.mode,
         exchange=row.exchange,
     )
@@ -247,6 +248,7 @@ async def create_account(
         taker_fee=body.fee_config.taker_fee,
         liquidation_fee_rate=body.fee_config.liquidation_fee_rate,
         spread_bps=body.fee_config.spread_bps,
+        fill_requires_trade_through=body.fee_config.fill_requires_trade_through,
     )
     await session.commit()
     # 刚创建、无持仓:总览就是钱包余额本身,不必走一遍 account_overview()。

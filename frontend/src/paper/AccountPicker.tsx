@@ -17,6 +17,8 @@ interface CreateFormState {
   marginMode: MarginMode;
   makerFee: string;
   takerFee: string;
+  /** 模拟盘半价差(基点)。空串 = 不收。 */
+  spreadBps: string;
 }
 
 function emptyCreateForm(): CreateFormState {
@@ -26,6 +28,10 @@ function emptyCreateForm(): CreateFormState {
     marginMode: "cross",
     makerFee: "-0.0001",
     takerFee: "0.00075",
+    // **默认留空 = 不收价差**,与这个字段加入之前完全一样。开着它会改变
+    // 成交价,进而让既有模拟盘账户的历史权益曲线不再自洽——是不是要开、
+    // 开多少,应当是一次有意识的选择。
+    spreadBps: "",
   };
 }
 
@@ -38,6 +44,12 @@ function validateCreateForm(form: CreateFormState): Record<string, string> {
   }
   if (form.makerFee.trim() === "" || !Number.isFinite(Number(form.makerFee))) {
     errors.makerFee = "必填,且必须是数字";
+  }
+  if (form.spreadBps.trim() !== "") {
+    const bps = Number(form.spreadBps);
+    if (!Number.isFinite(bps) || bps < 0 || bps > 1000) {
+      errors.spreadBps = "必须在 0 到 1000 基点之间,留空表示不收价差";
+    }
   }
   if (form.takerFee.trim() === "" || !Number.isFinite(Number(form.takerFee))) {
     errors.takerFee = "必填,且必须是数字";
@@ -68,6 +80,8 @@ function PaperAccountSection({ onSelect }: { onSelect: (accountId: number) => vo
           maker_fee: form.makerFee,
           taker_fee: form.takerFee,
           liquidation_fee_rate: "0",
+          // 留空 = 不收价差,与这个字段加入之前完全一样。
+          spread_bps: form.spreadBps.trim() === "" ? null : form.spreadBps,
         },
       }),
     onSuccess: (account) => {
@@ -173,6 +187,27 @@ function PaperAccountSection({ onSelect }: { onSelect: (accountId: number) => vo
             {errors.takerFee && <span className="paper-account-picker-error">{errors.takerFee}</span>}
           </div>
 
+          <div className="paper-account-picker-row">
+            <label htmlFor="ap-spread">半价差(基点,可留空)</label>
+            <input
+              id="ap-spread"
+              type="text"
+              inputMode="decimal"
+              placeholder="留空 = 不收价差(与此前行为一致)"
+              value={form.spreadBps}
+              onChange={(e) => setForm((f) => ({ ...f, spreadBps: e.target.value }))}
+            />
+            {errors.spreadBps && (
+              <span className="paper-account-picker-error">{errors.spreadBps}</span>
+            )}
+            <span className="paper-account-picker-hint">
+              模拟盘此前<strong>完全不计价差</strong>——同一瞬间市价买与市价卖拿到同一个
+              价格,一次市价往返只付两次手续费。填上之后市价单会付掉半个价差。
+              注意它<strong>补不上队列位置</strong>:挂单仍然按挂单价成交,现实里那部分
+              被扫单的成本模拟不出来。
+            </span>
+          </div>
+
           <div className="paper-account-picker-actions">
             <button type="submit" disabled={!isValid || createMutation.isPending}>
               {createMutation.isPending ? "创建中…" : "创建并使用"}
@@ -199,6 +234,8 @@ interface LiveCreateFormState {
   marginMode: MarginMode;
   makerFee: string;
   takerFee: string;
+  /** 模拟盘半价差(基点)。空串 = 不收。 */
+  spreadBps: string;
   apiKey: string;
   apiSecret: string;
   apiPassphrase: string;
@@ -212,6 +249,10 @@ function emptyLiveCreateForm(): LiveCreateFormState {
     marginMode: "cross",
     makerFee: "-0.0001",
     takerFee: "0.00075",
+    // **默认留空 = 不收价差**,与这个字段加入之前完全一样。开着它会改变
+    // 成交价,进而让既有模拟盘账户的历史权益曲线不再自洽——是不是要开、
+    // 开多少,应当是一次有意识的选择。
+    spreadBps: "",
     apiKey: "",
     apiSecret: "",
     apiPassphrase: "",
@@ -224,6 +265,12 @@ function validateLiveCreateForm(form: LiveCreateFormState): Record<string, strin
   if (form.name.trim() === "") errors.name = "必填";
   if (form.makerFee.trim() === "" || !Number.isFinite(Number(form.makerFee))) {
     errors.makerFee = "必填,且必须是数字";
+  }
+  if (form.spreadBps.trim() !== "") {
+    const bps = Number(form.spreadBps);
+    if (!Number.isFinite(bps) || bps < 0 || bps > 1000) {
+      errors.spreadBps = "必须在 0 到 1000 基点之间,留空表示不收价差";
+    }
   }
   if (form.takerFee.trim() === "" || !Number.isFinite(Number(form.takerFee))) {
     errors.takerFee = "必填,且必须是数字";

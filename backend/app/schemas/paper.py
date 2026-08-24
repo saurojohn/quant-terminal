@@ -25,6 +25,17 @@ class FeeConfigIn(BaseModel):
 
     maker_fee: Decimal
     taker_fee: Decimal
+    spread_bps: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=1000,
+        description=(
+            "模拟盘撮合时按这个基点数收半价差。留空(默认)= 不收,与这个字段"
+            "加入之前完全一样。**模拟盘此前完全不计价差**:同一瞬间市价买与"
+            "市价卖拿到同一个价格。注意它补不上队列位置——挂单成交仍然按挂单价,"
+            "现实里那部分逆向选择成本模拟不出来。"
+        ),
+    )
     liquidation_fee_rate: Decimal = Field(
         default=Decimal(0),
         description=(
@@ -65,6 +76,7 @@ class AccountOut(BaseModel):
     maker_fee: Decimal
     taker_fee: Decimal
     liquidation_fee_rate: Decimal
+    spread_bps: Decimal | None
     mode: AccountMode
     """实盘 Phase 2 新增——前端靠这个字段区分模拟盘/实盘账户,驱动下单
     二次确认弹窗、真实资金警示横幅这类只在 `mode="live"` 时才该出现的

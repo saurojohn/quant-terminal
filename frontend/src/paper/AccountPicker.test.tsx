@@ -19,6 +19,13 @@ function renderPicker() {
   );
 }
 
+/** 模拟盘那一侧的创建表单(默认标签页就是它)。 */
+async function openPaperForm() {
+  await userEvent.click(await screen.findByRole("button", { name: /\+ 新建账户/ }));
+}
+
+const PAPER_ACCOUNT = { id: 1, name: "n", mode: "paper" };
+
 async function openLiveForm() {
   await userEvent.click(screen.getByRole("tab", { name: /实盘/ }));
   // 表单默认收起,要先点开——这一步不做的话下面所有 getByLabelText 都
@@ -103,5 +110,47 @@ describe("<AccountPicker /> 实盘账户 · 交易所选项", () => {
 
     await waitFor(() => expect(createLive).toHaveBeenCalled());
     expect(createLive.mock.calls[0][0].api_passphrase).toBeNull();
+  });
+
+  describe("半价差(spread_bps)", () => {
+    it("默认留空 —— 不收价差,与这个字段加入之前完全一样", async () => {
+      renderPicker();
+      await openPaperForm();
+      expect((screen.getByLabelText("半价差(基点,可留空)") as HTMLInputElement).value).toBe("");
+    });
+
+    it("留空时发出去的是 null,不是空字符串", async () => {
+      // 后端是 `Decimal | None` 字段,空串会变成一次 422,而用户看到的是
+      // "我什么都没填怎么就错了"。
+      const create = vi.spyOn(apiClient, "createPaperAccount").mockResolvedValue(PAPER_ACCOUNT as never);
+      renderPicker();
+      await openPaperForm();
+      await userEvent.type(screen.getByLabelText("账户名"), "n");
+      await userEvent.click(screen.getByRole("button", { name: /创建并使用/ }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create.mock.calls[0][0].fee_config.spread_bps).toBeNull();
+    });
+
+    it("填了就原样带进请求", async () => {
+      const create = vi.spyOn(apiClient, "createPaperAccount").mockResolvedValue(PAPER_ACCOUNT as never);
+      renderPicker();
+      await openPaperForm();
+      await userEvent.type(screen.getByLabelText("账户名"), "n");
+      await userEvent.type(screen.getByLabelText("半价差(基点,可留空)"), "1.5");
+      await userEvent.click(screen.getByRole("button", { name: /创建并使用/ }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create.mock.calls[0][0].fee_config.spread_bps).toBe("1.5");
+    });
+
+    it("负数与超过 1000 基点都不让提交", async () => {
+      renderPicker();
+      await openPaperForm();
+      const field = screen.getByLabelText("半价差(基点,可留空)");
+      await userEvent.type(field, "-1");
+      expect(screen.getByText(/必须在 0 到 1000 基点之间/)).toBeInTheDocument();
+      await userEvent.clear(field);
+      await userEvent.type(field, "1001");
+      expect(screen.getByText(/必须在 0 到 1000 基点之间/)).toBeInTheDocument();
+    });
   });
 });

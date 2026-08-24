@@ -73,6 +73,19 @@ class Account(Base):
     """两者都不给默认值——手续费是交易所/账户等级特有的,建账户时必须显式
     给出(Task 21 在 `FeeConfigIn` 定的同一条规矩)。"""
 
+    spread_bps: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    """模拟盘撮合时按这个基点数收半价差。`NULL`(默认)= 不收,与这个字段
+    加入之前完全一样。
+
+    **模拟盘此前完全不计价差**:成交按实时价原样撮合,同一瞬间市价买与市价
+    卖拿到同一个价格。叠加 maker 返佣,一次 POST_ONLY 双边挂单往返是**净收入**
+    ——10 万名义净赚 20 USDT,什么都不做也能赚钱。而挂单调仓正跑在这条路径上。
+
+    **这只补上了价差,补不上队列位置。** 现实里挂单要排队,通常是在价格
+    **穿过**你的时候才成交(也就是被扫单),那部分逆向选择成本 bar/tick 级
+    模拟都给不了。所以开着它也只是"没那么乐观",不是"真实"。
+    """
+
     liquidation_fee_rate: Mapped[Decimal] = mapped_column(RATE, nullable=False, default=Decimal(0))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

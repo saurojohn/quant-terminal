@@ -101,6 +101,7 @@ class TradingRepository:
         maker_fee: Decimal,
         taker_fee: Decimal,
         liquidation_fee_rate: Decimal = Decimal(0),
+        spread_bps: Decimal | None = None,
     ) -> AccountRow:
         account = AccountRow(
             user_id=user_id,
@@ -113,6 +114,7 @@ class TradingRepository:
             maker_fee=maker_fee,
             taker_fee=taker_fee,
             liquidation_fee_rate=liquidation_fee_rate,
+            spread_bps=spread_bps,
         )
         self.session.add(account)
         await self.session.flush()
@@ -130,6 +132,7 @@ class TradingRepository:
         maker_fee: Decimal,
         taker_fee: Decimal,
         liquidation_fee_rate: Decimal = Decimal(0),
+        spread_bps: Decimal | None = None,
     ) -> AccountRow:
         """`wallet_balance` 落 0,不是留空——真实余额只有交易所自己知道,
         这一步(Phase 1)还没有对账逻辑去回填它(那是 Phase 3 的
@@ -149,6 +152,7 @@ class TradingRepository:
             maker_fee=maker_fee,
             taker_fee=taker_fee,
             liquidation_fee_rate=liquidation_fee_rate,
+            spread_bps=spread_bps,
         )
         self.session.add(account)
         await self.session.flush()

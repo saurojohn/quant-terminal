@@ -19,6 +19,9 @@ export interface FeeConfigIn {
   maker_fee: string;
   taker_fee: string;
   liquidation_fee_rate: string;
+  /** 模拟盘撮合时收的半价差(基点)。`null`/省略 = 不收,与这个字段
+   *  加入之前完全一样。 */
+  spread_bps?: string | null;
 }
 
 export interface AccountCreate {
@@ -44,6 +47,7 @@ export interface AccountOut {
   maker_fee: string;
   taker_fee: string;
   liquidation_fee_rate: string;
+  spread_bps: string | null;
   // 实盘 Phase 2 新增——区分模拟盘/实盘账户,驱动下单二次确认弹窗、
   // 真实资金警示横幅这类只在 mode==="live" 时才该出现的 UI。
   mode: "backtest" | "paper" | "live";

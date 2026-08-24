@@ -116,6 +116,12 @@
   font-size: 0.78rem;
 }
 
+.paper-account-picker-hint {
+  color: #888;
+  font-size: 0.74rem;
+  line-height: 1.6;
+}
+
 .paper-account-picker-tabs {
   display: flex;
   gap: 0.3rem;

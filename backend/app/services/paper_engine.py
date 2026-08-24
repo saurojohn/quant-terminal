@@ -48,7 +48,7 @@ from app.engine.account import set_leverage as kernel_set_leverage
 from app.engine.account import used_margin as kernel_used_margin
 from app.engine.funding import settle_funding
 from app.engine.liquidation import account_liquidation_prices, liquidate
-from app.engine.matching import MatchResult, fee_for
+from app.engine.matching import MatchResult, SlippageModel, fee_for
 from app.engine.orders import Order as DomainOrder
 from app.engine.orders import Rejection, validate_order
 from app.engine.position import flat_position, unrealized_pnl
@@ -160,6 +160,11 @@ class PaperTradingEngine:
     ) -> None:
         self.account_id = account_row.id
         self._row = account_row
+        # **模拟盘此前完全不计价差**:两处撮合调用都没传 `slippage`,成交
+        # 按实时价原样撮合——实测同一瞬间市价买与市价卖的成交价都是 100000,
+        # 价差成本为 0。`spread_bps` 为 `NULL`(默认)时这里仍然是零滑点,
+        # 与这个字段加入之前逐字节等价。
+        self._slippage = SlippageModel(bps=account_row.spread_bps or Decimal(0))
         self.account = account
         self._instrument_repo = instrument_repo
         self._trading_repo = trading_repo
@@ -607,7 +612,9 @@ class PaperTradingEngine:
         match_price = await self._current_price(exchange, symbol)
         result: MatchResult | None = None
         if match_price is not None:
-            result = match_order_at_price(order, spec, match_price, is_new_order=True)
+            result = match_order_at_price(
+                order, spec, match_price, is_new_order=True, slippage=self._slippage
+            )
 
         if result is not None and result.status is OrderStatus.REJECTED:
             return PlaceOrderResult(accepted=False, rejection=Rejection("post_only", result.reason or ""))
@@ -682,7 +689,9 @@ class PaperTradingEngine:
         still_pending: list[PendingOrder] = []
         changed = False
         for item in pending:
-            result = match_order_at_price(item.order, spec, price, is_new_order=False)
+            result = match_order_at_price(
+                item.order, spec, price, is_new_order=False, slippage=self._slippage
+            )
             if result.filled:
                 await self._settle_fill(item.instrument_id, item.id, item.order, result, ts)
                 changed = True

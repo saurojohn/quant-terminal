@@ -41,16 +41,25 @@ export function useVisiblePolling(pollMs: number): {
 
 /** 面板从看不见变回看得见时,立刻取一次数。
  *
+ * `enabled` 要跟着查询自己的 `enabled` 传进来:**`refetch()` 是无视
+ * `enabled: false` 的**(实测:一个 `enabled: false` 的查询,切回可见时
+ * queryFn 照样被调用了一次)。行情页三个批量查询都是
+ * `enabled: instrumentRefs.length > 0`,合约列表为空时(后端挂了、或者
+ * 一个还没同步过合约的新库)切到行情页会发出三个 `instruments: []` 的
+ * 请求,后端三个全 422。
+ *
  * **少了这一步,停轮询就是一个 bug 而不是优化**:切回来时看到的是离开
  * 之前的旧数字,要等一整个轮询周期才更新——持仓/挂单这种页面上,停留
  * 五分钟再切回来看到五分钟前的仓位是危险的。而且 `QueryStatus` 的陈旧
  * 判据(距上次成功刷新的时长)会立刻把它标成"已停止更新"。
  */
-export function useRefetchOnBecomingVisible(refetch: () => void): void {
+export function useRefetchOnBecomingVisible(refetch: () => void, enabled = true): void {
   const visible = usePanelVisible();
   const previous = useRef(visible);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   useEffect(() => {
-    if (visible && !previous.current) refetch();
+    if (visible && !previous.current && enabledRef.current) refetch();
     previous.current = visible;
     // refetch 每次渲染都是新引用,放进依赖会让这个副作用每帧都跑。
     // eslint-disable-next-line react-hooks/exhaustive-deps

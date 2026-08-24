@@ -97,7 +97,7 @@ export function MarketList({
     placeholderData: keepPreviousData,
     ...useVisiblePolling(60_000),
   });
-  useRefetchOnBecomingVisible(dailyStatsQuery.refetch);
+  useRefetchOnBecomingVisible(dailyStatsQuery.refetch, instrumentRefs.length > 0);
 
   const statsByKey = useMemo(() => {
     const map = new Map<string, DailyStats>();
@@ -113,7 +113,7 @@ export function MarketList({
     enabled: instrumentRefs.length > 0,
     ...useVisiblePolling(30_000),
   });
-  useRefetchOnBecomingVisible(fundingStatusQuery.refetch);
+  useRefetchOnBecomingVisible(fundingStatusQuery.refetch, instrumentRefs.length > 0);
   const fundingByKey = useMemo(() => {
     const map = new Map<string, FundingStatus>();
     for (const item of fundingStatusQuery.data ?? []) {
@@ -128,7 +128,7 @@ export function MarketList({
     enabled: instrumentRefs.length > 0,
     ...useVisiblePolling(30_000),
   });
-  useRefetchOnBecomingVisible(openInterestQuery.refetch);
+  useRefetchOnBecomingVisible(openInterestQuery.refetch, instrumentRefs.length > 0);
   const openInterestByKey = useMemo(() => {
     const map = new Map<string, OpenInterestStatus>();
     for (const item of openInterestQuery.data ?? []) {

@@ -211,4 +211,86 @@ describe("面板可见性门控轮询", () => {
     focusManager.setFocused(true);
     await waitFor(() => expect(calls).toBeGreaterThan(1));
   });
+
+  it("**enabled 为 false 的查询,切回可见时不该被 refetch 拉起来**", async () => {
+    // `refetch()` 是无视 `enabled: false` 的(实测:enabled 为 false 的查询,
+    // 切回可见时 queryFn 照样被调了一次)。行情页三个批量查询都是
+    // `enabled: instrumentRefs.length > 0`,合约列表为空时(后端挂了、
+    // 或者一个还没同步过合约的新库)切到行情页会发出三个 `instruments: []`
+    // 的请求 —— 实测后端三个全 422。
+    let calls = 0;
+    function Disabled() {
+      const query = useQuery({
+        queryKey: ["disabled-on-visible"],
+        queryFn: async () => {
+          calls += 1;
+          return 1;
+        },
+        enabled: false,
+        ...useVisiblePolling(3000),
+      });
+      useRefetchOnBecomingVisible(query.refetch, false);
+      return null;
+    }
+    function Harness() {
+      const [visible, setVisible] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setVisible(true)}>显示</button>
+          <PanelVisible visible={visible}>
+            <Disabled />
+          </PanelVisible>
+        </>
+      );
+    }
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+    screen.getByRole("button", { name: "显示" }).click();
+    await new Promise((r) => setTimeout(r, 250));
+    expect(calls).toBe(0);
+  });
+
+  it("enabled 为 true 时照常立刻取一次 —— 上一条不能把功能一起关掉", async () => {
+    let calls = 0;
+    function Enabled() {
+      const query = useQuery({
+        queryKey: ["enabled-on-visible"],
+        queryFn: async () => {
+          calls += 1;
+          return 1;
+        },
+        ...useVisiblePolling(5000),
+      });
+      useRefetchOnBecomingVisible(query.refetch, true);
+      return null;
+    }
+    function Harness() {
+      const [visible, setVisible] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setVisible((v) => !v)}>切换</button>
+          <PanelVisible visible={visible}>
+            <Enabled />
+          </PanelVisible>
+        </>
+      );
+    }
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(calls).toBe(1));
+    screen.getByRole("button", { name: "切换" }).click();   // 隐藏
+    await new Promise((r) => setTimeout(r, 100));
+    const frozen = calls;
+    screen.getByRole("button", { name: "切换" }).click();   // 切回
+    // 轮询 5000ms,这里只给 250ms —— 只有"立刻取一次"能让它变化。
+    await waitFor(() => expect(calls).toBeGreaterThan(frozen), { timeout: 250 });
+  });
 });

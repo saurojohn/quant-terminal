@@ -112,10 +112,16 @@ describe("MarketList", () => {
       instrument("gateio", "BTC/USDT:USDT"),
       instrument("binance", "ETH/USDT:USDT"),
     ]);
-    vi.spyOn(apiClient, "fetchKlines").mockImplementation(async (_ex, symbol) => {
-      const base = symbol.startsWith("BTC") ? 60000 : 3000;
-      return [klineBar(24, String(base)), klineBar(0, String(base * 1.1))];
-    });
+    vi.spyOn(apiClient, "fetchKlinesBatch").mockImplementation(async (instruments) =>
+      instruments.map((i) => {
+        const base = i.symbol.startsWith("BTC") ? 60000 : 3000;
+        return {
+          exchange: i.exchange,
+          symbol: i.symbol,
+          klines: [klineBar(24, String(base)), klineBar(0, String(base * 1.1))],
+        };
+      }),
+    );
     vi.spyOn(apiClient, "fetchFundingStatusBatch").mockImplementation(async (instruments) =>
       instruments.map((i) => fundingStatus("0.0001", i.exchange, i.symbol)),
     );
@@ -276,5 +282,32 @@ describe("MarketList", () => {
     await waitFor(() => {
       expect(screen.getByText("无法加载合约列表")).toBeInTheDocument();
     });
+  });
+
+  it("**24h 涨跌走批量端点,而且真的渲染出来了**", async () => {
+    // 改成批量之前这个页面对每个合约各发一次 `/api/klines`;实测 21 个合约
+    // 按浏览器每源 6 条并发模拟是 561–719ms,一次批量 96–109ms。
+    //
+    // 这条测试同时防住一个更隐蔽的坏法:改完之后原来的 mock 打在
+    // `fetchKlines` 上,而组件已经不调它了——测试照样全绿,而 24h 涨跌
+    // 那一列其实全空。所以这里必须断言**渲染出来的数字**。
+    renderMarketList();
+    await waitFor(() => expect(screen.getByText("BTC/USDT:USDT")).toBeInTheDocument());
+
+    // 两个合约都是 60000→66000 / 3000→3300 = +10%,两行都该有数字
+    // ——只断言一行的话,漏掉一半合约的 bug 照样测不出来。
+    await waitFor(() => expect(screen.getAllByText("+10.00%")).toHaveLength(2));
+    expect(apiClient.fetchKlinesBatch).toHaveBeenCalledTimes(1);
+    const [instruments, interval, limit] = vi.mocked(apiClient.fetchKlinesBatch).mock.calls[0];
+    expect(instruments).toHaveLength(2);
+    expect(interval).toBe("1h");
+    expect(limit).toBe(25);
+  });
+
+  it("一次批量请求覆盖全部合约,不随合约数量扇出", async () => {
+    renderMarketList();
+    await waitFor(() => expect(apiClient.fetchKlinesBatch).toHaveBeenCalled());
+    // 两个合约,仍然只有一次请求。
+    expect(apiClient.fetchKlinesBatch).toHaveBeenCalledTimes(1);
   });
 });

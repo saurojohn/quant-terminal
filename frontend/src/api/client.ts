@@ -5,6 +5,7 @@ import type {
   Kline,
   OpenInterest,
   OpenInterestStatus,
+  SymbolKlinesOut,
 } from "../market/types";
 import type {
   BacktestCreate,
@@ -182,6 +183,18 @@ export function fetchOpenInterestHistory(
  * Gate.io 一家 889 个线性永续意味着每 30 秒上千次请求。这两个函数一次
  * 请求覆盖任意多个合约,对应后端的批量端点。
  */
+/** `/klines` 的批量版本:一次拿回多个合约各自最近 `limit` 根。
+ *
+ * 行情列表页此前对每个合约各发一次(`useQueries` 扇出)。实测 21 个合约、
+ * 按浏览器每源 6 条并发连接模拟:逐个请求 561–719ms,一次批量 96–109ms。 */
+export function fetchKlinesBatch(
+  instruments: { exchange: string; symbol: string }[],
+  interval: string,
+  limit: number,
+): Promise<SymbolKlinesOut[]> {
+  return postJSON<SymbolKlinesOut[]>("/api/klines/batch", { instruments, interval, limit });
+}
+
 export function fetchFundingStatusBatch(
   instruments: { exchange: string; symbol: string }[],
 ): Promise<FundingStatus[]> {

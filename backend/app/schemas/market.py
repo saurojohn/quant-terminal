@@ -9,7 +9,7 @@ float 再转字符串(`Decimal('0.1') → 0.1 → "0.1"`看似无害,但对价�
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 
@@ -50,6 +50,11 @@ class InstrumentOut(BaseModel):
 
 
 class KlineOut(BaseModel):
+    # `/klines` 那条 GET 直接 `return klines`(domain dataclass),由 FastAPI
+    # 的 response_model 转换;批量端点要在 Python 里自己构造嵌套模型,
+    # 那条路径不走 response_model 的宽松转换,所以这里显式开 from_attributes。
+    model_config = ConfigDict(from_attributes=True)
+
     open_time: datetime
     open: Decimal
     high: Decimal
@@ -58,6 +63,23 @@ class KlineOut(BaseModel):
     volume: Decimal
     quote_volume: Decimal
     trades: int
+
+
+class KlineBatchRequest(InstrumentBatchRequest):
+    """行情列表页要给当前展示的**全部**合约各取最近若干根 K 线算 24h 涨跌。
+
+    与 `/funding-status/batch` 同一个理由,也是同一个教训:那次已经把资金费
+    改成批量了,`daily-stats` 这一路却留在了逐个请求的老路上。
+    """
+
+    interval: str
+    limit: int = Field(ge=1, le=1000)
+
+
+class SymbolKlinesOut(BaseModel):
+    exchange: str
+    symbol: str
+    klines: list[KlineOut]
 
 
 class FundingRateOut(BaseModel):

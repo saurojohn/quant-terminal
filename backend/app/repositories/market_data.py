@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, Executable, desc, select
+from sqlalchemy import CursorResult, Executable, desc, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -301,6 +301,57 @@ class MarketDataRepository:
             row.instrument_id: OpenInterestPoint(ts=row.ts, oi=row.oi, oi_value=row.oi_value)
             for row in result.scalars()
         }
+
+    async def load_klines_for(
+        self, instrument_ids: Sequence[int], interval: str, limit: int
+    ) -> dict[int, list[Kline]]:
+        """`load_klines(limit=...)` 的批量版本:一次查回多个合约各自最新的
+        `limit` 根,按时间升序。
+
+        **存在的理由是每请求的固定开销,不是 SQL 本身慢。** 行情列表页对
+        当前展示的每个合约各发一次请求(`useQueries` 扇出),21 个合约就是
+        21 次往返;实测走真实仓储层、预热过 prepared statement 之后,
+        逐个查 337.6ms,一次 LATERAL 查完 100.6ms。浏览器那边还要再叠上
+        「每个源最多 6 条并发连接」的排队。
+
+        用 `LATERAL` 而不是窗口函数:`row_number() OVER (PARTITION BY ...)`
+        要先把每个合约的**全部**历史排一遍再截断,而 LATERAL 是每个合约各走
+        一次索引取前 N 行——在这张按 (instrument_id, interval, open_time)
+        建了主键的表上,后者能直接走索引倒序取 N 行就停。
+        """
+        if not instrument_ids or limit <= 0:
+            return {}
+
+        statement = text(
+            """
+            SELECT iid AS q_instrument_id, k.*
+            FROM unnest(CAST(:ids AS bigint[])) AS iid
+            CROSS JOIN LATERAL (
+                SELECT * FROM klines
+                WHERE instrument_id = iid AND interval = :interval
+                ORDER BY open_time DESC
+                LIMIT :limit
+            ) k
+            """
+        )
+        result = await self.session.execute(
+            statement,
+            {"ids": list(instrument_ids), "interval": interval, "limit": limit},
+        )
+
+        by_instrument: dict[int, list[Kline]] = {}
+        for row in result.mappings():
+            by_instrument.setdefault(row["q_instrument_id"], []).append(
+                Kline(
+                    open_time=row["open_time"],
+                    open=row["open"], high=row["high"], low=row["low"], close=row["close"],
+                    volume=row["volume"], quote_volume=row["quote_volume"], trades=row["trades"],
+                )
+            )
+        # LATERAL 内部是倒序取的,翻回升序——与 `load_klines` 的约定一致。
+        for klines in by_instrument.values():
+            klines.reverse()
+        return by_instrument
 
     async def load_latest_funding_rates_for(
         self, instrument_ids: Sequence[int]

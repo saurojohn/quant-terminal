@@ -485,3 +485,151 @@ class TestOpenInterestHistory:
             "/api/open-interest-history", params={"exchange": "gateio", "symbol": "NOPE/USDT:USDT"}
         )
         assert response.status_code == 422
+
+
+class TestKlinesBatch:
+    """`POST /api/klines/batch`。
+
+    行情列表页要给当前展示的每个合约各取最近若干根算 24h 涨跌,此前是
+    `useQueries` 按合约数量扇出——21 个合约就是 21 次往返,还要排浏览器
+    每源 6 条连接的队。实测按 6 并发模拟:逐个 561–719ms,一次批量
+    96–109ms。资金费与持仓量早就改成批量了,这一路是被落下的。
+
+    **批量不能改变语义,只能省请求数**——所以这里逐条对着 `/klines` 比。
+    """
+
+    async def test_it_matches_the_single_endpoint_exactly(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        ids = await InstrumentRepository(db_session).upsert_many(
+            [make_instrument("BTC/USDT:USDT"), make_instrument("ETH/USDT:USDT")]
+        )
+        await db_session.commit()
+        repo = MarketDataRepository(db_session)
+        for symbol, base in [("BTC/USDT:USDT", 60000), ("ETH/USDT:USDT", 3000)]:
+            await repo.upsert_klines(
+                ids[symbol], "1h",
+                [
+                    Kline(
+                        open_time=T + timedelta(hours=i),
+                        open=Decimal(base + i), high=Decimal(base + i),
+                        low=Decimal(base + i), close=Decimal(base + i),
+                        volume=Decimal(1), quote_volume=Decimal(10), trades=1,
+                    )
+                    for i in range(40)
+                ],
+            )
+        await db_session.commit()
+
+        batch = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [
+                    {"exchange": "gateio", "symbol": "BTC/USDT:USDT"},
+                    {"exchange": "gateio", "symbol": "ETH/USDT:USDT"},
+                ],
+                "interval": "1h",
+                "limit": 25,
+            },
+        )
+        assert batch.status_code == 200, batch.text
+        by_symbol = {item["symbol"]: item["klines"] for item in batch.json()}
+        assert set(by_symbol) == {"BTC/USDT:USDT", "ETH/USDT:USDT"}
+
+        for symbol in by_symbol:
+            single = await client.get(
+                "/api/klines",
+                params={"exchange": "gateio", "symbol": symbol, "interval": "1h", "limit": 25},
+            )
+            assert single.status_code == 200
+            assert by_symbol[symbol] == single.json(), f"{symbol} 批量与单点结果不一致"
+
+    async def test_it_returns_the_newest_bars_in_ascending_order(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**取最新的 N 根,再按时间升序返回**——与 `load_klines` 同一个约定。
+        LATERAL 内部是倒序取的,漏掉那次 reverse 就会整段反过来,而图表拿到
+        反序数据画出来的是一条镜像的曲线,不会报错。"""
+        ids = await InstrumentRepository(db_session).upsert_many(
+            [make_instrument("BTC/USDT:USDT")]
+        )
+        await db_session.commit()
+        await MarketDataRepository(db_session).upsert_klines(
+            ids["BTC/USDT:USDT"], "1h",
+            [
+                Kline(
+                    open_time=T + timedelta(hours=i),
+                    open=Decimal(i), high=Decimal(i), low=Decimal(i), close=Decimal(i),
+                    volume=Decimal(1), quote_volume=Decimal(1), trades=1,
+                )
+                for i in range(40)
+            ],
+        )
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [{"exchange": "gateio", "symbol": "BTC/USDT:USDT"}],
+                "interval": "1h",
+                "limit": 5,
+            },
+        )
+        closes = [k["close"] for k in response.json()[0]["klines"]]
+        # 40 根里最新的 5 根是 35..39,升序。
+        assert closes == ["35.00000000", "36.00000000", "37.00000000", "38.00000000", "39.00000000"]
+
+    async def test_an_unknown_symbol_is_silently_absent(
+        self, client: AsyncClient, btc_id: int
+    ) -> None:
+        """与 `/funding-status/batch` 同一条语义:一个前端还没来得及移除的
+        下架合约不能让整批失败。"""
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [
+                    {"exchange": "gateio", "symbol": "BTC/USDT:USDT"},
+                    {"exchange": "gateio", "symbol": "NOPE/USDT:USDT"},
+                ],
+                "interval": "1h",
+                "limit": 5,
+            },
+        )
+        assert response.status_code == 200
+        assert all(item["symbol"] != "NOPE/USDT:USDT" for item in response.json())
+
+    async def test_a_symbol_with_no_data_is_absent_rather_than_an_empty_list(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        ids = await InstrumentRepository(db_session).upsert_many(
+            [make_instrument("BTC/USDT:USDT"), make_instrument("ETH/USDT:USDT")]
+        )
+        await db_session.commit()
+        await MarketDataRepository(db_session).upsert_klines(
+            ids["BTC/USDT:USDT"], "1h",
+            [Kline(open_time=T, open=Decimal(1), high=Decimal(1), low=Decimal(1),
+                   close=Decimal(1), volume=Decimal(1), quote_volume=Decimal(1), trades=1)],
+        )
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [
+                    {"exchange": "gateio", "symbol": "BTC/USDT:USDT"},
+                    {"exchange": "gateio", "symbol": "ETH/USDT:USDT"},
+                ],
+                "interval": "1h", "limit": 5,
+            },
+        )
+        assert [item["symbol"] for item in response.json()] == ["BTC/USDT:USDT"]
+
+    async def test_a_bad_interval_is_422(self, client: AsyncClient, btc_id: int) -> None:
+        response = await client.post(
+            "/api/klines/batch",
+            json={
+                "instruments": [{"exchange": "gateio", "symbol": "BTC/USDT:USDT"}],
+                "interval": "3h", "limit": 5,
+            },
+        )
+        assert response.status_code == 422

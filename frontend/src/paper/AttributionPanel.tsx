@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { fetchAttribution } from "../api/client";
 import { money } from "./format";
 import type { AttributionOut } from "./types";
@@ -51,8 +52,9 @@ export function AttributionPanel({ accountId }: { accountId: number }) {
   const query = useQuery({
     queryKey: ["attribution", accountId],
     queryFn: () => fetchAttribution(accountId, 30),
-    refetchInterval: 60_000,
+    refetchInterval: useVisibleRefetchInterval(60_000),
   });
+  useRefetchOnBecomingVisible(query.refetch);
 
   if (query.isLoading) return <p className="attribution-status">正在加载盈亏归因…</p>;
   if (query.isError || query.data === undefined) {

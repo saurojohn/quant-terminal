@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acknowledgeReconciliationBreak, fetchReconciliationBreaks } from "../api/client";
 import { num } from "./format";
@@ -88,8 +89,9 @@ export function ReconciliationPanel({ accountId }: { accountId: number }) {
   const query = useQuery({
     queryKey: ["reconciliation-breaks", accountId, showResolved],
     queryFn: () => fetchReconciliationBreaks(accountId, !showResolved),
-    refetchInterval: 60_000,
+    refetchInterval: useVisibleRefetchInterval(60_000),
   });
+  useRefetchOnBecomingVisible(query.refetch);
 
   const invalidate = () =>
     void queryClient.invalidateQueries({ queryKey: ["reconciliation-breaks", accountId] });

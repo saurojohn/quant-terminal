@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, fetchPaperAccount } from "../api/client";
 import { usePaperAccountStore } from "./accountStore";
@@ -36,7 +37,7 @@ export function PaperPanel() {
     // 下单/成交/资金费结算都会改变账户总览,轮询给个保守的兜底——真正
     // 的实时更新走 WS(Task 25b 接入持仓表时一起做),这里先保证不看着一份
     // 长期过期的数字。
-    refetchInterval: 5000,
+    refetchInterval: useVisibleRefetchInterval(5000),
     // TanStack Query 默认后台标签页暂停 refetchInterval(省电)——与
     // Task 22a 的 BacktestForm 是同一个坑,真实浏览器验证时发现的:自动化
     // 标签页长期处于 `document.visibilityState === "hidden"`,账户总览
@@ -53,6 +54,7 @@ export function PaperPanel() {
     // 关掉重试从根上绕开这整条路径,不用继续跟 `networkMode` 的细节纠缠。
     retry: false,
   });
+  useRefetchOnBecomingVisible(accountQuery.refetch);
 
   // 404 只有一种含义:存的账户 id 已经不存在了(比如手动清过库,或者
   // 切换到另一个用户后这个 account_id 不再属于当前用户——Task 32 加了

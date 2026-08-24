@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { fetchPaperFunding } from "../api/client";
 import { num, pct } from "./format";
 import { QueryStatus } from "../shell/QueryStatus";
@@ -8,9 +9,10 @@ export function FundingHistoryTable({ accountId }: { accountId: number }) {
   const fundingQuery = useQuery({
     queryKey: ["paper-funding", accountId],
     queryFn: () => fetchPaperFunding(accountId),
-    refetchInterval: 30_000,
+    refetchInterval: useVisibleRefetchInterval(30_000),
     refetchIntervalInBackground: true,
   });
+  useRefetchOnBecomingVisible(fundingQuery.refetch);
 
   const payments = fundingQuery.data ?? [];
 

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { fetchPaperFills } from "../api/client";
 import { num } from "./format";
 import { FillsExportButton } from "./FillsExportButton";
@@ -9,9 +10,10 @@ export function FillsHistoryTable({ accountId }: { accountId: number }) {
   const fillsQuery = useQuery({
     queryKey: ["paper-fills", accountId],
     queryFn: () => fetchPaperFills(accountId),
-    refetchInterval: 10_000,
+    refetchInterval: useVisibleRefetchInterval(10_000),
     refetchIntervalInBackground: true,
   });
+  useRefetchOnBecomingVisible(fillsQuery.refetch);
 
   const fills = fillsQuery.data ?? [];
 

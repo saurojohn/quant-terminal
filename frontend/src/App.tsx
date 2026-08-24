@@ -16,6 +16,7 @@ import { usePaperAccountStore } from "./paper/accountStore";
 import { formatSymbolKey, parseSymbolKey, VIEWS, type View } from "./shell/route";
 import { useRoute } from "./shell/useRoute";
 import { PanelBoundary } from "./shell/PanelBoundary";
+import { PanelVisible } from "./shell/PanelVisibility";
 import { useStalenessTick } from "./shell/useStalenessTick";
 import { useAuthStore } from "./auth/authStore";
 import { LoginPage } from "./auth/LoginPage";
@@ -188,50 +189,64 @@ function App() {
             各自的表单草稿/展开状态才不会在来回切换时丢掉(Task 31 验收标准)。*/}
         <div className="shell-content">
           <div className={viewClassName("market", view)}>
-            <PanelBoundary name="行情列表">
-              <MarketList
-                onSelect={(exchange, symbol) => selectInstrument(exchange, symbol)}
-                selected={selected}
-              />
-            </PanelBoundary>
-            {selected && (
-              // 图表单独包一层:K 线渲染依赖第三方绘图库,它挂掉不该把
-              // 旁边的行情列表一起带走。
-              <PanelBoundary name="K 线图">
-                <KlineChart key={`${selected.exchange}:${selected.symbol}`} {...selected} />
+            <PanelVisible visible={view === "market"}>
+              <PanelBoundary name="行情列表">
+                <MarketList
+                  onSelect={(exchange, symbol) => selectInstrument(exchange, symbol)}
+                  selected={selected}
+                />
               </PanelBoundary>
-            )}
+              {selected && (
+                // 图表单独包一层:K 线渲染依赖第三方绘图库,它挂掉不该把
+                // 旁边的行情列表一起带走。
+                <PanelBoundary name="K 线图">
+                  <KlineChart key={`${selected.exchange}:${selected.symbol}`} {...selected} />
+                </PanelBoundary>
+              )}
+            </PanelVisible>
           </div>
 
           <div className={viewClassName("backtest", view)}>
-            <PanelBoundary name="回测"><BacktestPanel /></PanelBoundary>
+            <PanelVisible visible={view === "backtest"}>
+              <PanelBoundary name="回测"><BacktestPanel /></PanelBoundary>
+            </PanelVisible>
           </div>
 
           <div className={viewClassName("paper", view)}>
-            <PanelBoundary name="模拟盘"><PaperPanel /></PanelBoundary>
+            <PanelVisible visible={view === "paper"}>
+              <PanelBoundary name="模拟盘"><PaperPanel /></PanelBoundary>
+            </PanelVisible>
           </div>
 
           <div className={viewClassName("universe", view)}>
-            <PanelBoundary name="标的池"><UniversePanel /></PanelBoundary>
+            <PanelVisible visible={view === "universe"}>
+              <PanelBoundary name="标的池"><UniversePanel /></PanelBoundary>
+            </PanelVisible>
           </div>
 
           <div className={viewClassName("screener", view)}>
-            <PanelBoundary name="选股">
-              <ScreenerPanel
-                onSelectSymbol={(exchange, symbol) => {
-                  selectInstrument(exchange, symbol);
-                  setView("market");
-                }}
-              />
-            </PanelBoundary>
+            <PanelVisible visible={view === "screener"}>
+              <PanelBoundary name="选股">
+                <ScreenerPanel
+                  onSelectSymbol={(exchange, symbol) => {
+                    selectInstrument(exchange, symbol);
+                    setView("market");
+                  }}
+                />
+              </PanelBoundary>
+            </PanelVisible>
           </div>
 
           <div className={viewClassName("factor", view)}>
-            <PanelBoundary name="因子分析"><FactorEvalPanel /></PanelBoundary>
+            <PanelVisible visible={view === "factor"}>
+              <PanelBoundary name="因子分析"><FactorEvalPanel /></PanelBoundary>
+            </PanelVisible>
           </div>
 
           <div className={viewClassName("models", view)}>
-            <PanelBoundary name="模型"><ModelsPanel /></PanelBoundary>
+            <PanelVisible visible={view === "models"}>
+              <PanelBoundary name="模型"><ModelsPanel /></PanelBoundary>
+            </PanelVisible>
           </div>
         </div>
       </div>

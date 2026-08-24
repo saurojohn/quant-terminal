@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { fetchEquityHistory } from "../api/client";
 import { LineChart } from "../factor/LineChart";
 import { summarize, toEquitySeries } from "./equityData";
@@ -23,8 +24,9 @@ export function EquityCurve({ accountId }: { accountId: number }) {
   const query = useQuery({
     queryKey: ["equity-history", accountId],
     queryFn: () => fetchEquityHistory(accountId, 30),
-    refetchInterval: 60_000,
+    refetchInterval: useVisibleRefetchInterval(60_000),
   });
+  useRefetchOnBecomingVisible(query.refetch);
 
   if (query.isLoading) return <p className="equity-curve-status">正在加载净值曲线…</p>;
   if (query.isError) {

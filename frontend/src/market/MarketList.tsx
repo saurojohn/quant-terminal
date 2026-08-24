@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRefetchOnBecomingVisible, useVisibleRefetchInterval } from "../shell/usePanelVisibility";
 import { useQuery } from "@tanstack/react-query";
 import {
   fetchFundingStatusBatch,
@@ -60,8 +61,9 @@ export function MarketList({
   const instrumentsQuery = useQuery({
     queryKey: ["instruments", "trading"],
     queryFn: () => fetchInstruments({ status: "trading" }),
-    refetchInterval: 60_000,
+    refetchInterval: useVisibleRefetchInterval(60_000),
   });
+  useRefetchOnBecomingVisible(instrumentsQuery.refetch);
   const instruments = useMemo(() => instrumentsQuery.data ?? [], [instrumentsQuery.data]);
 
   useMarketSocket(instruments);
@@ -91,8 +93,9 @@ export function MarketList({
     queryKey: ["daily-stats-batch", instrumentKeys],
     queryFn: () => fetchKlinesBatch(instrumentRefs, "1h", KLINE_LOOKBACK),
     enabled: instrumentRefs.length > 0,
-    refetchInterval: 60_000,
+    refetchInterval: useVisibleRefetchInterval(60_000),
   });
+  useRefetchOnBecomingVisible(dailyStatsQuery.refetch);
 
   const statsByKey = useMemo(() => {
     const map = new Map<string, DailyStats>();
@@ -106,8 +109,9 @@ export function MarketList({
     queryKey: ["funding-status-batch", instrumentKeys],
     queryFn: () => fetchFundingStatusBatch(instrumentRefs),
     enabled: instrumentRefs.length > 0,
-    refetchInterval: 30_000,
+    refetchInterval: useVisibleRefetchInterval(30_000),
   });
+  useRefetchOnBecomingVisible(fundingStatusQuery.refetch);
   const fundingByKey = useMemo(() => {
     const map = new Map<string, FundingStatus>();
     for (const item of fundingStatusQuery.data ?? []) {
@@ -120,8 +124,9 @@ export function MarketList({
     queryKey: ["open-interest-batch", instrumentKeys],
     queryFn: () => fetchOpenInterestBatch(instrumentRefs),
     enabled: instrumentRefs.length > 0,
-    refetchInterval: 30_000,
+    refetchInterval: useVisibleRefetchInterval(30_000),
   });
+  useRefetchOnBecomingVisible(openInterestQuery.refetch);
   const openInterestByKey = useMemo(() => {
     const map = new Map<string, OpenInterestStatus>();
     for (const item of openInterestQuery.data ?? []) {

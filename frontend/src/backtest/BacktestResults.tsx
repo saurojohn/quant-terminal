@@ -1,6 +1,9 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktest } from "../api/client";
 import { AttributionChart } from "./AttributionChart";
+import { BENCHMARK_LABEL, benchmarkEquityCurve, fetchBenchmarkKlines } from "./benchmark";
+import { curveMetrics } from "./curveMetrics";
 import { EquityChart } from "./EquityChart";
 import { FillsTable } from "./FillsTable";
 import { PerformanceCards } from "./PerformanceCards";
@@ -20,6 +23,30 @@ export function BacktestResults({ runId, onBack }: { runId: number; onBack?: () 
     queryKey: ["backtest", runId],
     queryFn: () => fetchBacktest(runId),
   });
+
+  // 与 `EquityChart` 用同一个 queryKey —— React Query 去重并共用缓存,
+  // 不会因为多显示几个基准数字就再拉一遍几千根 K 线。
+  const points = query.data?.result?.equity_curve.points;
+  const start = points?.[0]?.ts;
+  const end = points?.[points.length - 1]?.ts;
+  const exchange = paramString(query.data?.params ?? {}, "exchange", "gateio");
+  const interval = paramString(query.data?.params ?? {}, "interval", "1h");
+
+  const benchmarkQuery = useQuery({
+    queryKey: ["benchmark", exchange, interval, start, end],
+    queryFn: () => fetchBenchmarkKlines(exchange, interval, start as string, end as string),
+    enabled: start !== undefined && end !== undefined,
+  });
+
+  const benchmarkMetrics = useMemo(() => {
+    if (points === undefined || benchmarkQuery.data === undefined) return null;
+    const curve = benchmarkEquityCurve(
+      points,
+      benchmarkQuery.data.klines,
+      Number(query.data?.initial_capital ?? 0),
+    );
+    return curveMetrics(curve);
+  }, [points, benchmarkQuery.data, query.data?.initial_capital]);
 
   if (query.isLoading) {
     return <p className="backtest-results-status">正在加载回测结果…</p>;
@@ -53,7 +80,14 @@ export function BacktestResults({ runId, onBack }: { runId: number; onBack?: () 
         <>
           <section>
             <h3>绩效指标</h3>
-            <PerformanceCards report={run.result.metrics} />
+            {/* 复用 `EquityChart` 那条查询的同一个 queryKey —— React Query
+                会去重并共用缓存,不会因为多显示几个基准数字而再拉一遍
+                几千根 K 线。 */}
+            <PerformanceCards
+              report={run.result.metrics}
+              benchmark={benchmarkMetrics}
+              benchmarkLabel={BENCHMARK_LABEL}
+            />
           </section>
 
           {run.result.metrics.attribution && (

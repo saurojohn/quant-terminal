@@ -5,6 +5,10 @@ import type { Kline } from "../market/types";
 import type { EquityPointOut } from "./types";
 
 const BENCHMARK_SYMBOL = "BTC/USDT:USDT";
+/** 卡片上标注基准是谁用的短标签。**基准标的目前是写死的**——资金费率套利
+ * 这类策略的合理基准根本不是 BTC,把它做成回测配置的一个字段是下一步,
+ * 但在那之前至少要让读的人看见现在比的是什么。 */
+export const BENCHMARK_LABEL = "持有 BTC";
 /** 单页最多能拿 5000 根(后端 `MAX_KLINE_LIMIT`)。真实回测样本点数可能
  * 超过这个数(实测一年期 1h 窗口有 9000+ 点),所以要分页往回拉,而不是
  * 拿一页就当作拿到了全部——`load_klines` 在 `start`+`limit` 同时给定时
@@ -69,13 +73,33 @@ export function alignBenchmarkToEquityCurve(
   klines: Kline[],
   initialCapital: number,
 ): LinePoint[] {
+  return benchmarkEquityCurve(points, klines, initialCapital).map((p) => ({
+    time: toChartTime(p.ts),
+    value: p.equity,
+  }));
+}
+
+/** 与 `alignBenchmarkToEquityCurve` 同一份对齐,但**保留原始时间戳**。
+ *
+ * 画图只需要图表时间(一个数字),而算年化/夏普要真实的采样间隔——
+ * `periods_per_year` 是从时间戳自己推出来的(后端刻意不写死"一年 252 天",
+ * 因为加密 7×24 不休市、而且本系统支持 1m 到 1d 任意周期)。
+ *
+ * 另外两者的长度可能不同:基准历史还没开始的那些采样点会被跳过。所以
+ * 指标必须从这份带时间戳的序列算,不能拿权益曲线的时间戳去配图表点。
+ */
+export function benchmarkEquityCurve(
+  points: EquityPointOut[],
+  klines: Kline[],
+  initialCapital: number,
+): { ts: string; equity: number }[] {
   if (klines.length === 0 || points.length === 0) return [];
 
   const sorted = [...klines].sort((a, b) => a.open_time.localeCompare(b.open_time));
   const firstClose = Number(sorted[0].close);
   if (!(firstClose > 0)) return [];
 
-  const result: LinePoint[] = [];
+  const result: { ts: string; equity: number }[] = [];
   let cursor = 0;
   for (const point of points) {
     while (cursor + 1 < sorted.length && sorted[cursor + 1].open_time <= point.ts) {
@@ -83,10 +107,7 @@ export function alignBenchmarkToEquityCurve(
     }
     if (sorted[cursor].open_time > point.ts) continue; // 基准历史还没开始
     const close = Number(sorted[cursor].close);
-    result.push({
-      time: toChartTime(point.ts),
-      value: initialCapital * (close / firstClose),
-    });
+    result.push({ ts: point.ts, equity: initialCapital * (close / firstClose) });
   }
   return result;
 }

@@ -16,9 +16,11 @@ fixture,不经过 `run_backtest()` 那层——`run_backtest` 自己会用
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.backtests import _session
@@ -26,13 +28,14 @@ from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument, MarginTier
 from app.domain.market_data import Kline
 from app.main import app
-from app.models.strategy import BacktestStatus
+from app.models.strategy import BacktestRun, BacktestStatus
 from app.repositories.backtest import BacktestRunRepository
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.strategy import StrategyRepository, seed_builtin_strategies
 from app.repositories.universe import UniverseRepository
 from app.scripts.seed import seed_default_user
+from app.services.sweep_grid import WINDOW_AXIS
 from app.worker import BacktestDataError, _execute
 
 #: 用于"这个资源不属于我"类测试的哨兵 id。真正的默认用户 id 由
@@ -839,3 +842,143 @@ class TestCostSweep:
         response = await client.post("/api/backtest-sweeps", json=body)
         assert response.status_code == 422
         assert "initial_capital" in response.text
+
+
+class TestWindowSweep:
+    """多窗口样本外:同一份配置在若干段互不重叠的区间上各跑一次。"""
+
+    async def _body(self, db_session: AsyncSession, **extra: object) -> dict:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        return {
+            "name": "oos-sweep",
+            "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio",
+            "symbols": [BTC],
+            "interval": "1h",
+            "start": "2025-01-01T00:00:00Z",
+            "end": "2026-01-01T00:00:00Z",
+            "initial_capital": "100000",
+            "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20, 40]},
+            **extra,
+        }
+
+    async def test_each_window_run_gets_its_own_start_and_end(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**这是整件事的要害。** 每段必须用自己的区间落库;都用 `body.start`
+        /`body.end` 的话,三段跑的是同一段历史,表上却标着三个不同的窗口——
+        它会显示成"每一段都稳",而实际上根本没有分段。"""
+        body = await self._body(db_session, window_count=3)
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201, response.text
+        sweep_id = response.json()["id"]
+        assert response.json()["total_points"] == 6  # 2 个 lookback × 3 段
+
+        runs = list(
+            (
+                await db_session.execute(
+                    select(BacktestRun)
+                    .where(BacktestRun.sweep_id == sweep_id)
+                    .order_by(BacktestRun.id)
+                )
+            ).scalars()
+        )
+        spans = {(r.start, r.end) for r in runs}
+        assert len(spans) == 3, "六个 run 应该只有三种区间(每种被两个 lookback 用)"
+
+        ordered = sorted(spans)
+        assert ordered[0][0] == datetime(2025, 1, 1, tzinfo=UTC)
+        assert ordered[-1][1] == datetime(2026, 1, 1, tzinfo=UTC)
+        # 相邻两段不能共用边界那根 bar —— 自称样本外的东西不该有重叠样本。
+        for (_, prev_end), (next_start, _) in pairwise(ordered):
+            assert prev_end < next_start
+
+    async def test_the_window_column_shows_up_in_the_grid_and_in_every_point(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(db_session, window_count=2)
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+
+        detail = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()
+        assert len(detail["grid"]["window"]) == 2
+        labels = {p["params"]["window"] for p in detail["points"]}
+        assert labels == set(detail["grid"]["window"])
+        assert all(lb.startswith(("1/2 ", "2/2 ")) for lb in labels)
+
+    async def test_a_single_window_is_byte_identical_to_not_using_the_feature(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """默认值必须什么都不改:没有窗口列,`params` 里没有多出来的键,
+        区间还是原来那一段。"""
+        body = await self._body(db_session, window_count=1)
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+
+        detail = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()
+        assert "window" not in detail["grid"]
+        assert all("window" not in p["params"] for p in detail["points"])
+
+        runs = list(
+            (
+                await db_session.execute(
+                    select(BacktestRun).where(BacktestRun.sweep_id == sweep_id)
+                )
+            ).scalars()
+        )
+        assert {(r.start, r.end) for r in runs} == {
+            (datetime(2025, 1, 1, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC))
+        }
+        assert all(WINDOW_AXIS not in r.params for r in runs)
+
+    async def test_windows_multiply_with_the_cost_grid_against_the_same_cap(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        # 2 个 lookback × 2 档滑点 × 3 段 = 12 个点,三条轴一起相乘。
+        body = await self._body(
+            db_session, window_count=3, cost_grid={"slippage.bps": ["5", "20"]}
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201, response.text
+        assert response.json()["total_points"] == 12
+
+    async def test_the_cap_counts_the_product_not_each_axis_separately(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        # 8 × 4 × 6 = 192 > 64。三条轴分开看没有一条超限。
+        body = await self._body(
+            db_session,
+            window_count=6,
+            grid={"lookback": [5, 10, 20, 40, 60, 80, 100, 120]},
+            cost_grid={"slippage.bps": ["0", "5", "10", "20"]},
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "192" in response.json()["detail"]
+
+    async def test_it_refuses_windows_too_short_to_warm_up_in(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(
+            db_session, window_count=6, end="2025-01-20T00:00:00Z"
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "预热" in response.json()["detail"]
+
+    async def test_a_strategy_param_named_window_is_rejected_not_silently_shadowed(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """今天没有哪个策略有叫 window 的参数,但真加了一个又恰好被扫,
+        那一列会显示成窗口标签而列名还写着参数名——在表上完全看不出来。"""
+        body = await self._body(
+            db_session, window_count=3, grid={"lookback": [20], "window": [1, 2]}
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "同名" in response.json()["detail"]

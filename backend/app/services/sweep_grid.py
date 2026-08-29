@@ -12,6 +12,7 @@
 扫描更诚实,不会让"这一格是哪个杠杆"混进策略参数表里。
 """
 
+from datetime import datetime, timedelta
 from itertools import product
 from typing import Any
 
@@ -130,3 +131,92 @@ def _dedupe(values: list[Any]) -> list[Any]:
         if value not in out:
             out.append(value)
     return out
+
+
+MAX_SWEEP_WINDOWS = 12
+"""一次扫描最多切成几个样本外窗口。
+
+上限比 `MAX_SWEEP_POINTS` 小得多,理由不是成本而是**统计意义**:把两年切成
+12 段,每段两个月,多数策略在两个月里的样本量已经小到夏普基本是噪声。切得
+越碎,"每一段都赚"看起来越难得,实际上只是越来越像在读随机数。
+"""
+
+
+class SweepWindowError(ValueError):
+    """窗口切分本身不合法(段数越界、区间太短、切完每段装不下几根 bar)。"""
+
+
+def split_windows(
+    start: datetime,
+    end: datetime,
+    count: int,
+    interval_delta: timedelta,
+    *,
+    min_bars_per_window: int = 200,
+) -> list[tuple[datetime, datetime]]:
+    """把 `[start, end]` 等分成 `count` 段**互不重叠**的连续窗口。
+
+    这是"多窗口样本外"的全部数学。它单独存在是因为两件容易写错的事:
+
+    **1. 边界那根 bar 不能属于两段。** `load_klines` 两端都是闭区间
+    (`open_time >= start` 且 `<= end`),照直切出来的 `[a,b]`、`[b,c]` 会
+    共用 `b` 那根 —— 一个自称"样本外"的功能里出现重叠样本,哪怕只有一根,
+    也正好是它最不该犯的错。所以除最后一段外,每段的右端点退一个 `interval`。
+
+    **2. 累积漂移。** 每段都用 `start + i * 段长` 从头算,而不是"上一段的
+    终点 + 段长" —— 后者会把每次除法的余数一路攒到最后一段上。最后一段的
+    右端点直接钉死在 `end`,余数落在那里,而且只落在那里。
+    """
+    if count < 1:
+        raise SweepWindowError(f"窗口数必须为正,收到 {count}")
+    if count > MAX_SWEEP_WINDOWS:
+        raise SweepWindowError(f"窗口数 {count} 超过上限 {MAX_SWEEP_WINDOWS}")
+    if end <= start:
+        raise SweepWindowError("结束时间必须晚于开始时间")
+
+    span = end - start
+    # **不是"能不能切开",是"切完还剩不剩得下一次回测"。** 每段都要重新
+    # 预热(数据从这一段自己的 start 读起,`ctx.history()` 越界返回更短的
+    # 数组),段太短的话每段里真正在交易的部分就只剩个零头,算出来的夏普
+    # 是在量预热期而不是量策略。
+    #
+    # **`count == 1` 时不查。** 这一条约束是"切开"带来的,没切就不该管:
+    # 用它去拦一个整段跑的短区间回测,等于借着新功能给旧路径加了一条新
+    # 门槛——那种区间此前一直能跑,而且用户根本没要求切分。
+    bars_per_window = span // interval_delta // count
+    if count > 1 and bars_per_window < min_bars_per_window:
+        raise SweepWindowError(
+            f"切成 {count} 段后每段只有约 {bars_per_window} 根 bar,"
+            f"少于 {min_bars_per_window} 根——每段都要重新预热,"
+            "这么短的窗口量到的主要是预热期。请缩小段数或拉长区间"
+        )
+
+    step = span / count
+    windows: list[tuple[datetime, datetime]] = []
+    for i in range(count):
+        w_start = start + step * i
+        w_end = end if i == count - 1 else start + step * (i + 1) - interval_delta
+        windows.append((w_start, w_end))
+    return windows
+
+
+def window_label(index: int, count: int, window: tuple[datetime, datetime]) -> str:
+    """结果表那一列里显示的东西。带上序号和区间两样:只有序号看不出这段
+    是什么行情,只有日期在十几行里又对不齐顺序。
+
+    **带上小时不是啰嗦。** 只截到日期的话,实测三段会显示成
+    `…→2025-11-05` / `2025-11-05→…` —— 读起来像是两段共用了一天,而这个
+    功能的全部卖点就是它们不重叠。真实边界是 07:00 与 08:00,差一根 bar;
+    把那一位显示出来,表自己就证明了这件事。
+    """
+    w_start, w_end = window
+    return f"{index + 1}/{count} {w_start:%Y-%m-%d %H:%M}→{w_end:%Y-%m-%d %H:%M}"
+
+
+WINDOW_AXIS = "window"
+"""窗口在 `sweep.grid` / 每个点的 `params` 里用的键。
+
+单独取个名字而不是到处写字面量:前端要靠它认出"这一列是窗口,不是参数",
+好把排序按钮从这一列上拿掉——**按夏普给窗口排序是这个功能唯一真正的误用
+方式**(窗口不是候选项,没有"最好的那一段"这回事)。
+"""

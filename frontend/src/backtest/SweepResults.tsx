@@ -10,6 +10,10 @@ import {
   neighbourhoods,
   sortByWorstNeighbour,
   type Neighbourhood,
+  WINDOW_AXIS,
+  hasWindowAxis,
+  outOfSampleRows,
+  type OutOfSampleRow,
 } from "./sweepGrid";
 import type { SweepPointOut } from "./types";
 import "./SweepResults.css";
@@ -23,6 +27,9 @@ import "./SweepResults.css";
 export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () => void }) {
   const [byNeighbourhood, setByNeighbourhood] = useState(false);
   const [sortKey, setSortKey] = useState<SweepSortKey>("total_return");
+  // 有窗口轴时**默认就进样本外视图**:用户特地把区间切开跑了 N 遍,想看的
+  // 就是这个;把它藏在一个复选框后面等于把这次扫描的产出藏起来。
+  const [outOfSample, setOutOfSample] = useState(true);
 
   const query = useQuery({
     queryKey: ["sweep", sweepId],
@@ -43,11 +50,18 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
 
   const sweep = query.data;
   const paramNames = Object.keys(sweep.grid).sort();
+  const windowed = hasWindowAxis(sweep.grid);
+  const showOutOfSample = windowed && outOfSample;
+  const windowLabels = (sweep.grid[WINDOW_AXIS] ?? []).map(String);
+  const oosRows = showOutOfSample ? outOfSampleRows(sweep.points, sweep.grid, sortKey) : [];
   const stats = neighbourhoods(sweep.points, sweep.grid, sortKey);
   const sorted = byNeighbourhood
     ? sortByWorstNeighbour(sweep.points, sweep.grid, sortKey)
     : sortPoints(sweep.points, sortKey);
-  const bestId = bestPointRunId(sweep.points, sortKey);
+  // **有窗口轴时不评"最好的一格"。** 一格 =(一组参数, 某一段行情),把其中
+  // 一格标绿等于说"这组参数在它表现最好的那段历史上最好"——那正是过拟合
+  // 本身。绿色高亮不只是排序,它是一句断言,而这句断言在分段之后没有意义。
+  const bestId = windowed ? null : bestPointRunId(sweep.points, sortKey);
   const done = sweep.completed_points + sweep.failed_points;
 
   return (
@@ -75,24 +89,51 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
             </option>
           ))}
         </select>
-        <label className="sweep-results-toggle">
-          <input
-            type="checkbox"
-            checked={byNeighbourhood}
-            onChange={(e) => setByNeighbourhood(e.target.checked)}
-          />
-          按邻域最差排序
-        </label>
+        {windowed && (
+          <label className="sweep-results-toggle">
+            <input
+              type="checkbox"
+              checked={outOfSample}
+              onChange={(e) => setOutOfSample(e.target.checked)}
+            />
+            样本外视图
+          </label>
+        )}
+        {!showOutOfSample && (
+          <label className="sweep-results-toggle">
+            <input
+              type="checkbox"
+              checked={byNeighbourhood}
+              onChange={(e) => setByNeighbourhood(e.target.checked)}
+            />
+            按邻域最差排序
+          </label>
+        )}
         <span className="sweep-results-hint">
           换个指标看看第一名还是不是同一格——只盯着收益最高那格调参,调出来的
           多半是过拟合。
-          {" "}
-          <strong>「邻域最差」是挪一格之后还剩多少</strong>:自身 1.8 而两个邻居
-          都只有 0.2,那 1.8 是噪声里的一根刺;三者都在 1.5 上下,这个参数才能用。
-          邻居数少的格(网格边缘)证据也少,所以那一列把数量一起标出来。
+          {/* 邻域那段只在逐格表里说得通:样本外视图根本没有这一列,留着它
+              等于在解释一个屏幕上不存在的东西。 */}
+          {!showOutOfSample && (
+            <>
+              {" "}
+              <strong>「邻域最差」是挪一格之后还剩多少</strong>:自身 1.8 而两个
+              邻居都只有 0.2,那 1.8 是噪声里的一根刺;三者都在 1.5 上下,这个
+              参数才能用。邻居数少的格(网格边缘)证据也少,所以那一列把数量
+              一起标出来。
+            </>
+          )}
         </span>
       </div>
 
+      {showOutOfSample ? (
+        <OutOfSampleTable
+          rows={oosRows}
+          windowLabels={windowLabels}
+          paramNames={paramNames.filter((n) => n !== WINDOW_AXIS)}
+          sortKey={sortKey}
+        />
+      ) : (
       <div className="sweep-results-table-wrap">
         <table className="sweep-results-table">
           <thead>
@@ -121,7 +162,82 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
           </tbody>
         </table>
       </div>
+      )}
     </div>
+  );
+}
+
+/** 逐参数组合一行,逐窗口一列,外加最差窗口。
+ *
+ * **这张表故意不给「最好窗口」排序**,也不按平均排。窗口不是候选项——你不能
+ * 选择在哪段行情里交易,所以"它最好的一段有多好"对决策毫无用处,而它恰好是
+ * 最容易被读成好消息的那个数。表里仍然把最好那段显示出来(和最差摆在一起才
+ * 看得出离散度有多大),但排序只认最差。
+ */
+function OutOfSampleTable({
+  rows,
+  windowLabels,
+  paramNames,
+  sortKey,
+}: {
+  rows: OutOfSampleRow[];
+  windowLabels: string[];
+  paramNames: string[];
+  sortKey: SweepSortKey;
+}) {
+  return (
+    <>
+      <p className="sweep-results-hint sweep-results-oos-hint">
+        一行一组参数,中间几列是它在各段区间上的表现。
+        <strong>只看「最差窗口」那一列</strong>——那是没见过的行情里能指望的下限。
+        几段之间差得越远,说明这组参数越依赖某一段特定行情;
+        「几段为正」是最直白的那个数:3 段里只有 1 段为正的策略,不是"平均还行"。
+      </p>
+      <div className="sweep-results-table-wrap">
+        <table className="sweep-results-table" data-testid="oos-table">
+          <thead>
+            <tr>
+              {paramNames.map((name) => (
+                <th key={name}>{name}</th>
+              ))}
+              {windowLabels.map((label) => (
+                <th key={label} className="sweep-results-window-col">
+                  {label}
+                </th>
+              ))}
+              <th>最差窗口</th>
+              <th>最好窗口</th>
+              <th>几段为正</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} data-testid="oos-row">
+                {paramNames.map((name) => (
+                  <td key={name} className="sweep-results-param">
+                    {String(row.params[name] ?? "—")}
+                  </td>
+                ))}
+                {row.perWindow.map((value, i) => (
+                  <td key={windowLabels[i] ?? i} className="sweep-results-window-col">
+                    {value === null ? "—" : formatValue(value, sortKey)}
+                  </td>
+                ))}
+                <td className="sweep-results-worst" data-testid="oos-worst">
+                  {row.worst === null ? "—" : formatValue(row.worst, sortKey)}
+                </td>
+                <td>{row.best === null ? "—" : formatValue(row.best, sortKey)}</td>
+                <td>
+                  {row.positiveWindows === null
+                    ? "—"
+                    : `${row.positiveWindows}/${row.completedWindows}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

@@ -120,3 +120,144 @@ describe("<SweepResults /> 邻域稳健性", () => {
     expect(cells.filter((t) => t?.includes("(1 邻)")).length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("<SweepResults /> 样本外视图", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function wpoint(
+    runId: number,
+    lookback: number,
+    window: string,
+    sharpe: number,
+  ): SweepPointOut {
+    return {
+      run_id: runId,
+      status: "completed",
+      progress_pct: 100,
+      params: { lookback, window },
+      metrics: {
+        sharpe: String(sharpe),
+        sortino: String(sharpe),
+        calmar: String(sharpe),
+        total_return: "0",
+        drawdown: { max_drawdown: "0.1" },
+      } as never,
+      error: null,
+    };
+  }
+
+  const WINDOWS = ["1/3 2025-01-01→2025-05-02", "2/3 2025-05-03→2025-09-01", "3/3 2025-09-02→2026-01-01"];
+
+  /** A(lookback=20)在一段里 3.0、另一段 -2.0;B(40)三段都是 0.6。 */
+  function windowedSweep(): SweepDetailOut {
+    return {
+      id: 2,
+      name: "oos-sweep",
+      strategy_key: "momentum_rotation",
+      grid: { lookback: [20, 40], window: WINDOWS },
+      created_at: "2026-08-01T00:00:00Z",
+      total_points: 6,
+      completed_points: 6,
+      failed_points: 0,
+      points: [
+        wpoint(1, 20, WINDOWS[0], 3.0),
+        wpoint(2, 20, WINDOWS[1], 2.0),
+        wpoint(3, 20, WINDOWS[2], -2.0),
+        wpoint(4, 40, WINDOWS[0], 0.6),
+        wpoint(5, 40, WINDOWS[1], 0.6),
+        wpoint(6, 40, WINDOWS[2], 0.6),
+      ],
+    };
+  }
+
+  function renderIt() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <SweepResults sweepId={2} onBack={() => {}} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("有窗口轴时**默认就进样本外视图**", async () => {
+    // 用户特地把区间切开跑了 N 遍,想看的就是这个;藏在复选框后面等于把
+    // 这次扫描的产出藏起来。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+    expect(screen.getAllByTestId("oos-row")).toHaveLength(2);
+  });
+
+  it("没有窗口轴时这个视图完全不出现", async () => {
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(sweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByText("test-sweep")).toBeInTheDocument());
+    expect(screen.queryByTestId("oos-table")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/样本外视图/)).not.toBeInTheDocument();
+  });
+
+  it("**按最差窗口排序,不按最好** —— 三段里塌掉一段的那组排在后面", async () => {
+    // 这条是整个视图存在的理由:A 的最好一段(3.0)是 B(0.6)的五倍,
+    // 按任何一种"看起来最亮"的排法 A 都在前面,而它有一整段是 -2.0。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("排序指标"), "sharpe");
+    const worst = screen.getAllByTestId("oos-worst").map((el) => el.textContent);
+    expect(worst).toEqual(["0.6000", "-2.0000"]);
+  });
+
+  it("逐窗口的列按网格顺序排,并且把「几段为正」写出来", async () => {
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByLabelText("排序指标"), "sharpe");
+
+    for (const label of WINDOWS) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    // B 三段全为正,A 只有两段。
+    expect(screen.getByText("3/3")).toBeInTheDocument();
+    expect(screen.getByText("2/3")).toBeInTheDocument();
+  });
+
+  it("样本外视图里不解释一个屏幕上不存在的列", async () => {
+    // 「邻域最差」那段只在逐格表里说得通;它在样本外视图里既没有对应的列,
+    // 讲的又是另一回事(参数邻域 vs 时间分段)。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+    expect(screen.queryByText(/挪一格之后还剩多少/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("样本外视图"));
+    expect(screen.getByText(/挪一格之后还剩多少/)).toBeInTheDocument();
+  });
+
+  it("**有窗口轴时,逐格表不给任何一格标绿**", async () => {
+    // 一格 =(一组参数, 某一段行情)。把其中一格标成"最好"等于说"这组参数
+    // 在它表现最好的那段历史上最好"——那正是过拟合本身。实测屏幕上曾经把
+    // lookback=60 / 窗口 1/3 标成绿色,而这组参数的最差窗口是全场最差。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    const { container } = renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+    await userEvent.click(screen.getByLabelText("样本外视图"));
+    // **必须换到取值真的有差别的指标上。** 第一版停在默认的"总收益",而
+    // fixture 里每个点的 total_return 都是 "0" —— 全场并列,
+    // `bestPointRunId` 本来就返回 null,这条测试对着去掉防护的版本照样绿。
+    await userEvent.selectOptions(screen.getByLabelText("排序指标"), "sharpe");
+
+    expect(screen.getAllByTestId("neighbourhood-cell")).toHaveLength(6);
+    expect(container.querySelectorAll(".sweep-results-best")).toHaveLength(0);
+  });
+
+  it("关掉开关能退回原来那张逐格表", async () => {
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByLabelText("样本外视图"));
+    expect(screen.queryByTestId("oos-table")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("neighbourhood-cell")).toHaveLength(6);
+  });
+});

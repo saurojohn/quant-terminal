@@ -120,3 +120,17 @@
   color: #888;
   font-size: 0.78rem;
 }
+
+/* 样本外视图。逐窗口那几列用弱化的前景色,把视线留给「最差窗口」——
+   这张表唯一该被拿来做决定的一列。 */
+.sweep-results-window-col {
+  color: var(--text-dim);
+}
+
+.sweep-results-worst {
+  font-weight: 600;
+}
+
+.sweep-results-oos-hint {
+  margin: 0 0 0.75rem;
+}

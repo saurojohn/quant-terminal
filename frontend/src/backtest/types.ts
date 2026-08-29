@@ -181,6 +181,9 @@ export interface SweepCreate extends BacktestCreate {
   grid: Record<string, (string | number | boolean)[]>;
   /** 成本轴网格,与 `grid` 做笛卡尔积。省略 = 全部格点共用同一份成本配置。 */
   cost_grid?: Record<string, string[]>;
+  /** 把 `[start, end]` 等分成几段互不重叠的样本外窗口,每段单独跑一次。
+   *  1(默认)= 整段跑一次。 */
+  window_count?: number;
 }
 
 export interface SweepPointOut {

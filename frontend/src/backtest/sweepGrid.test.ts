@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_SWEEP_POINTS,
   bestPointRunId,
+  hasWindowAxis,
   isSweepable,
   metricValue,
+  neighbourhoods,
+  outOfSampleRows,
   parseAxis,
   sortPoints,
   summarizeCostGrid,
@@ -263,5 +266,165 @@ describe("成本网格(summarizeCostGrid)", () => {
   it("不传成本网格时校验行为与这个功能加入之前完全一样", () => {
     const params = { grid: {}, errors: {}, combinations: 10 };
     expect(validateGrid(params)).toBeNull();
+  });
+});
+
+describe("多窗口样本外", () => {
+  function metrics(overrides: Partial<PerformanceReportOut>): PerformanceReportOut {
+    return {
+      total_return: "0",
+      sharpe: null,
+      sortino: null,
+      calmar: null,
+      drawdown: { max_drawdown: "0" },
+      ...overrides,
+    } as PerformanceReportOut;
+  }
+
+  function pt(
+    runId: number,
+    params: Record<string, string | number | boolean>,
+    sharpe: number | null,
+  ): SweepPointOut {
+    return {
+      run_id: runId,
+      status: sharpe === null ? "running" : "completed",
+      progress_pct: sharpe === null ? 50 : 100,
+      params,
+      metrics: sharpe === null ? null : metrics({ sharpe: String(sharpe) }),
+      error: null,
+    };
+  }
+
+  const GRID = { lookback: [20, 40], window: ["1/3 a", "2/3 b", "3/3 c"] };
+
+  describe("hasWindowAxis", () => {
+    it("认得出窗口轴,也不会把普通参数当成它", () => {
+      expect(hasWindowAxis(GRID)).toBe(true);
+      expect(hasWindowAxis({ lookback: [20, 40] })).toBe(false);
+    });
+  });
+
+  describe("outOfSampleRows", () => {
+    it("把同一组参数的几个窗口聚成一行,逐窗口取值按网格顺序排好", () => {
+      const rows = outOfSampleRows(
+        [
+          pt(3, { lookback: 20, window: "3/3 c" }, 0.5),
+          pt(1, { lookback: 20, window: "1/3 a" }, 1.5),
+          pt(2, { lookback: 20, window: "2/3 b" }, 1.0),
+        ],
+        GRID,
+        "sharpe",
+      );
+      expect(rows).toHaveLength(1);
+      // **顺序必须跟着 grid 走,不是跟着 points 到达的顺序。** 后端不保证
+      // 点的返回顺序,按到达顺序排会让"第 2 段塌了"显示在第 3 格上。
+      expect(rows[0].perWindow).toEqual([1.5, 1.0, 0.5]);
+      expect(rows[0].params).toEqual({ lookback: 20 });
+    });
+
+    it("**最差的那个窗口才是这一行的产出**", () => {
+      const rows = outOfSampleRows(
+        [
+          pt(1, { lookback: 20, window: "1/3 a" }, 2.4),
+          pt(2, { lookback: 20, window: "2/3 b" }, 2.1),
+          pt(3, { lookback: 20, window: "3/3 c" }, -0.8),
+        ],
+        GRID,
+        "sharpe",
+      );
+      expect(rows[0].worst).toBe(-0.8);
+      expect(rows[0].best).toBe(2.4);
+      expect(rows[0].positiveWindows).toBe(2);
+    });
+
+    it("排序按最差窗口,不按最好也不按平均", () => {
+      // A:平均 1.0 但有一段是 -2;B:三段都是 0.6。挑 A 是典型的过拟合。
+      const rows = outOfSampleRows(
+        [
+          pt(1, { lookback: 20, window: "1/3 a" }, 3.0),
+          pt(2, { lookback: 20, window: "2/3 b" }, 2.0),
+          pt(3, { lookback: 20, window: "3/3 c" }, -2.0),
+          pt(4, { lookback: 40, window: "1/3 a" }, 0.6),
+          pt(5, { lookback: 40, window: "2/3 b" }, 0.6),
+          pt(6, { lookback: 40, window: "3/3 c" }, 0.6),
+        ],
+        GRID,
+        "sharpe",
+      );
+      expect(rows.map((r) => r.params.lookback)).toEqual([40, 20]);
+    });
+
+    it("越小越好的指标,最差窗口是最大的那个", () => {
+      const rows = outOfSampleRows(
+        [
+          {
+            run_id: 1, status: "completed", progress_pct: 100,
+            params: { lookback: 20, window: "1/3 a" },
+            metrics: metrics({ drawdown: { max_drawdown: "0.1" } as never }), error: null,
+          },
+          {
+            run_id: 2, status: "completed", progress_pct: 100,
+            params: { lookback: 20, window: "2/3 b" },
+            metrics: metrics({ drawdown: { max_drawdown: "0.5" } as never }), error: null,
+          },
+        ],
+        GRID,
+        "max_drawdown",
+      );
+      expect(rows[0].worst).toBe(0.5);
+      expect(rows[0].best).toBe(0.1);
+      // 回撤没有"为正就是赚"这回事,不硬凑一个数。
+      expect(rows[0].positiveWindows).toBeNull();
+    });
+
+    it("**没跑满全部窗口的行一律沉底**", () => {
+      // 只跑完 1 段、那段还特别好的行,如果排在前面,读表的人会以为它最稳。
+      const rows = outOfSampleRows(
+        [
+          pt(1, { lookback: 20, window: "1/3 a" }, 9.9),
+          pt(4, { lookback: 40, window: "1/3 a" }, 0.6),
+          pt(5, { lookback: 40, window: "2/3 b" }, 0.7),
+          pt(6, { lookback: 40, window: "3/3 c" }, 0.6),
+        ],
+        GRID,
+        "sharpe",
+      );
+      expect(rows.map((r) => r.params.lookback)).toEqual([40, 20]);
+      expect(rows[1].completedWindows).toBe(1);
+      expect(rows[1].perWindow).toEqual([9.9, null, null]);
+    });
+  });
+
+  describe("neighbourhoods 与窗口轴", () => {
+    it("**不把相邻时间窗口当成参数邻居**", () => {
+      // lookback=20 在三段里分别是 1.0 / 1.0 / -5.0,而它在参数上的邻居
+      // lookback=40 每段都是 1.0。若沿窗口轴迈步,第 2 段那格的"邻域最差"
+      // 会被第 3 段的 -5.0 拉下去 —— 那个数量的是时间,不是参数。
+      const points = [
+        pt(1, { lookback: 20, window: "1/3 a" }, 1.0),
+        pt(2, { lookback: 20, window: "2/3 b" }, 1.0),
+        pt(3, { lookback: 20, window: "3/3 c" }, -5.0),
+        pt(4, { lookback: 40, window: "1/3 a" }, 1.0),
+        pt(5, { lookback: 40, window: "2/3 b" }, 1.0),
+        pt(6, { lookback: 40, window: "3/3 c" }, 1.0),
+      ];
+      const stats = neighbourhoods(points, GRID, "sharpe");
+      expect(stats.get(2)!.worstNeighbour).toBe(1.0);
+      expect(stats.get(2)!.neighbourCount).toBe(1);
+    });
+
+    it("窗口仍然进坐标——不同窗口的同一组参数不能撞成同一格", () => {
+      // 撞车的话 byCoord 只留得下最后一个,前面几段的邻域全变成"无邻居"。
+      const points = [
+        pt(1, { lookback: 20, window: "1/3 a" }, 1.0),
+        pt(2, { lookback: 40, window: "1/3 a" }, 0.3),
+        pt(3, { lookback: 20, window: "2/3 b" }, 2.0),
+        pt(4, { lookback: 40, window: "2/3 b" }, 0.4),
+      ];
+      const stats = neighbourhoods(points, GRID, "sharpe");
+      expect(stats.get(1)!.worstNeighbour).toBe(0.3);
+      expect(stats.get(3)!.worstNeighbour).toBe(0.4);
+    });
   });
 });

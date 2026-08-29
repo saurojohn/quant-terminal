@@ -21,6 +21,7 @@ import {
   COST_AXES,
   isSweepable,
   summarizeCostGrid,
+  MAX_SWEEP_WINDOWS,
   summarizeGrid,
   type CostGridDraft,
   validateGrid,
@@ -51,6 +52,9 @@ export function BacktestForm({
   const [sweepName, setSweepName] = useState("");
   const [gridDraft, setGridDraft] = useState<GridDraft>({});
   const [costDraft, setCostDraft] = useState<CostGridDraft>({});
+  // 存成字符串而不是数字:输入框清空时 Number("") 是 0,存数字会让光标一
+  // 退格就跳成 0 而不是空。
+  const [windowDraft, setWindowDraft] = useState("1");
 
   const strategiesQuery = useQuery({ queryKey: ["strategies"], queryFn: fetchStrategies });
   const instrumentsQuery = useQuery({
@@ -123,7 +127,8 @@ export function BacktestForm({
 
   const gridSummary = summarizeGrid(gridDraft, selectedStrategy?.params_schema ?? {});
   const costSummary = summarizeCostGrid(costDraft);
-  const gridError = validateGrid(gridSummary, costSummary);
+  const windowCount = Number(windowDraft) || 1;
+  const gridError = validateGrid(gridSummary, costSummary, windowCount);
   const sweepNameError = sweepName.trim() === "" ? "请给这次扫描起个名字" : null;
   const isValid =
     Object.keys(formErrors).length === 0 &&
@@ -139,7 +144,7 @@ export function BacktestForm({
 
   const sweepMutation = useMutation({
     mutationFn: () => createSweep(
-        buildSweepRequest(form, sweepName.trim(), gridSummary.grid, costSummary.grid),
+        buildSweepRequest(form, sweepName.trim(), gridSummary.grid, costSummary.grid, windowCount),
       ),
     onSuccess: (summary) => {
       void queryClient.invalidateQueries({ queryKey: ["sweeps"] });
@@ -304,6 +309,24 @@ export function BacktestForm({
             </div>
           ))}
 
+          <div className="backtest-form-row">
+            <label htmlFor="bf-window-count">样本外窗口数</label>
+            <input
+              id="bf-window-count"
+              type="number"
+              min={1}
+              max={MAX_SWEEP_WINDOWS}
+              value={windowDraft}
+              onChange={(e) => setWindowDraft(e.target.value)}
+            />
+            <span className="backtest-form-hint">
+              把区间等分成几段互不重叠的窗口,每段单独跑一次。
+              <strong>问的不是"最高的夏普是多少",是"最差的那一段是多少"</strong>
+              ——在一整段历史上挑出来的冠军,最可能只是最会背这段历史的那一个。
+              1 = 整段跑一次。
+            </span>
+          </div>
+
           <p
             className={
               gridError === null
@@ -313,9 +336,12 @@ export function BacktestForm({
             data-testid="sweep-combination-count"
           >
             {gridError ??
-              `将展开成 ${gridSummary.combinations * costSummary.combinations} 次回测` +
-                (costSummary.combinations > 1
-                  ? `(${gridSummary.combinations} 个参数组合 × ${costSummary.combinations} 个成本档)`
+              `将展开成 ${gridSummary.combinations * costSummary.combinations * windowCount} 次回测` +
+                (costSummary.combinations > 1 || windowCount > 1
+                  ? `(${gridSummary.combinations} 个参数组合` +
+                    (costSummary.combinations > 1 ? ` × ${costSummary.combinations} 个成本档` : "") +
+                    (windowCount > 1 ? ` × ${windowCount} 段样本外窗口` : "") +
+                    ")"
                   : "")}
           </p>
         </fieldset>

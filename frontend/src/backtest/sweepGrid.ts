@@ -8,6 +8,11 @@ import { isValidPeriod } from "./paramFields";
  * 组合数已经乘出去了。等一次 422 回来才知道,体验上是"我哪里写错了?"。 */
 export const MAX_SWEEP_POINTS = 64;
 
+/** 与后端 `app/services/sweep_grid.py::MAX_SWEEP_WINDOWS` 保持一致。
+ *  上限比格点数小得多,理由不是成本而是统计意义:切得越碎,"每一段都赚"
+ *  看起来越难得,实际上只是越来越像在读随机数。 */
+export const MAX_SWEEP_WINDOWS = 12;
+
 /** 扫描网格的表单态:参数名 → 用户填的那一行文本(逗号分隔)。
  * 留空 = 这个参数不扫,用固定值。 */
 export type GridDraft = Record<string, string>;
@@ -162,14 +167,18 @@ export function summarizeCostGrid(draft: CostGridDraft): CostGridSummary {
 export function validateGrid(
   summary: GridSummary,
   costSummary?: CostGridSummary,
+  windowCount = 1,
 ): string | null {
   if (Object.keys(summary.errors).length > 0) return "网格里有非法取值";
   if (costSummary && Object.keys(costSummary.errors).length > 0) return "成本网格里有非法取值";
   if (summary.combinations === 0) return "至少要给一个参数填上取值";
-  // **两张网格的乘积才是真正要跑的回测次数。** 分开各自检查上限,两个都
-  // 合法的网格能组合出远超上限的点数——后端会拒,但那时用户已经填完整张
+  if (!Number.isInteger(windowCount) || windowCount < 1 || windowCount > MAX_SWEEP_WINDOWS) {
+    return `样本外窗口数要在 1 到 ${MAX_SWEEP_WINDOWS} 之间`;
+  }
+  // **三条轴的乘积才是真正要跑的回测次数。** 分开各自检查上限,三条都
+  // 合法的轴能组合出远超上限的点数——后端会拒,但那时用户已经填完整张
   // 表单点了提交。
-  const total = summary.combinations * (costSummary?.combinations ?? 1);
+  const total = summary.combinations * (costSummary?.combinations ?? 1) * windowCount;
   if (total > MAX_SWEEP_POINTS) {
     return `会展开成 ${total} 个回测,超过上限 ${MAX_SWEEP_POINTS}`;
   }
@@ -308,6 +317,12 @@ export function neighbourhoods(
     const parts = coord.split(",").map(Number);
     const values: number[] = [];
     axes.forEach((axis, i) => {
+      // **窗口轴进坐标,但不沿着它迈步。**「邻域最差」问的是"参数挪一格
+      // 之后还剩多少";沿时间挪一格是完全另一个问题(那是样本外稳健性,
+      // 有它自己的视图)。把两者混进同一个数,这一列对每一行都是错的,
+      // 而表面上完全看不出来。窗口仍然要进坐标,否则不同窗口的同一组
+      // 参数会撞成同一格,`byCoord` 只留得下最后一个。
+      if (axis === WINDOW_AXIS) return;
       for (const delta of [-1, 1]) {
         const shifted = [...parts];
         shifted[i] += delta;
@@ -348,5 +363,107 @@ export function sortByWorstNeighbour(
     if (va === null) return 1;
     if (vb === null) return -1;
     return higherIsBetter ? vb - va : va - vb;
+  });
+}
+
+
+// ----------------------------------------------------------------------
+// 多窗口样本外
+// ----------------------------------------------------------------------
+
+/** 窗口列在 `sweep.grid` 和每个点的 `params` 里用的键。与后端
+ *  `app/services/sweep_grid.py::WINDOW_AXIS` 必须一致。 */
+export const WINDOW_AXIS = "window";
+
+export function hasWindowAxis(grid: Record<string, (string | number | boolean)[]>): boolean {
+  return WINDOW_AXIS in grid;
+}
+
+export interface OutOfSampleRow {
+  /** 这一组参数(不含窗口)的稳定标识,也用作 React key。 */
+  key: string;
+  /** 参数名 → 取值,不含窗口。 */
+  params: Record<string, string | number | boolean>;
+  /** 按 `grid[WINDOW_AXIS]` 的顺序排好的逐窗口取值;缺的窗口是 null。 */
+  perWindow: (number | null)[];
+  /** **这一行真正的产出。** 最差的那个窗口——没见过的行情里能指望的下限。 */
+  worst: number | null;
+  best: number | null;
+  /** 有多少个窗口的取值"好于零"(收益/夏普 > 0;回撤这类越小越好的指标
+   *  不适用,此时为 null)。 */
+  positiveWindows: number | null;
+  /** 有结果的窗口数。少于总窗口数说明有格子还没跑完或失败了。 */
+  completedWindows: number;
+}
+
+/** 把带窗口轴的扫描结果按「同一组参数」聚合成一行,给出逐窗口的取值和最差值。
+ *
+ * **为什么窗口不能和参数一样摆在同一张表里挑第一名。** `grid`/`cost_grid` 的
+ * 格点是候选项——你从中挑一个拿去用;窗口不是,你不能"选择"在哪段行情里交易。
+ * 把窗口当成普通一列、按夏普排序取第一名,得到的是"这组参数在它表现最好的那
+ * 段历史上有多好",而那恰恰是过拟合本身的定义。
+ *
+ * 所以这个视图只回答一句话:**这组参数在最差的那一段里是多少。**
+ */
+export function outOfSampleRows(
+  points: SweepPointOut[],
+  grid: Record<string, (string | number | boolean)[]>,
+  key: SweepSortKey,
+): OutOfSampleRow[] {
+  const windows = (grid[WINDOW_AXIS] ?? []).map(String);
+  const paramAxes = Object.keys(grid)
+    .filter((name) => name !== WINDOW_AXIS)
+    .sort();
+  const spec = SWEEP_SORT_METRICS.find((m) => m.key === key);
+  const higherIsBetter = spec?.higherIsBetter ?? true;
+
+  const byKey = new Map<string, OutOfSampleRow>();
+  for (const point of points) {
+    const params: Record<string, string | number | boolean> = {};
+    for (const axis of paramAxes) {
+      const raw = point.params[axis];
+      if (raw !== undefined) params[axis] = raw;
+    }
+    const rowKey = paramAxes.map((a) => `${a}=${String(params[a] ?? "")}`).join("|");
+    let row = byKey.get(rowKey);
+    if (row === undefined) {
+      row = {
+        key: rowKey,
+        params,
+        perWindow: windows.map(() => null),
+        worst: null,
+        best: null,
+        positiveWindows: null,
+        completedWindows: 0,
+      };
+      byKey.set(rowKey, row);
+    }
+    const slot = windows.indexOf(String(point.params[WINDOW_AXIS] ?? ""));
+    const value = metricValue(point, key);
+    if (slot >= 0 && value !== null) {
+      row.perWindow[slot] = value;
+    }
+  }
+
+  for (const row of byKey.values()) {
+    const values = row.perWindow.filter((v): v is number => v !== null);
+    row.completedWindows = values.length;
+    if (values.length === 0) continue;
+    // "最差"跟着指标的方向走:回撤越小越好,它的"最差窗口"是最大的那个。
+    row.worst = higherIsBetter ? Math.min(...values) : Math.max(...values);
+    row.best = higherIsBetter ? Math.max(...values) : Math.min(...values);
+    // 越小越好的指标(回撤)没有"为正就是赚"这回事,不硬凑一个数。
+    row.positiveWindows = higherIsBetter ? values.filter((v) => v > 0).length : null;
+  }
+
+  // 按最差窗口排序。**没有跑完全部窗口的行一律沉底**:三段里只跑完一段的
+  // "最差"就是那一段自己,拿它和跑满三段的行比是拿最好和最差比。
+  const total = windows.length;
+  return [...byKey.values()].sort((a, b) => {
+    const aFull = a.completedWindows === total && a.worst !== null;
+    const bFull = b.completedWindows === total && b.worst !== null;
+    if (aFull !== bFull) return aFull ? -1 : 1;
+    if (a.worst === null || b.worst === null) return a.key.localeCompare(b.key);
+    return higherIsBetter ? b.worst - a.worst : a.worst - b.worst;
   });
 }

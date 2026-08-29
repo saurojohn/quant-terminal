@@ -110,10 +110,18 @@ export function buildSweepRequest(
   name: string,
   grid: Record<string, (string | number)[]>,
   costGrid: Record<string, string[]> = {},
+  windowCount = 1,
 ): SweepCreate {
-  // 扫描请求就是普通回测请求外加 name/grid/cost_grid——除了被扫的那几个轴,
-  // 一次扫描的其余配置必须完全一致,否则各格之间的差异就不只来自被扫的东西了。
-  return { ...buildRequest(state), name, grid, cost_grid: costGrid };
+  // 扫描请求就是普通回测请求外加 name/grid/cost_grid/window_count——除了被扫
+  // 的那几个轴,一次扫描的其余配置必须完全一致,否则各格之间的差异就不只
+  // 来自被扫的东西了。
+  return {
+    ...buildRequest(state),
+    name,
+    grid,
+    cost_grid: costGrid,
+    window_count: windowCount,
+  };
 }
 
 export function buildRequest(state: BacktestFormState): BacktestCreate {

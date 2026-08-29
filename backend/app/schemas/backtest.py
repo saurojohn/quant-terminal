@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.exchanges.retention import INTERVAL_SECONDS
 from app.models.strategy import BacktestStatus
+from app.services.sweep_grid import MAX_SWEEP_WINDOWS
 
 
 class FeeConfigIn(BaseModel):
@@ -180,6 +181,27 @@ class SweepCreate(BacktestCreate):
     给默认值就是这个理由,`tasks/todo.md` 里"滑点 bps 取值"至今是一处留白)。
     既然这个数注定不确定,研究流程里就该有一步是"在一段区间上都试一遍,
     看结论在哪一档翻转"。高换手策略的夏普对成本几乎是线性衰减的。
+    """
+
+    window_count: int = Field(
+        default=1,
+        ge=1,
+        le=MAX_SWEEP_WINDOWS,
+        description=(
+            "把 `[start, end]` 等分成几段互不重叠的样本外窗口,每段单独跑一次。"
+            "默认 1 = 整段跑一次,与这个字段加入之前完全一样。"
+        ),
+    )
+    """**"这条曲线是真的稳,还是某一段行情替它扛了"** —— 单次回测答不了这句。
+
+    参数扫描给的是"哪组参数最好",而最好的那一组恰恰最可能是被过拟合出来的:
+    在一整段历史上挑冠军,挑中的往往是最会背这段历史的那一个。切成若干段各跑
+    一次之后,问题就从"最高的夏普是多少"变成"**最差的那一段是多少**"——后者
+    才是没见过的行情里能指望的下限。
+
+    所以这个轴和 `grid`/`cost_grid` 有个本质区别:那两张网格的格点是**候选项**
+    (挑最好的一个用),窗口不是。**按夏普给窗口排序、取第一名,是这个功能唯一
+    真正的误用方式**,前端因此不给窗口列排序,只给逐参数组合的最差窗口与离散度。
     """
 
     @field_validator("grid", "cost_grid")

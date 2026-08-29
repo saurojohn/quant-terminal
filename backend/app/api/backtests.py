@@ -7,6 +7,7 @@
 """
 
 from collections.abc import AsyncIterator, Sequence
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import build_current_user_dependency
 from app.db import get_session
+from app.exchanges.retention import INTERVAL_SECONDS
 from app.models.strategy import BacktestRun, BacktestStatus, BacktestSweep
 from app.models.user import User
 from app.queue import get_arq_pool
@@ -33,10 +35,14 @@ from app.schemas.backtest import (
 )
 from app.services.sweep_grid import (
     MAX_SWEEP_POINTS,
+    WINDOW_AXIS,
     SweepGridError,
+    SweepWindowError,
     apply_cost_point,
     expand_cost_grid,
     expand_grid,
+    split_windows,
+    window_label,
 )
 from app.strategies.registry import (
     InvalidStrategyParamsError,
@@ -207,15 +213,28 @@ async def create_sweep(
     try:
         points = expand_grid(body.grid)
         cost_points = expand_cost_grid(body.cost_grid)
-        # **两张网格的乘积要一起受同一个上限约束。** 策略参数 8 格 × 成本
-        # 4 档 = 32 次完整回测,那个上限的理由(每个点都要把整个标的池的
-        # K 线读出来跑一遍)对成本轴一字不差地成立。
-        if len(points) * len(cost_points) > MAX_SWEEP_POINTS:
+        if body.window_count > 1 and WINDOW_AXIS in body.grid:
             raise SweepGridError(
-                f"参数网格 {len(points)} 格 × 成本网格 {len(cost_points)} 档 = "
-                f"{len(points) * len(cost_points)} 个点,超过上限 {MAX_SWEEP_POINTS}"
+                f"策略参数 {WINDOW_AXIS!r} 与样本外窗口列同名,两者不能同时扫"
+                "——结果表里那一列会显示成窗口标签,而列名还写着参数名"
             )
-    except SweepGridError as exc:
+        windows = split_windows(
+            body.start,
+            body.end,
+            body.window_count,
+            timedelta(seconds=INTERVAL_SECONDS[body.interval]),
+        )
+        # **三条轴的乘积要一起受同一个上限约束。** 策略参数 8 格 × 成本
+        # 4 档 × 窗口 3 段 = 96 次完整回测,那个上限的理由(每个点都要把整个
+        # 标的池的 K 线读出来跑一遍)对后两条轴一字不差地成立。
+        total = len(points) * len(cost_points) * len(windows)
+        if total > MAX_SWEEP_POINTS:
+            raise SweepGridError(
+                f"参数网格 {len(points)} 格 × 成本网格 {len(cost_points)} 档 × "
+                f"样本外窗口 {len(windows)} 段 = {total} 个点,"
+                f"超过上限 {MAX_SWEEP_POINTS}"
+            )
+    except (SweepGridError, SweepWindowError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # 网格里的键覆盖固定参数;逐点校验,任何一点不合法就整批拒绝。
@@ -228,7 +247,13 @@ async def create_sweep(
     sweep_repo = BacktestSweepRepository(session, user.id)
     # 成本轴一并存进 `sweep.grid`:结果表的列是按它渲染的,不存进去的话
     # 用户看到几十行只在成本上不同的格子却没有一列能区分它们。
-    stored_grid = {**body.grid, **body.cost_grid}
+    stored_grid: dict[str, list[Any]] = {**body.grid, **body.cost_grid}
+    # 窗口同理:不存进 `sweep.grid`,结果表就没有一列能区分那几行只在时间
+    # 区间上不同的格子。切成 1 段时不加这一列——那等于没开这个功能。
+    if len(windows) > 1:
+        stored_grid[WINDOW_AXIS] = [
+            window_label(i, len(windows), w) for i, w in enumerate(windows)
+        ]
     sweep = await sweep_repo.create_sweep(
         name=body.name, strategy_key=body.strategy_key, grid=stored_grid
     )
@@ -243,20 +268,32 @@ async def create_sweep(
             fee_config, slippage_config = apply_cost_point(
                 cost_point, base_fee, base_slippage
             )
-            run = await run_repo.create_run(
-                strategy_id=strategy_id,
-                universe_id=universe_id,
-                sweep_id=sweep.id,
-                # 成本取值也塞进 params —— 结果表按 `sweep.grid` 的键从
-                # `params` 里取值渲染列,不塞的话那几列全是空的。
-                params=_run_params(body, params) | {"cost_point": cost_point},
-                start=body.start,
-                end=body.end,
-                initial_capital=body.initial_capital,
-                fee_config=fee_config,
-                slippage_config=slippage_config,
-            )
-            run_ids.append(run.id)
+            for i, (w_start, w_end) in enumerate(windows):
+                # 窗口标签也塞进 params,理由与 `cost_point` 一样;单窗口时
+                # 留空,这样 `params` 与这个功能加入之前逐字节一致。
+                window_params = (
+                    {WINDOW_AXIS: window_label(i, len(windows), (w_start, w_end))}
+                    if len(windows) > 1
+                    else {}
+                )
+                run = await run_repo.create_run(
+                    strategy_id=strategy_id,
+                    universe_id=universe_id,
+                    sweep_id=sweep.id,
+                    # 成本取值也塞进 params —— 结果表按 `sweep.grid` 的键从
+                    # `params` 里取值渲染列,不塞的话那几列全是空的。
+                    params=_run_params(body, params)
+                    | {"cost_point": cost_point}
+                    | window_params,
+                    # **这里是整个功能真正落地的一句**:每段用自己的区间,
+                    # 而不是 `body.start`/`body.end`。
+                    start=w_start,
+                    end=w_end,
+                    initial_capital=body.initial_capital,
+                    fee_config=fee_config,
+                    slippage_config=slippage_config,
+                )
+                run_ids.append(run.id)
     await session.commit()
 
     # **先提交再入队**:反过来的话 worker 可能在事务提交之前就抢到任务,
@@ -323,6 +360,16 @@ async def get_sweep(
                 for key, value in {
                     **run.params.get("strategy_params", {}),
                     **run.params.get("cost_point", {}),
+                    # 窗口标签同理,放在 `params` 顶层(它只有一个值)。
+                    # 与策略参数同名的情况在 `create_sweep` 里就被挡掉了——
+                    # 今天没有哪个策略有叫 "window" 的参数,但真加了一个又
+                    # 恰好被扫,这里会把参数值悄悄换成窗口标签,列名还写着
+                    # 参数名。那种错在表上完全看不出来。
+                    **(
+                        {WINDOW_AXIS: run.params[WINDOW_AXIS]}
+                        if WINDOW_AXIS in run.params
+                        else {}
+                    ),
                 }.items()
                 if key in swept_keys
             },

@@ -51,11 +51,29 @@ class AccountAttribution:
     price_pnl: Decimal
     fees: Decimal
     funding: Decimal
+    liquidation_loss: Decimal
+    """强平造成的损失(正数 = 损失)。
+
+    **它此前完全不在这个分解里,后果不是"少一项"而是给出错误答案。**
+    实测一个被强平的模拟盘账户:`liquidation_events` 里记着损失 598.10,
+    而归因返回 `net: -0.45`、`dominant_cost: "fees"` —— 差约 1300 倍,
+    还把原因甩给了手续费。用户会照着它去调手续费假设,而真正发生的是
+    仓位被强平清掉了。
+
+    根因是 `PaperTradingEngine._check_liquidation` 不写 `Fill` 行,而这个
+    分解完全建立在 fills 上。所以它的数据源是 `liquidation_events`,
+    与另外三项互不重叠。
+
+    符号约定与 `app/backtest/metrics.py::Attribution` 一致(那边
+    `total = price_pnl - fees - funding_cost - liquidation_loss`),
+    两边的报告才能并排比。
+    """
+
     by_symbol: list[SymbolAttribution]
 
     @property
     def net(self) -> Decimal:
-        return self.price_pnl - self.fees + self.funding
+        return self.price_pnl - self.fees + self.funding - self.liquidation_loss
 
     @property
     def dominant_cost(self) -> str | None:
@@ -70,6 +88,7 @@ class AccountAttribution:
             "price_pnl": -self.price_pnl,
             "fees": self.fees,
             "funding": -self.funding,
+            "liquidation": self.liquidation_loss,
         }
         worst = max(drags.items(), key=lambda kv: kv[1])
         return worst[0] if worst[1] > 0 else None
@@ -78,6 +97,7 @@ class AccountAttribution:
 def build(
     rows: list[tuple[int, Decimal, Decimal, Decimal, int]],
     symbol_by_instrument_id: dict[int, str],
+    liquidation_loss: Decimal = Decimal(0),
 ) -> AccountAttribution:
     """把仓储的聚合结果拼成归因。
 
@@ -105,5 +125,6 @@ def build(
         price_pnl=sum((i.price_pnl for i in items), Decimal(0)),
         fees=sum((i.fees for i in items), Decimal(0)),
         funding=sum((i.funding for i in items), Decimal(0)),
+        liquidation_loss=liquidation_loss,
         by_symbol=items,
     )

@@ -116,13 +116,25 @@ class RotationStrategy:
             return
 
         scores = {s: v for s, v in self.rank(ctx).items() if s in ctx.tradable}
-        if not scores:
-            return
+        targets = self._targets(ctx, scores) if scores else {}
 
-        targets = self._targets(ctx, scores)
-        if not targets:
-            return
-
+        # **没有任何标的够格 = 空仓,不是"保持原样"。**
+        #
+        # 这两种情况此前都是直接 `return`,于是上一轮的持仓被一直扛着。
+        # 整个"择时进出"类策略——趋势过滤、regime 切换、打分门槛——在这个
+        # 基类下全部退化成"只进不出",而且**退化得没有任何提示**:调仓计划
+        # 列表里只是少了几条记录,报告不会说"策略想空仓但没空成"。
+        #
+        # 实测:一个前 3 根给分、之后一律不给分的策略,价格从 100 跌到 20,
+        # 权益 20080 而不是 ~100000 —— 白扛了 80% 的下跌。
+        #
+        # 而且这让回测与实盘分叉:`app/services/auto_trading.py` 的
+        # `min_score` 门槛明确实现了"没通过门槛的名额留成现金",也就是说
+        # **实盘能部分空仓,而这个行为在回测里跑不出来**——用户没法回测他
+        # 实盘正在用的那个开关。
+        #
+        # `plan_rebalance` 的语义本来就是"完整的目标状态描述,没写进去的
+        # 持仓会被平掉",所以传空字典正好表达空仓,不需要新机制。
         self.plans.append(
             (
                 ctx.now,

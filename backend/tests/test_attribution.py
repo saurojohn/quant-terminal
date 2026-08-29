@@ -102,3 +102,62 @@ class TestDominantCost:
         """全部为正时不存在"最大拖累"这个问题——硬挑一个只会制造焦虑。"""
         result = build([row(1, "100", "-5", "20")], SYMBOLS)
         assert result.dominant_cost is None
+
+
+class TestLiquidationLoss:
+    """强平损失是第四项。
+
+    **它此前完全不在这个分解里,后果不是"少一项"而是给出错误答案。**
+    实测一个被强平的模拟盘账户:`liquidation_events` 里记着损失 598.10,
+    而归因返回 `net: -0.45`、`dominant_cost: "fees"` —— 差约 1300 倍,还把
+    原因甩给了手续费。用户会照着它去调手续费假设,而真正发生的是仓位被
+    强平清掉了。
+
+    根因:`PaperTradingEngine._check_liquidation` 不写 `Fill` 行,而这个分解
+    完全建立在 fills 上。所以它单独从 `liquidation_events` 取,与另外三项
+    互不重叠。
+    """
+
+    def test_it_subtracts_from_net(self) -> None:
+        result = build([], {}, liquidation_loss=Decimal(598))
+        assert result.liquidation_loss == Decimal(598)
+        assert result.net == Decimal(-598)
+
+    def test_it_can_become_the_dominant_cost(self) -> None:
+        """**这是那个错误答案的正面版本。** 手续费 0.45 vs 强平 598,
+        最大拖累必须是强平。"""
+        result = build(
+            [(1, Decimal(0), Decimal("0.45"), Decimal(0), 1)],
+            {1: "BTC/USDT:USDT"},
+            liquidation_loss=Decimal("598.10"),
+        )
+        assert result.dominant_cost == "liquidation"
+
+    def test_without_it_the_same_numbers_blame_fees(self) -> None:
+        """把强平那一项拿掉,同一批数字就会得出"手续费是主要拖累"——
+        这正是改之前面板给出的结论。这条钉住的是"漏掉它会错得多离谱"。"""
+        result = build(
+            [(1, Decimal(0), Decimal("0.45"), Decimal(0), 1)], {1: "BTC/USDT:USDT"}
+        )
+        assert result.dominant_cost == "fees"
+        assert result.net == Decimal("-0.45")
+
+    def test_zero_liquidation_is_not_a_drag(self) -> None:
+        """没爆过仓的账户不能因为多了这一项就凭空多一个"拖累"。"""
+        result = build(
+            [(1, Decimal(100), Decimal(0), Decimal(0), 1)], {1: "BTC/USDT:USDT"}
+        )
+        assert result.liquidation_loss == Decimal(0)
+        assert result.dominant_cost is None
+
+    def test_the_sign_convention_matches_the_backtest_report(self) -> None:
+        """**符号约定必须与 `app/backtest/metrics.py::Attribution` 一致**,
+        否则"实盘比回测差"永远说不清是策略退化还是口径不同。那边是
+        `total = price_pnl - fees - funding_cost - liquidation_loss`,
+        这边 funding 存的是"收到为正",所以是 `+ funding`。"""
+        result = build(
+            [(1, Decimal(100), Decimal(20), Decimal(-30), 4)],
+            {1: "BTC/USDT:USDT"},
+            liquidation_loss=Decimal(50),
+        )
+        assert result.net == Decimal(100) - Decimal(20) + Decimal(-30) - Decimal(50)

@@ -240,10 +240,15 @@ class AttributionOut(BaseModel):
     price_pnl: Decimal
     fees: Decimal
     funding: Decimal
+    liquidation_loss: Decimal
+    """强平损失(正数 = 损失)。模拟盘的强平不写成交行,所以它单独从
+    `liquidation_events` 取;实盘的交易所强平以普通成交进 `fills`,已经
+    计入 `price_pnl`,两者不重复计数。"""
+
     net: Decimal
     dominant_cost: str | None
-    """三项里拖累最大的那一项(`price_pnl`/`fees`/`funding`)。账户纯赚时
-    为 null——那时不存在"最大拖累"这个问题。"""
+    """四项里拖累最大的那一项(`price_pnl`/`fees`/`funding`/`liquidation`)。
+    账户纯赚时为 null——那时不存在"最大拖累"这个问题。"""
 
     by_symbol: list[SymbolAttributionOut]
 

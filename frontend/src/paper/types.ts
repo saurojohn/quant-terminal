@@ -374,9 +374,13 @@ export interface AttributionOut {
   price_pnl: string;
   fees: string;
   funding: string;
+  /** 强平损失(正数 = 损失)。模拟盘的强平不写成交行,单独从
+   *  `liquidation_events` 取;实盘的交易所强平以普通成交进 fills,
+   *  已计入 price_pnl,两者不重复计数。 */
+  liquidation_loss: string;
   net: string;
-  /** 三项里拖累最大的那一项;账户纯赚时为 null。 */
-  dominant_cost: "price_pnl" | "fees" | "funding" | null;
+  /** 四项里拖累最大的那一项;账户纯赚时为 null。 */
+  dominant_cost: "price_pnl" | "fees" | "funding" | "liquidation" | null;
   by_symbol: SymbolAttributionOut[];
 }
 

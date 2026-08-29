@@ -907,6 +907,24 @@ class TradingRepository:
         row = await self.session.get(FundingPaymentRow, (account_id, instrument_id, funding_time))
         return row is not None
 
+    async def liquidation_loss_total(
+        self, account_id: int, *, since: datetime, until: datetime
+    ) -> Decimal:
+        """区间内强平损失合计(正数 = 损失)。
+
+        **数据源是 `liquidation_events` 而不是 `fills`**,因为模拟盘的
+        `_check_liquidation` 不写成交行 —— 这正是盈亏归因此前漏掉整整一项
+        的原因。两个数据源互不重叠,不会重复计数。
+        """
+        result = await self.session.execute(
+            select(func.coalesce(func.sum(LiquidationEventRow.loss), 0)).where(
+                LiquidationEventRow.account_id == account_id,
+                LiquidationEventRow.ts >= since,
+                LiquidationEventRow.ts <= until,
+            )
+        )
+        return Decimal(result.scalar_one())
+
     async def attribution_by_instrument(
         self, account_id: int, *, since: datetime, until: datetime
     ) -> list[tuple[int, Decimal, Decimal, Decimal, int]]:

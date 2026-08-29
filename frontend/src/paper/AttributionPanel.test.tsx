@@ -12,6 +12,7 @@ function data(overrides: Partial<AttributionOut> = {}): AttributionOut {
     price_pnl: "100",
     fees: "20",
     funding: "-30",
+    liquidation_loss: "0",
     net: "50",
     dominant_cost: null,
     by_symbol: [],
@@ -170,5 +171,69 @@ describe("<AttributionPanel />", () => {
       (el) => el.textContent,
     );
     expect(symbols).toEqual(["SOL/USDT:USDT", "BTC/USDT:USDT", "ETH/USDT:USDT"]);
+  });
+
+  it("**强平损失要显示出来,而且要被认成主要拖累**", async () => {
+    // 此前这一项完全不在分解里,后果不是"少一项"而是给出错误答案:实测一个
+    // 被强平的账户,事件表里记着损失 598.10,而面板显示净额 -0.45、最大拖累
+    // "手续费"——差约 1300 倍,用户会照着它去调手续费假设,而真正发生的是
+    // 仓位被强平清掉了。
+    vi.spyOn(apiClient, "fetchAttribution").mockResolvedValue(
+      data({
+        price_pnl: "0",
+        fees: "0.45",
+        funding: "0",
+        liquidation_loss: "598.10",
+        net: "-598.55",
+        dominant_cost: "liquidation",
+        by_symbol: [
+          { symbol: "BTC/USDT:USDT", price_pnl: "0", fees: "0.45", funding: "0",
+            net: "-0.45", fill_count: 1 },
+        ],
+      }),
+    );
+    renderPanel();
+    // `/强平损失/` 会同时命中分解那一行的标签和下方的建议句,用精确文本
+    // 区分开——含糊的选择器在两处只剩一处时也照样通过,测不出漏渲染。
+    await waitFor(() =>
+      expect(screen.getByText("强平损失(正=损失)")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("598.10")).toBeInTheDocument();
+    expect(screen.getByTestId("attribution-advice")).toHaveTextContent("不是调参数能解决");
+  });
+
+  it("没爆过仓的账户不显示这一行 —— 不给它平添噪声", async () => {
+    vi.spyOn(apiClient, "fetchAttribution").mockResolvedValue(
+      data({
+        liquidation_loss: "0",
+        by_symbol: [
+          { symbol: "BTC/USDT:USDT", price_pnl: "100", fees: "20", funding: "-30",
+            net: "50", fill_count: 4 },
+        ],
+      }),
+    );
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByText("手续费(正=成本)")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("强平损失(正=损失)")).not.toBeInTheDocument();
+  });
+
+  it("**一笔成交都没有、只被强平过的账户,不能显示成「什么都没发生」**", async () => {
+    // 空状态此前只看 by_symbol(成交),而强平不写成交行 —— 于是一个被强平
+    // 清仓、期间没有别的成交的账户会被判成"这段时间没有成交,也没有资金费
+    // 结算",而它刚亏掉几百块。
+    vi.spyOn(apiClient, "fetchAttribution").mockResolvedValue(
+      data({
+        price_pnl: "0", fees: "0", funding: "0",
+        liquidation_loss: "598.10", net: "-598.10",
+        dominant_cost: "liquidation", by_symbol: [],
+      }),
+    );
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByText("强平损失(正=损失)")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/没有成交/)).not.toBeInTheDocument();
   });
 });

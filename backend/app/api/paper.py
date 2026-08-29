@@ -610,9 +610,15 @@ async def get_attribution(
     符号约定与 `app/backtest/metrics.py::compute_report` 逐字一致,所以这份
     分解可以直接跟当初那份回测报告并排比较。
 
-    **实盘的交易所强平会以普通成交的形式出现在 `fills` 里**(本地的
-    `liquidation_events` 只覆盖模拟盘),因此它的盈亏已经计入 `price_pnl`,
-    不另列一项——另列会重复计算。
+    **实盘的交易所强平会以普通成交的形式出现在 `fills` 里**,因此它的盈亏
+    已经计入 `price_pnl`,不会被下面那一项重复计算。
+
+    **模拟盘不是这样**,而这里此前漏了整整一项:`PaperTradingEngine.
+    _check_liquidation` 只写 `liquidation_events`、不写 `Fill` 行,而这个
+    分解完全建立在 fills 上。实测一个被强平的账户:事件表里记着损失 598.10,
+    归因却返回 `net: -0.45`、`dominant_cost: "fees"` —— 差约 1300 倍,还把
+    原因甩给了手续费,用户会照着它去调手续费假设。所以 `liquidation_loss`
+    单独从 `liquidation_events` 取,与另外三项互不重叠。
     """
     await authorize_account(account_id, session, user.id)
     until = datetime.now(UTC)
@@ -624,7 +630,9 @@ async def get_attribution(
         list({instrument_id for instrument_id, *_ in rows})
     )
     result = attribution.build(
-        rows, {iid: inst.symbol for iid, inst in instruments.items()}
+        rows,
+        {iid: inst.symbol for iid, inst in instruments.items()},
+        liquidation_loss=await repo.liquidation_loss_total(account_id, since=since, until=until),
     )
     return AttributionOut(
         since=since,
@@ -632,6 +640,7 @@ async def get_attribution(
         price_pnl=result.price_pnl,
         fees=result.fees,
         funding=result.funding,
+        liquidation_loss=result.liquidation_loss,
         net=result.net,
         dominant_cost=result.dominant_cost,
         by_symbol=[

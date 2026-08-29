@@ -401,11 +401,19 @@ class TestRotationBaseClass:
 
         `plans` 存的是 `(时刻, 计划)` 二元组(Task 21:调仓明细要能按时间
         查看),不是裸的 `RebalancePlan` 列表。
+
+        **`target_weights` 可以是空的,那不是"没留档"而是留档了"这一刻
+        应当空仓"。** 预热期数据不足时 `rank()` 不给分(见 `MomentumRotation`
+        的"数据不足就不给分"),此前这种 bar 直接不产出计划——那正是
+        `tests/test_rotation_flat.py` 修掉的缺陷:策略想空仓却被静默地
+        扛着仓位。所以这里只断言每条计划都带时刻,再单独确认确实产出过
+        非空的目标权重(否则这个策略压根没交易过,别的测试早就该红)。
         """
         strategy = MomentumRotation()
         self._run(strategy)
         assert strategy.plans
-        assert all(ts is not None and plan.target_weights for ts, plan in strategy.plans)
+        assert all(ts is not None for ts, _ in strategy.plans)
+        assert any(plan.target_weights for _, plan in strategy.plans)
 
     def test_long_only_by_default(self) -> None:
         strategy = MomentumRotation()

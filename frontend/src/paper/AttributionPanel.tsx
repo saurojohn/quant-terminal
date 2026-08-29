@@ -18,6 +18,7 @@ const COST_LABEL: Record<string, string> = {
   price_pnl: "价格盈亏",
   fees: "手续费",
   funding: "资金费",
+  liquidation: "强平损失",
 };
 
 /* 接在 COST_LABEL 后面读,所以这里不再重复那三个字。 */
@@ -25,6 +26,7 @@ const DOMINANT_ADVICE: Record<string, string> = {
   price_pnl: "是主要拖累——模型的方向判断出了问题,先看 walk-forward 各折是否还站得住,而不是急着调参数。",
   fees: "是主要拖累——考虑调大 min_weight_change 少动手,或拉长调仓间隔。",
   funding: "是主要拖累——净多头在正费率下会被慢性放血,考虑拉长持仓周期或对冲方向敞口。",
+  liquidation: "是主要拖累——账户被强平过。这不是调参数能解决的问题:先看杠杆上限与保证金缓冲,再看那一刻的仓位是怎么建起来的。",
 };
 
 function signed(value: string): string {
@@ -66,7 +68,10 @@ export function AttributionPanel({ accountId }: { accountId: number }) {
   }
 
   const data: AttributionOut = query.data;
-  if (data.by_symbol.length === 0) {
+  // **空状态不能只看成交。** 强平不写成交行(见后端 `_check_liquidation`),
+  // 于是一个被强平清仓、期间没有别的成交的账户,会被这里判成"什么都没
+  // 发生"——而它刚亏掉几百块。
+  if (data.by_symbol.length === 0 && Number(data.liquidation_loss) === 0) {
     return (
       <section className="attribution-panel">
         <h3>盈亏归因(近 30 天)</h3>
@@ -96,6 +101,18 @@ export function AttributionPanel({ accountId }: { accountId: number }) {
           <span>资金费(正=收到)</span>
           <strong className={cls(data.funding)}>{signed(data.funding)}</strong>
         </div>
+        {/* **强平损失此前完全不在这个分解里。** 后果不是"少一项"而是给出
+            错误答案:实测一个被强平的账户,事件表里记着损失 598.10,而面板
+            显示净额 -0.45、最大拖累"手续费"——差约 1300 倍,还把原因甩给了
+            手续费。为 0 时不显示这一行,免得给没爆过仓的账户平添噪声。 */}
+        {Number(data.liquidation_loss) !== 0 && (
+          <div>
+            <span>强平损失(正=损失)</span>
+            <strong className={costCls(data.liquidation_loss)}>
+              {money(data.liquidation_loss)}
+            </strong>
+          </div>
+        )}
         <div className="attribution-net">
           <span>净额</span>
           <strong className={cls(data.net)}>{signed(data.net)}</strong>

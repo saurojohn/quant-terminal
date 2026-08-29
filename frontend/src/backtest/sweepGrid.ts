@@ -93,12 +93,85 @@ export function summarizeGrid(
   return { grid, errors, combinations };
 }
 
+/** 可以被扫的**成本**轴。与后端 `app/services/sweep_grid.py::COST_AXES`
+ * 一一对应 —— 那边是白名单,这边多列一个只会换来一次 422。
+ *
+ * **为什么成本可以扫,而初始资金/时间区间不行:** 真实滑点是这个系统里
+ * 唯一一个用户自己也不确定的输入。既然这个数注定不确定,研究流程里就该有
+ * 一步是"在一段区间上都试一遍,看结论在哪一档翻转",而不是挑一个数跑一次
+ * 然后当真。高换手策略的夏普对成本几乎是线性衰减的。
+ */
+export const COST_AXES = [
+  { key: "slippage.bps", label: "滑点(bps)", placeholder: "如 0, 5, 10, 20" },
+  {
+    key: "slippage.impact_bps_at_full_bar",
+    label: "冲击成本系数",
+    placeholder: "如 0, 50, 100",
+  },
+  { key: "fee.taker_fee", label: "taker 费率", placeholder: "如 0.00075, 0.001" },
+  { key: "fee.maker_fee", label: "maker 费率", placeholder: "如 -0.0001, 0" },
+] as const;
+
+/** 成本网格:轴名 → 用户填的那一行文本(逗号分隔)。留空 = 这一轴不扫。 */
+export type CostGridDraft = Record<string, string>;
+
+export interface CostGridSummary {
+  grid: Record<string, string[]>;
+  errors: Record<string, string>;
+  /** 展开后的档数;一轴都没填时是 1(= 一个"什么都不改"的点)。 */
+  combinations: number;
+}
+
+/** 解析成本网格。
+ *
+ * **取值一律按字符串送出**,不转成数字:费率是 `0.00075` 这种量级,
+ * 后端字段是 `Decimal`,经过 JS 的 number 会引入二进制浮点误差,而这个误差
+ * 会一路进到成交价里。回测配置里所有金额/费率字段都是这么处理的。
+ */
+export function summarizeCostGrid(draft: CostGridDraft): CostGridSummary {
+  const grid: Record<string, string[]> = {};
+  const errors: Record<string, string> = {};
+
+  for (const axis of COST_AXES) {
+    const raw = draft[axis.key] ?? "";
+    const parts = raw.split(",").map((p) => p.trim()).filter((p) => p !== "");
+    if (parts.length === 0) continue;
+
+    if (parts.some((p) => !Number.isFinite(Number(p)))) {
+      errors[axis.key] = "只能填数字,逗号分隔";
+      continue;
+    }
+    if (new Set(parts).size !== parts.length) {
+      // 与后端 `expand_grid` 同一条规则:悄悄去重会让"我写了 4 档怎么只跑了
+      // 3 档"变成一个谜。
+      errors[axis.key] = "取值有重复";
+      continue;
+    }
+    if (parts.length > 32) {
+      errors[axis.key] = "取值超过 32 个";
+      continue;
+    }
+    grid[axis.key] = parts;
+  }
+
+  const combinations = Object.values(grid).reduce((acc, axis) => acc * axis.length, 1);
+  return { grid, errors, combinations };
+}
+
 /** 网格本身能不能提交(不含回测配置那部分的校验)。 */
-export function validateGrid(summary: GridSummary): string | null {
+export function validateGrid(
+  summary: GridSummary,
+  costSummary?: CostGridSummary,
+): string | null {
   if (Object.keys(summary.errors).length > 0) return "网格里有非法取值";
+  if (costSummary && Object.keys(costSummary.errors).length > 0) return "成本网格里有非法取值";
   if (summary.combinations === 0) return "至少要给一个参数填上取值";
-  if (summary.combinations > MAX_SWEEP_POINTS) {
-    return `会展开成 ${summary.combinations} 个回测,超过上限 ${MAX_SWEEP_POINTS}`;
+  // **两张网格的乘积才是真正要跑的回测次数。** 分开各自检查上限,两个都
+  // 合法的网格能组合出远超上限的点数——后端会拒,但那时用户已经填完整张
+  // 表单点了提交。
+  const total = summary.combinations * (costSummary?.combinations ?? 1);
+  if (total > MAX_SWEEP_POINTS) {
+    return `会展开成 ${total} 个回测,超过上限 ${MAX_SWEEP_POINTS}`;
   }
   return null;
 }

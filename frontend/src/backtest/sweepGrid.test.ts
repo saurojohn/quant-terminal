@@ -6,6 +6,7 @@ import {
   metricValue,
   parseAxis,
   sortPoints,
+  summarizeCostGrid,
   summarizeGrid,
   validateGrid,
 } from "./sweepGrid";
@@ -218,5 +219,49 @@ describe("bestPointRunId", () => {
 
   it("一个都没跑完时不高亮", () => {
     expect(bestPointRunId([makePoint(1, null, "running")], "total_return")).toBeNull();
+  });
+});
+
+describe("成本网格(summarizeCostGrid)", () => {
+  it("留空 = 一个「什么都不改」的点,组合数是 1 不是 0", () => {
+    // 返回 0 的话乘积会把整批网格点抹成 0 —— 与后端 `expand_cost_grid`
+    // 返回 `[{}]` 是同一条理由。
+    const summary = summarizeCostGrid({});
+    expect(summary.grid).toEqual({});
+    expect(summary.combinations).toBe(1);
+  });
+
+  it("**取值按字符串送出,不转成数字**", () => {
+    // 费率是 0.00075 这种量级,后端字段是 Decimal;经过 JS 的 number 会引入
+    // 二进制浮点误差,而这个误差会一路进到成交价里。
+    const summary = summarizeCostGrid({ "fee.taker_fee": "0.00075, 0.001" });
+    expect(summary.grid["fee.taker_fee"]).toEqual(["0.00075", "0.001"]);
+  });
+
+  it("多个成本轴相乘", () => {
+    const summary = summarizeCostGrid({
+      "slippage.bps": "0, 5, 20",
+      "fee.taker_fee": "0.00075, 0.002",
+    });
+    expect(summary.combinations).toBe(6);
+  });
+
+  it("非数字与重复取值各自报错", () => {
+    expect(summarizeCostGrid({ "slippage.bps": "5, abc" }).errors["slippage.bps"]).toBeTruthy();
+    expect(summarizeCostGrid({ "slippage.bps": "5, 5" }).errors["slippage.bps"]).toBeTruthy();
+  });
+
+  it("**乘积超上限时提交要被挡下**,而不是等后端 422", () => {
+    // 两张网格各自合法,乘起来远超上限 —— 后端会拒,但那时用户已经填完
+    // 整张表单点了提交。
+    const params = { grid: {}, errors: {}, combinations: 10 };
+    const costs = summarizeCostGrid({ "slippage.bps": "1,2,3,4,5,6,7,8,9,10" });
+    expect(costs.combinations).toBe(10);
+    expect(validateGrid(params, costs)).toContain(String(MAX_SWEEP_POINTS));
+  });
+
+  it("不传成本网格时校验行为与这个功能加入之前完全一样", () => {
+    const params = { grid: {}, errors: {}, combinations: 10 };
+    expect(validateGrid(params)).toBeNull();
   });
 });

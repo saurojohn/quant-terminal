@@ -31,7 +31,13 @@ from app.schemas.backtest import (
     SweepPointOut,
     SweepSummaryOut,
 )
-from app.services.sweep_grid import SweepGridError, expand_grid
+from app.services.sweep_grid import (
+    MAX_SWEEP_POINTS,
+    SweepGridError,
+    apply_cost_point,
+    expand_cost_grid,
+    expand_grid,
+)
 from app.strategies.registry import (
     InvalidStrategyParamsError,
     UnknownStrategyError,
@@ -200,6 +206,15 @@ async def create_sweep(
     """
     try:
         points = expand_grid(body.grid)
+        cost_points = expand_cost_grid(body.cost_grid)
+        # **两张网格的乘积要一起受同一个上限约束。** 策略参数 8 格 × 成本
+        # 4 档 = 32 次完整回测,那个上限的理由(每个点都要把整个标的池的
+        # K 线读出来跑一遍)对成本轴一字不差地成立。
+        if len(points) * len(cost_points) > MAX_SWEEP_POINTS:
+            raise SweepGridError(
+                f"参数网格 {len(points)} 格 × 成本网格 {len(cost_points)} 档 = "
+                f"{len(points) * len(cost_points)} 个点,超过上限 {MAX_SWEEP_POINTS}"
+            )
     except SweepGridError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -211,25 +226,37 @@ async def create_sweep(
     strategy_id, universe_id = await _resolve_targets(session, body, user.id)
 
     sweep_repo = BacktestSweepRepository(session, user.id)
+    # 成本轴一并存进 `sweep.grid`:结果表的列是按它渲染的,不存进去的话
+    # 用户看到几十行只在成本上不同的格子却没有一列能区分它们。
+    stored_grid = {**body.grid, **body.cost_grid}
     sweep = await sweep_repo.create_sweep(
-        name=body.name, strategy_key=body.strategy_key, grid=body.grid
+        name=body.name, strategy_key=body.strategy_key, grid=stored_grid
     )
+
+    base_fee = body.fee_config.model_dump(mode="json")
+    base_slippage = body.slippage_config.model_dump(mode="json")
 
     run_repo = BacktestRunRepository(session, user.id)
     run_ids: list[int] = []
     for params in point_params:
-        run = await run_repo.create_run(
-            strategy_id=strategy_id,
-            universe_id=universe_id,
-            sweep_id=sweep.id,
-            params=_run_params(body, params),
-            start=body.start,
-            end=body.end,
-            initial_capital=body.initial_capital,
-            fee_config=body.fee_config.model_dump(mode="json"),
-            slippage_config=body.slippage_config.model_dump(mode="json"),
-        )
-        run_ids.append(run.id)
+        for cost_point in cost_points:
+            fee_config, slippage_config = apply_cost_point(
+                cost_point, base_fee, base_slippage
+            )
+            run = await run_repo.create_run(
+                strategy_id=strategy_id,
+                universe_id=universe_id,
+                sweep_id=sweep.id,
+                # 成本取值也塞进 params —— 结果表按 `sweep.grid` 的键从
+                # `params` 里取值渲染列,不塞的话那几列全是空的。
+                params=_run_params(body, params) | {"cost_point": cost_point},
+                start=body.start,
+                end=body.end,
+                initial_capital=body.initial_capital,
+                fee_config=fee_config,
+                slippage_config=slippage_config,
+            )
+            run_ids.append(run.id)
     await session.commit()
 
     # **先提交再入队**:反过来的话 worker 可能在事务提交之前就抢到任务,
@@ -243,7 +270,7 @@ async def create_sweep(
         id=sweep.id,
         name=sweep.name,
         strategy_key=sweep.strategy_key,
-        grid=body.grid,
+        grid=stored_grid,
         created_at=sweep.created_at,
         total_points=len(run_ids),
         completed_points=0,
@@ -286,9 +313,17 @@ async def get_sweep(
             progress_pct=run.progress_pct,
             # 只回被扫的那几个键——固定参数每一格都一样,几十行重复的
             # 相同键值对只会把表撑宽,读的人要的是"这一格和别格差在哪"。
+            #
+            # 成本轴与策略参数合在同一个字典里回:对结果表来说它们是同一种
+            # 东西(一列可以排序、可以看邻域的轴),没有理由分成两个字段让
+            # 前端再拼一次。两边的键不会撞——成本轴一律带 `slippage.`/`fee.`
+            # 前缀,而策略参数名是 Python 标识符,不含点。
             params={
                 key: value
-                for key, value in run.params.get("strategy_params", {}).items()
+                for key, value in {
+                    **run.params.get("strategy_params", {}),
+                    **run.params.get("cost_point", {}),
+                }.items()
                 if key in swept_keys
             },
             metrics=metrics.get(run.id),

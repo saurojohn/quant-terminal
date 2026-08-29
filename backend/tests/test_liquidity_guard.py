@@ -99,10 +99,12 @@ class TestNeverBlocksAnExit:
     def test_trimming_an_oversized_position_is_allowed(self) -> None:
         allowed, breaches = run([sell(AKE, "5000")], positions={AKE: Decimal(16700)})
         assert breaches == []
+        assert len(allowed) == 1, "只断言「没被拦」是不够的:单被整个吞掉时也没有 breach"
 
     def test_closing_a_short_is_allowed_too(self) -> None:
         allowed, breaches = run([buy(AKE, "16700")], positions={AKE: Decimal(-16700)})
         assert breaches == []
+        assert len(allowed) == 1
 
     def test_flipping_past_flat_into_a_bigger_reverse_position_is_blocked(self) -> None:
         """**翻过头去不算减仓。** 多头 1000 卖 20000 = 净空 19000,敞口变大了
@@ -114,6 +116,7 @@ class TestNeverBlocksAnExit:
     def test_flipping_to_a_smaller_reverse_position_is_allowed(self) -> None:
         allowed, breaches = run([sell(AKE, "17000")], positions={AKE: Decimal(16700)})
         assert breaches == []   # 净空 300,比原来的多头 16700 小得多
+        assert len(allowed) == 1
 
 
 class TestMissingData:
@@ -136,6 +139,7 @@ class TestMissingData:
             [sell(AKE, "100")], positions={AKE: Decimal(100)}, klines={AKE: []}
         )
         assert breaches == []
+        assert len(allowed) == 1
 
     def test_a_missing_mark_blocks_an_increase(self) -> None:
         allowed, breaches = run([buy(AKE, "100")], marks={BTC: Decimal(100_000)})

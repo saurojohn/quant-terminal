@@ -25,6 +25,28 @@ worker,不如在提交时就拒绝并把组合数报出来。
 """
 
 
+COST_AXES: dict[str, tuple[str, str]] = {
+    "slippage.bps": ("slippage", "bps"),
+    "slippage.impact_bps_at_full_bar": ("slippage", "impact_bps_at_full_bar"),
+    "fee.taker_fee": ("fee", "taker_fee"),
+    "fee.maker_fee": ("fee", "maker_fee"),
+}
+"""可以被扫的**成本**轴。键是给用户看的名字,值是 `(哪份配置, 字段名)`。
+
+**为什么成本可以扫,而时间区间/初始资金不行。** 这个模块开头写着"手续费/
+初始资金/时间区间改了就不是同一个实验"——那句话对**初始资金**和**标的池**
+仍然成立,但对交易成本不成立,而且恰恰相反:
+
+真实滑点是这个系统里**唯一一个用户自己也不确定的输入**。`FeeConfigIn` 拒绝
+给默认值的理由是"猜错了看起来跑通了、结果却是错的";`tasks/todo.md` 里
+"滑点 bps 取值"至今是一处留白。既然这个数注定不确定,研究流程里就该有一步是
+"在一段区间上都试一遍,看结论在哪一档翻转",而不是挑一个数跑一次然后当真。
+
+高换手策略的夏普对成本几乎是线性衰减的:5bp 到 20bp 完全可能把 1.2 打到 0
+以下。**那不是"另一个实验",那是同一个实验在问它自己还剩多少。**
+"""
+
+
 class SweepGridError(ValueError):
     """网格本身不合法(空、取值重复、组合数超限)。"""
 
@@ -62,6 +84,42 @@ def expand_grid(grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
         )
 
     return [dict(zip(names, combo, strict=True)) for combo in product(*axes)]
+
+
+def expand_cost_grid(cost_grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
+    """把成本网格展开成一列 `{轴名: 取值}`,规则与 `expand_grid` 完全一致
+    (排序、去重、空轴报错)。空网格返回 `[{}]` —— **一个"什么都不改"的点**,
+    这样调用方可以无条件地做笛卡尔积,不用为"有没有成本轴"分两条路。
+    """
+    if not cost_grid:
+        return [{}]
+
+    unknown = sorted(set(cost_grid) - set(COST_AXES))
+    if unknown:
+        raise SweepGridError(
+            f"不能扫这些字段:{'、'.join(unknown)}。可扫的成本轴:"
+            f"{', '.join(sorted(COST_AXES))}"
+        )
+    return expand_grid(cost_grid)
+
+
+def apply_cost_point(
+    point: dict[str, Any],
+    fee_config: dict[str, Any],
+    slippage_config: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """把一个成本网格点覆盖到这一格自己的费率/滑点配置上。
+
+    返回**新的字典**,不改入参——调用方拿同一份基础配置给几十个网格点用,
+    就地改会让后面的点继承前面点的值,而且这种错在结果表上看起来完全正常。
+    """
+    fees = dict(fee_config)
+    slippage = dict(slippage_config)
+    for axis, value in point.items():
+        group, field = COST_AXES[axis]
+        target = fees if group == "fee" else slippage
+        target[field] = value
+    return fees, slippage
 
 
 def _dedupe(values: list[Any]) -> list[Any]:

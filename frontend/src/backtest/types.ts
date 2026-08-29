@@ -179,6 +179,8 @@ export interface SweepCreate extends BacktestCreate {
   name: string;
   /** {策略参数名: [取值...]}。没出现在这里的参数用 `strategy_params` 的固定值。 */
   grid: Record<string, (string | number | boolean)[]>;
+  /** 成本轴网格,与 `grid` 做笛卡尔积。省略 = 全部格点共用同一份成本配置。 */
+  cost_grid?: Record<string, string[]>;
 }
 
 export interface SweepPointOut {

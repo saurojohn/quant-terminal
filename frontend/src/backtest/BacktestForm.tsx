@@ -18,8 +18,11 @@ import {
 } from "./formValidation";
 import {
   MAX_SWEEP_POINTS,
+  COST_AXES,
   isSweepable,
+  summarizeCostGrid,
   summarizeGrid,
+  type CostGridDraft,
   validateGrid,
   type GridDraft,
 } from "./sweepGrid";
@@ -47,6 +50,7 @@ export function BacktestForm({
   const [sweepMode, setSweepMode] = useState(false);
   const [sweepName, setSweepName] = useState("");
   const [gridDraft, setGridDraft] = useState<GridDraft>({});
+  const [costDraft, setCostDraft] = useState<CostGridDraft>({});
 
   const strategiesQuery = useQuery({ queryKey: ["strategies"], queryFn: fetchStrategies });
   const instrumentsQuery = useQuery({
@@ -118,7 +122,8 @@ export function BacktestForm({
   const formErrors = validateForm(form, runningParamErrors);
 
   const gridSummary = summarizeGrid(gridDraft, selectedStrategy?.params_schema ?? {});
-  const gridError = validateGrid(gridSummary);
+  const costSummary = summarizeCostGrid(costDraft);
+  const gridError = validateGrid(gridSummary, costSummary);
   const sweepNameError = sweepName.trim() === "" ? "请给这次扫描起个名字" : null;
   const isValid =
     Object.keys(formErrors).length === 0 &&
@@ -133,7 +138,9 @@ export function BacktestForm({
   });
 
   const sweepMutation = useMutation({
-    mutationFn: () => createSweep(buildSweepRequest(form, sweepName.trim(), gridSummary.grid)),
+    mutationFn: () => createSweep(
+        buildSweepRequest(form, sweepName.trim(), gridSummary.grid, costSummary.grid),
+      ),
     onSuccess: (summary) => {
       void queryClient.invalidateQueries({ queryKey: ["sweeps"] });
       // 扫描没有"提交后在这里看进度"这一步——几十个点的进度只有在扫描结果
@@ -271,6 +278,32 @@ export function BacktestForm({
               </div>
             ))}
 
+          {/* **"5bp 变 20bp,结论会不会翻转"此前只能手建 N 个回测去问。**
+              真实滑点是这个系统里唯一一个用户自己也不确定的输入——既然这个
+              数注定不确定,研究流程里就该有一步是"在一段区间上都试一遍,
+              看结论在哪一档翻转",而不是挑一个数跑一次然后当真。 */}
+          <p className="backtest-form-grid-hint">
+            成本轴(可选):填了就与上面的参数网格做笛卡尔积。高换手策略的夏普
+            对成本几乎是线性衰减的,5bp 到 20bp 完全可能把结论打翻。
+          </p>
+          {COST_AXES.map((axis) => (
+            <div className="backtest-form-row" key={axis.key}>
+              <label htmlFor={`bf-cost-${axis.key}`}>{axis.label} 取值</label>
+              <input
+                id={`bf-cost-${axis.key}`}
+                type="text"
+                placeholder={axis.placeholder}
+                value={costDraft[axis.key] ?? ""}
+                onChange={(e) =>
+                  setCostDraft((g) => ({ ...g, [axis.key]: e.target.value }))
+                }
+              />
+              {costSummary.errors[axis.key] && (
+                <span className="backtest-form-error">{costSummary.errors[axis.key]}</span>
+              )}
+            </div>
+          ))}
+
           <p
             className={
               gridError === null
@@ -279,7 +312,11 @@ export function BacktestForm({
             }
             data-testid="sweep-combination-count"
           >
-            {gridError ?? `将展开成 ${gridSummary.combinations} 次回测`}
+            {gridError ??
+              `将展开成 ${gridSummary.combinations * costSummary.combinations} 次回测` +
+                (costSummary.combinations > 1
+                  ? `(${gridSummary.combinations} 个参数组合 × ${costSummary.combinations} 个成本档)`
+                  : "")}
           </p>
         </fieldset>
       )}

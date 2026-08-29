@@ -3238,3 +3238,55 @@ ML 收益预测因子从"训练一个模型"到"这个模型自主驱动模拟�
    现在比的是谁(`BENCHMARK_LABEL = "持有 BTC"`)。
 
 **Scope:** M
+
+---
+
+## 成本敏感性扫描:让扫描的轴不只是策略参数
+
+**Problem:** 参数扫描一直只能扫策略参数。可"这条曲线在多大的滑点下还活着"
+是研究里更常问的一句——回测里 5bp 和 20bp 的差别,往往比任何一个策略参数的
+差别都大,而现在要看这个只能手动一次次改配置、建一堆互相看不出关系的回测。
+
+**Plan:** 新增 `SweepCreate.cost_grid`,与 `grid` 做笛卡尔积。后端
+`app/services/sweep_grid.py` 加 `COST_AXES` 白名单(`slippage.bps` /
+`slippage.impact_bps_at_full_bar` / `fee.taker_fee` / `fee.maker_fee`)、
+`expand_cost_grid()`、`apply_cost_point()`;`create_sweep` 双层循环,格点数按
+**乘积**校验上限;点位端点把 `cost_point` 并进 `params` 回给前端。前端
+`sweepGrid.ts` 对称加 `COST_AXES`/`summarizeCostGrid()`,`validateGrid` 同样
+按乘积校验,表单里加四个成本轴输入框。
+
+**Acceptance criteria:**
+- [x] `cost_grid` 省略时行为与这个功能加入之前逐字节一致(空网格 → `[{}]`
+      一个空操作格点,而不是"跳过循环")
+- [x] `apply_cost_point` 复制配置字典,绝不原地改传进来的那份——同一次扫描
+      里几十个格点共用调用方的那一个 dict,改了就是串味
+- [x] 只认白名单里的轴;未知键在 schema 层就被拒
+- [x] 格点数上限按 `策略组合 × 成本档` 的乘积算,不是分别算
+- [x] 成本轴自动变成结果表的一列(表格代码零改动)
+
+**Verification:**
+- [x] 后端 `tests/test_cost_sweep.py`(12)+ `TestCostSweep`(5,过真实
+      Postgres,断言落库的 `slippage_config` 本身而不是记录的 `params`)
+- [x] 前端 `sweepGrid.test.ts` 成本网格一组;全前端 688 passed / 70 files
+- [x] `mypy --strict` 干净,`ruff check .` 干净
+- [x] **真实数据实测**(扫描 #2,滑点 0/5/10/20/40 bp):总收益
+      −39.87% / −43.62% / −47.11% / −53.46% / −63.99%
+- [x] 浏览器实测:成本轴自己长成表格的一列;表单显示"将展开成 6 次回测
+      (2 个参数组合 × 3 个成本档)"
+
+**实测发现:**
+
+1. **每 10bp 滑点约吃掉 7 个百分点的总收益,而且是线性的。** 这个斜率是这次
+   改动真正的产出:它把"这条曲线经得起多差的成交"从一个感觉变成一个数。同一
+   条策略在 0bp 下 −39.87%、40bp 下 −63.99%,而这两个数此前在系统里根本没法
+   放在同一张表里比。
+
+2. **第一版 API 测试是假绿的。** 它断言的是记录下来的 `params` 里有
+   `cost_point`——而那份 `params` 正是我自己写进去的,等于自己验自己。把
+   `apply_cost_point` 整个短路掉,测试照样通过。改成断言落库的
+   `slippage_config`(引擎真正读的那份)之后,短路立刻变红。
+
+3. 结果表零改动就把成本轴显示出来了,是因为它一直是照 `params` 的键渲染列的
+   ——把成本值并进 `params` 这一句,比在表格里加一套并行的"成本列"便宜得多。
+
+**Scope:** M

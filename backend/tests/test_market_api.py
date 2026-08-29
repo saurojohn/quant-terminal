@@ -536,13 +536,13 @@ class TestKlinesBatch:
         by_symbol = {item["symbol"]: item["klines"] for item in batch.json()}
         assert set(by_symbol) == {"BTC/USDT:USDT", "ETH/USDT:USDT"}
 
-        for symbol in by_symbol:
+        for symbol, batched in by_symbol.items():
             single = await client.get(
                 "/api/klines",
                 params={"exchange": "gateio", "symbol": symbol, "interval": "1h", "limit": 25},
             )
             assert single.status_code == 200
-            assert by_symbol[symbol] == single.json(), f"{symbol} 批量与单点结果不一致"
+            assert batched == single.json(), f"{symbol} 批量与单点结果不一致"
 
     async def test_it_returns_the_newest_bars_in_ascending_order(
         self, client: AsyncClient, db_session: AsyncSession

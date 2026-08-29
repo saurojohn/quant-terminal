@@ -164,7 +164,25 @@ class SweepCreate(BacktestCreate):
         description="{策略参数名: [取值...]},展开成笛卡尔积。组合数上限见 MAX_SWEEP_POINTS",
     )
 
-    @field_validator("grid")
+    cost_grid: dict[str, list[Any]] = Field(
+        default_factory=dict,
+        max_length=4,
+        description=(
+            "{成本轴: [取值...]},与 `grid` 做笛卡尔积。可扫的轴见 "
+            "`app/services/sweep_grid.py::COST_AXES`(滑点 bps、冲击成本系数、"
+            "maker/taker 费率)。默认空 = 全部网格点共用同一份成本配置,"
+            "与这个字段加入之前完全一样。"
+        ),
+    )
+    """**"5bp 变 20bp,结论会不会翻转"此前只能手建 N 个回测去问。**
+
+    真实滑点是这个系统里唯一一个用户自己也不确定的输入(`FeeConfigIn` 拒绝
+    给默认值就是这个理由,`tasks/todo.md` 里"滑点 bps 取值"至今是一处留白)。
+    既然这个数注定不确定,研究流程里就该有一步是"在一段区间上都试一遍,
+    看结论在哪一档翻转"。高换手策略的夏普对成本几乎是线性衰减的。
+    """
+
+    @field_validator("grid", "cost_grid")
     @classmethod
     def _bounded_axes(cls, value: dict[str, list[Any]]) -> dict[str, list[Any]]:
         # 单轴取值数也要设上限:组合总数的检查在 `expand_grid` 里,但那要先

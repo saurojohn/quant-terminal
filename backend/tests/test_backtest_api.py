@@ -732,3 +732,110 @@ class TestSweepListing:
         await db_session.flush()
 
         assert (await client.get(f"/api/backtest-sweeps/{sweep.id}")).status_code == 404
+
+
+class TestCostSweep:
+    """成本轴与策略参数做笛卡尔积,每一格拿到自己的滑点/费率配置。"""
+
+    async def _body(self, client: AsyncClient, db_session: AsyncSession, **extra: object) -> dict:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        return {
+            "name": "cost-sweep",
+            "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio",
+            "symbols": [BTC],
+            "interval": "1h",
+            "start": "2026-01-01T00:00:00Z",
+            "end": "2026-02-01T00:00:00Z",
+            "initial_capital": "100000",
+            "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20, 40]},
+            **extra,
+        }
+
+    async def test_each_cost_point_gets_its_own_slippage_config(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**这是整件事的要害。** 各格共用同一份配置的话,扫描出来的差异
+        全来自策略参数,成本那一维根本没动过——而表上看不出来。"""
+        body = await self._body(
+            client, db_session, cost_grid={"slippage.bps": ["5", "20"]}
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201, response.text
+        sweep_id = response.json()["id"]
+        assert response.json()["total_points"] == 4  # 2 个 lookback × 2 档滑点
+
+        detail = await client.get(f"/api/backtest-sweeps/{sweep_id}")
+        seen = {
+            (str(p["params"]["lookback"]), str(p["params"]["slippage.bps"]))
+            for p in detail.json()["points"]
+        }
+        assert seen == {("20", "5"), ("20", "20"), ("40", "5"), ("40", "20")}
+
+        # **必须验真正落库的 `slippage_config`,不能只验 params。**
+        # 只看 params 的话,"成本取值被记下来了、但从没被应用到配置上"
+        # 这种情况照样通过 —— 而那正是这个功能唯一会出的错:扫描照跑、
+        # 每格数字都不一样(策略参数在变),成本那一维根本没动过。
+        # 还原 `apply_cost_point` 之后原来那版断言全绿,这条才补上。
+        from sqlalchemy import select
+
+        from app.models.strategy import BacktestRun
+
+        rows = (
+            await db_session.execute(
+                select(BacktestRun).where(BacktestRun.sweep_id == sweep_id)
+            )
+        ).scalars().all()
+        assert {str(r.slippage_config["bps"]) for r in rows} == {"5", "20"}
+        # 没被扫的字段每一格都该一样
+        assert {r.fee_config["taker_fee"] for r in rows} == {"0.00075"}
+
+    async def test_the_cost_axis_shows_up_as_a_column(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """成本轴要进 `sweep.grid` —— 结果表的列是按它渲染的,不进去的话
+        用户看到几十行只在成本上不同的格子却没有一列能区分它们。"""
+        body = await self._body(client, db_session, cost_grid={"slippage.bps": ["5", "20"]})
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+        detail = await client.get(f"/api/backtest-sweeps/{sweep_id}")
+        assert "slippage.bps" in detail.json()["grid"]
+        assert "lookback" in detail.json()["grid"]
+
+    async def test_no_cost_grid_behaves_exactly_as_before(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(client, db_session)
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201
+        assert response.json()["total_points"] == 2
+        assert response.json()["grid"] == {"lookback": [20, 40]}
+
+    async def test_the_product_of_both_grids_hits_the_same_limit(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**乘积才是真正要跑的回测次数。** 两张网格各自合法,乘起来远超上限
+        —— 每个点都要把整个标的池的 K 线读出来跑一遍,那个上限的理由对成本轴
+        一字不差地成立。"""
+        body = await self._body(
+            client, db_session,
+            grid={"lookback": list(range(10, 110, 10))},          # 10 格
+            cost_grid={"slippage.bps": [str(i) for i in range(1, 11)]},  # 10 档
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "100" in response.text
+
+    async def test_an_unsweepable_field_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(client, db_session, cost_grid={"initial_capital": ["1", "2"]})
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "initial_capital" in response.text

@@ -101,3 +101,22 @@
   color: #22c55e;
   font-weight: 600;
 }
+
+.sweep-results-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.75rem;
+  font-size: 0.85rem;
+  color: #bbb;
+  cursor: pointer;
+}
+
+.sweep-results-neighbourhood {
+  white-space: nowrap;
+}
+
+.sweep-results-neighbour-count {
+  color: #888;
+  font-size: 0.78rem;
+}

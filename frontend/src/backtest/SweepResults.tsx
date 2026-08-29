@@ -7,6 +7,9 @@ import {
   metricValue,
   sortPoints,
   type SweepSortKey,
+  neighbourhoods,
+  sortByWorstNeighbour,
+  type Neighbourhood,
 } from "./sweepGrid";
 import type { SweepPointOut } from "./types";
 import "./SweepResults.css";
@@ -18,6 +21,7 @@ import "./SweepResults.css";
  * 掩盖"收益最高那格夏普其实垫底"这类最值得看见的情况。
  */
 export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () => void }) {
+  const [byNeighbourhood, setByNeighbourhood] = useState(false);
   const [sortKey, setSortKey] = useState<SweepSortKey>("total_return");
 
   const query = useQuery({
@@ -39,7 +43,10 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
 
   const sweep = query.data;
   const paramNames = Object.keys(sweep.grid).sort();
-  const sorted = sortPoints(sweep.points, sortKey);
+  const stats = neighbourhoods(sweep.points, sweep.grid, sortKey);
+  const sorted = byNeighbourhood
+    ? sortByWorstNeighbour(sweep.points, sweep.grid, sortKey)
+    : sortPoints(sweep.points, sortKey);
   const bestId = bestPointRunId(sweep.points, sortKey);
   const done = sweep.completed_points + sweep.failed_points;
 
@@ -68,9 +75,21 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
             </option>
           ))}
         </select>
+        <label className="sweep-results-toggle">
+          <input
+            type="checkbox"
+            checked={byNeighbourhood}
+            onChange={(e) => setByNeighbourhood(e.target.checked)}
+          />
+          按邻域最差排序
+        </label>
         <span className="sweep-results-hint">
           换个指标看看第一名还是不是同一格——只盯着收益最高那格调参,调出来的
           多半是过拟合。
+          {" "}
+          <strong>「邻域最差」是挪一格之后还剩多少</strong>:自身 1.8 而两个邻居
+          都只有 0.2,那 1.8 是噪声里的一根刺;三者都在 1.5 上下,这个参数才能用。
+          邻居数少的格(网格边缘)证据也少,所以那一列把数量一起标出来。
         </span>
       </div>
 
@@ -85,6 +104,7 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
               {SWEEP_SORT_METRICS.map((m) => (
                 <th key={m.key}>{m.label}</th>
               ))}
+              <th>邻域最差</th>
             </tr>
           </thead>
           <tbody>
@@ -94,6 +114,8 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
                 point={point}
                 paramNames={paramNames}
                 isBest={point.run_id === bestId}
+                neighbourhood={stats.get(point.run_id)}
+                sortKey={sortKey}
               />
             ))}
           </tbody>
@@ -107,10 +129,14 @@ function Row({
   point,
   paramNames,
   isBest,
+  neighbourhood,
+  sortKey,
 }: {
   point: SweepPointOut;
   paramNames: string[];
   isBest: boolean;
+  neighbourhood: Neighbourhood | undefined;
+  sortKey: SweepSortKey;
 }) {
   return (
     <tr className={isBest ? "sweep-results-best" : undefined}>
@@ -129,6 +155,22 @@ function Row({
       {SWEEP_SORT_METRICS.map((m) => (
         <td key={m.key}>{formatMetric(point, m.key)}</td>
       ))}
+      {/* 邻居数一起显示:网格边缘的格只有一个邻居,它排在前面时证据比
+          内部格少一半。判据本身不替用户加权(那是凭空发明一个权重),
+          但这件事必须让人看得见。 */}
+      <td className="sweep-results-neighbourhood" data-testid="neighbourhood-cell">
+        {neighbourhood === undefined || neighbourhood.worstNeighbour === null ? (
+          "—"
+        ) : (
+          <>
+            {formatValue(neighbourhood.worstNeighbour, sortKey)}
+            <span className="sweep-results-neighbour-count">
+              {" "}
+              ({neighbourhood.neighbourCount} 邻)
+            </span>
+          </>
+        )}
+      </td>
     </tr>
   );
 }
@@ -136,6 +178,10 @@ function Row({
 function formatMetric(point: SweepPointOut, key: SweepSortKey): string {
   const value = metricValue(point, key);
   if (value === null) return "—";
+  return formatValue(value, key);
+}
+
+function formatValue(value: number, key: SweepSortKey): string {
   // 收益/回撤是比率,读作百分比;夏普那几个是无量纲比值,保留四位。
   if (key === "total_return" || key === "max_drawdown") return `${(value * 100).toFixed(2)}%`;
   return value.toFixed(4);

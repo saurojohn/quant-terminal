@@ -1,0 +1,105 @@
+"""回测数据覆盖率注记(`services/coverage.py`)。
+
+这个规则的全部风险在**假阳性**上:把"合约那时还没上市"报成"数据缺失",
+降级清单就会在几乎每个含新标的的回测上多出一条噪声,而降级清单一旦被
+当成噪声,真正重要的那几条也就没人看了。
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from app.services.coverage import SymbolCoverage, coverage_notes
+
+START = datetime(2024, 1, 1, tzinfo=UTC)
+END = datetime(2026, 8, 17, tzinfo=UTC)
+
+
+def cov(
+    symbol: str = "BTC/USDT:USDT",
+    first_bar: datetime = START,
+    listed_at: datetime | None = datetime(2019, 9, 8, tzinfo=UTC),
+    requested_start: datetime = START,
+) -> SymbolCoverage:
+    return SymbolCoverage(
+        symbol=symbol,
+        requested_start=requested_start,
+        first_bar=first_bar,
+        listed_at=listed_at,
+    )
+
+
+class TestNoFalsePositives:
+    def test_full_coverage_says_nothing(self) -> None:
+        assert coverage_notes([cov()], START, END) == []
+
+    def test_a_contract_listed_after_the_start_is_not_a_gap(self) -> None:
+        """**这是这条规则最重要的一半。** 2025 年才上市的合约在 2024 年没有
+        数据是**正确的 point-in-time 行为**,不是缺口。库里 AKE/WLFI/BEAT
+        等新合约的首根 bar 与 `listed_at` 就是同一天。"""
+        listed = datetime(2025, 9, 26, tzinfo=UTC)
+        notes = coverage_notes([cov("AKE/USDT:USDT", first_bar=listed, listed_at=listed)], START, END)
+        assert notes == []
+
+    def test_a_few_hours_of_slack_is_not_reported(self) -> None:
+        # 交易所之间"上市"的时刻定义本来就有出入(撮合开始 vs 公告)。
+        listed = datetime(2025, 9, 26, tzinfo=UTC)
+        notes = coverage_notes(
+            [cov("AKE/USDT:USDT", first_bar=listed + timedelta(hours=6), listed_at=listed)],
+            START, END,
+        )
+        assert notes == []
+
+    def test_an_unknown_listing_date_falls_back_to_the_requested_start(self) -> None:
+        # listed_at 缺失时不能当成"随便什么时候开始都行"——那会让真实缺口
+        # 静默通过。
+        notes = coverage_notes(
+            [cov(first_bar=datetime(2025, 6, 15, tzinfo=UTC), listed_at=None)], START, END
+        )
+        assert len(notes) == 1
+
+
+class TestRealGaps:
+    def test_it_reports_the_missing_head_of_the_requested_window(self) -> None:
+        """实测这一条:请求 2024-01-01 起的 BTC 回测,库里最早的 bar 是
+        2025-06-15,而 BTC 的 listed_at 是 2019-09-08 —— 959 天里 531 天
+        没有数据,此前降级清单里一个字都没提。"""
+        notes = coverage_notes(
+            [cov(first_bar=datetime(2025, 6, 15, tzinfo=UTC))], START, END
+        )
+        assert len(notes) == 1
+        assert "2025-06-15" in notes[0]
+        assert "55%" in notes[0], notes[0]
+        # 必须说清楚指标是按哪个区间算的——否则读的人会拿它当"两年半的年化"。
+        assert "实际跑过的区间" in notes[0]
+
+    def test_the_headline_gap_follows_the_earliest_starting_symbol(self) -> None:
+        """**是最早的那个,不是最晚的。** 引擎的时间轴从任意标的的第一根 bar
+        开始,在那之前什么都没发生过——这条注记说的就是"前面这一截根本没被
+        模拟"。写成最晚的话,下面"谁比它还晚"的筛选会永远是空集。"""
+        notes = coverage_notes(
+            [
+                cov("BTC/USDT:USDT", first_bar=datetime(2025, 6, 15, tzinfo=UTC)),
+                cov("SOL/USDT:USDT", first_bar=datetime(2025, 6, 26, tzinfo=UTC),
+                    listed_at=datetime(2020, 11, 9, tzinfo=UTC)),
+            ],
+            START, END,
+        )
+        assert "2025-06-15" in notes[0]
+        assert "BTC/USDT:USDT" in notes[0]
+
+    def test_symbols_joining_late_get_their_own_note(self) -> None:
+        """轮动/选股类策略的可选集会因此随时间变化,而变化的原因是数据不全,
+        不是市场——这件事光看整段覆盖率是看不出来的。"""
+        notes = coverage_notes(
+            [
+                cov("BTC/USDT:USDT", first_bar=datetime(2025, 6, 15, tzinfo=UTC)),
+                cov("SOL/USDT:USDT", first_bar=datetime(2025, 6, 26, tzinfo=UTC),
+                    listed_at=datetime(2020, 11, 9, tzinfo=UTC)),
+            ],
+            START, END,
+        )
+        assert len(notes) == 2
+        assert "半路才进入标的池" in notes[1]
+        assert "SOL/USDT:USDT" in notes[1]
+
+    def test_a_degenerate_range_reports_nothing_instead_of_dividing_by_zero(self) -> None:
+        assert coverage_notes([cov(first_bar=END)], START, START) == []

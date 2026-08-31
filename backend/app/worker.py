@@ -78,6 +78,7 @@ from app.services.auto_trading import (
     run_auto_trading_tick,
     snapshot_config,
 )
+from app.services.coverage import SymbolCoverage, coverage_notes
 from app.services.drawdown_guard import EquityPoint, GuardBreach, evaluate
 from app.services.live_adapter_factory import build_authenticated_adapter
 from app.services.live_health import ws_subscription_is_alive
@@ -174,6 +175,7 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
     market_repo = MarketDataRepository(session)
 
     bars: dict[str, list[Kline]] = {}
+    coverages: list[SymbolCoverage] = []
     listings: dict[str, Listing] = {}
     funding: dict[str, list[FundingRate]] = {}
     specs: dict[str, InstrumentSpec] = {}
@@ -194,6 +196,14 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
 
         symbol = instrument.symbol
         bars[symbol] = klines
+        coverages.append(
+            SymbolCoverage(
+                symbol=symbol,
+                requested_start=run.start,
+                first_bar=klines[0].open_time,
+                listed_at=instrument.listed_at,
+            )
+        )
         listings[symbol] = Listing(
             symbol=symbol, listed_at=instrument.listed_at, delisted_at=instrument.delisted_at
         )
@@ -232,6 +242,11 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
         panels=panels,
     )
     result = engine.run(timeline)
+
+    # **数据覆盖率放在降级清单的最前面。** 其余几条说的是"成交假设有多乐观",
+    # 这一条说的是"你以为测了的那段时间根本没测"——后者是更根本的一种失真,
+    # 读的人应该先看到它。
+    result.degradations[:0] = coverage_notes(coverages, run.start, run.end)
 
     # **零滑点是一个假设,不是一个中性的默认值。** 滑点是回测里唯一一个
     # 可以填 0 而不会被任何东西质疑的执行成本(手续费缺失会被硬拒),

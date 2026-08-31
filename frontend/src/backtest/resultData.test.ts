@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   leverageSymbols,
+  simulatedPeriod,
   toAttributionBars,
   toDrawdownLineData,
   toEquityLineData,
@@ -124,5 +125,59 @@ describe("toAttributionBars", () => {
     const bars = toAttributionBars(a);
     const total = bars.reduce((sum, b) => sum + b.value, 0);
     expect(total).toBeCloseTo(Number(a.wallet_change), 6);
+  });
+});
+
+describe("simulatedPeriod", () => {
+  function pts(...timestamps: string[]): EquityPointOut[] {
+    return timestamps.map((ts) => ({
+      ts, equity: "100000", wallet_balance: "100000",
+      used_margin: "0", gross_exposure: "0", leverage: {},
+    }));
+  }
+
+  it("没有点时返回 null,而不是编一个区间出来", () => {
+    expect(simulatedPeriod([], "2024-01-01T00:00:00Z")).toBeNull();
+  });
+
+  it("区间吻合时不标为「有差异」", () => {
+    const p = simulatedPeriod(
+      pts("2025-07-01T00:00:00Z", "2026-08-17T00:00:00Z"), "2025-07-01T00:00:00Z",
+    );
+    expect(p?.differs).toBe(false);
+    expect(p?.missingHeadDays).toBe(0);
+  });
+
+  it("最后一根 bar 天然早于请求终点,不算差异", () => {
+    // 只看头部——尾部差几个小时是每个回测都有的正常现象。
+    const p = simulatedPeriod(
+      pts("2025-07-01T00:00:00Z", "2026-08-16T23:00:00Z"), "2025-07-01T00:00:00Z",
+    );
+    expect(p?.differs).toBe(false);
+  });
+
+  it("**实测那一例:请求 2024-01-01,实际 2025-06-15**", () => {
+    const p = simulatedPeriod(
+      pts("2025-06-15T18:00:00Z", "2026-08-17T01:00:00Z"), "2024-01-01T00:00:00Z",
+    );
+    expect(p?.differs).toBe(true);
+    // 531 天 18 小时 —— 2024 是闰年(366 天)+ 到 6/15 的 165 天,再加 18 小时。
+    expect(p!.missingHeadDays).toBeCloseTo(531.75, 2);
+    expect(p?.actualStart).toBe("2025-06-15T18:00:00Z");
+  });
+
+  it("一天以内的出入不标红", () => {
+    const p = simulatedPeriod(
+      pts("2025-07-01T06:00:00Z", "2026-08-17T00:00:00Z"), "2025-07-01T00:00:00Z",
+    );
+    expect(p?.differs).toBe(false);
+  });
+
+  it("实际起点早于请求起点时不显示成负天数", () => {
+    const p = simulatedPeriod(
+      pts("2025-06-01T00:00:00Z", "2026-08-17T00:00:00Z"), "2025-07-01T00:00:00Z",
+    );
+    expect(p?.missingHeadDays).toBe(0);
+    expect(p?.differs).toBe(false);
   });
 });

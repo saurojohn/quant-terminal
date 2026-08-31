@@ -8,7 +8,44 @@ import { EquityChart } from "./EquityChart";
 import { FillsTable } from "./FillsTable";
 import { PerformanceCards } from "./PerformanceCards";
 import { RebalanceTable } from "./RebalanceTable";
+import { simulatedPeriod } from "./resultData";
 import "./BacktestResults.css";
+
+function day(ts: string): string {
+  return ts.slice(0, 10);
+}
+
+/** 结果页顶部的区间行。
+ *
+ * **显示的是真正模拟过的区间,不是请求的区间。** 此前这一页根本不显示任何
+ * 区间,而库里的 K 线历史往往比合约上市时间短得多——一个请求 2024-01-01 起
+ * 的回测,权益曲线可能从 2025-06-15 才开始,而总收益/年化/夏普全是按后者
+ * 算的。不显示区间时,读的人只能拿自己填过的那个日期去理解这几个数字。
+ */
+function PeriodLine({
+  points,
+  requested,
+}: {
+  points: { ts: string }[];
+  requested: { start: string; end: string };
+}) {
+  const period = simulatedPeriod(points, requested.start);
+  if (period === null) return null;
+  return (
+    <p className="backtest-results-period" data-testid="backtest-period">
+      区间 {day(period.actualStart)} → {day(period.actualEnd)}
+      {period.differs && (
+        <span className="backtest-results-period-gap">
+          {" "}
+          —— 你请求的是 {day(requested.start)} 起,但最早的数据在
+          {" "}
+          {day(period.actualStart)};<strong>前 {Math.round(period.missingHeadDays)}
+          {" "}天没有数据,没有被回测过</strong>。下面所有指标都是按实际跑过的这一段算的。
+        </span>
+      )}
+    </p>
+  );
+}
 
 function paramString(params: Record<string, unknown>, key: string, fallback: string): string {
   const value = params[key];
@@ -67,6 +104,8 @@ export function BacktestResults({ runId, onBack }: { runId: number; onBack?: () 
           </button>
         )}
       </div>
+
+      {run.result && <PeriodLine points={run.result.equity_curve.points} requested={run} />}
 
       {run.status !== "completed" && (
         <p className="backtest-results-status">

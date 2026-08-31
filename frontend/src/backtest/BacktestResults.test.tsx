@@ -127,3 +127,55 @@ describe("<BacktestResults />", () => {
     expect(onBack).toHaveBeenCalled();
   });
 });
+
+describe("<BacktestResults /> 区间行", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** 在 `detail()` 的基础上换掉请求区间和权益曲线的首尾点。 */
+  function withPeriod(start: string, end: string, curve: string[]): BacktestDetailOut {
+    const base = detail();
+    return {
+      ...base,
+      start,
+      end,
+      result: {
+        ...base.result!,
+        equity_curve: {
+          points: curve.map((ts) => ({
+            ts, equity: "100000", wallet_balance: "100000",
+            used_margin: "0", gross_exposure: "0", leverage: {},
+          })),
+        },
+      },
+    };
+  }
+
+  it("**显示真正模拟过的区间** —— 此前这一页根本不显示任何区间", async () => {
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      withPeriod("2025-07-01T00:00:00Z", "2026-08-17T00:00:00Z",
+                 ["2025-07-01T00:00:00Z", "2026-08-16T23:00:00Z"]),
+    );
+    renderResults();
+    await waitFor(() => expect(screen.getByTestId("backtest-period")).toBeInTheDocument());
+    const line = screen.getByTestId("backtest-period");
+    expect(line).toHaveTextContent("2025-07-01");
+    expect(line).toHaveTextContent("2026-08-16");
+    // 区间吻合时不该有任何警告字样。
+    expect(line).not.toHaveTextContent("没有被回测过");
+  });
+
+  it("**请求区间的头部没数据时,当场说出来**", async () => {
+    // 实测那一例:请求 2024-01-01,权益曲线从 2025-06-15 才开始,总收益
+    // −40.37% / 年化 −35.7% 全是按后 428 天算的,而界面上什么都不说。
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      withPeriod("2024-01-01T00:00:00Z", "2026-08-17T00:00:00Z",
+                 ["2025-06-15T18:00:00Z", "2026-08-17T01:00:00Z"]),
+    );
+    renderResults();
+    await waitFor(() => expect(screen.getByTestId("backtest-period")).toBeInTheDocument());
+    const line = screen.getByTestId("backtest-period");
+    expect(line).toHaveTextContent("532");
+    expect(line).toHaveTextContent("没有被回测过");
+    expect(line).toHaveTextContent("按实际跑过的这一段算的");
+  });
+});

@@ -27,6 +27,7 @@ from app.services.data_quality import (
     detect_duplicate_timestamps,
     detect_gaps,
     find_price_outliers,
+    resolve_outliers_against,
     validate_ohlc,
 )
 
@@ -116,8 +117,41 @@ class QualityCheckService:
                             divergence_threshold,
                         )
                     )
+                    # **手上有另一家的数据,就别再让人去"审阅"了。**
+                    # 离群检测和交叉验证本来是同一条命令里互不说话的两件事:
+                    # 一边写着"跨所价差中位 0.006%",一边写着"待审阅 14 条"。
+                    # 而这两句放在一起就有结论——同一根 bar 在另一家也这么走,
+                    # 那是行情;只有这一家这么走,那才是数据错误。
+                    await self._resolve_outliers(series, klines, right, interval)
 
         return report
+
+    async def _resolve_outliers(
+        self,
+        series: SeriesQuality,
+        klines: Sequence[Kline],
+        reference_exchange: str,
+        interval: str,
+    ) -> None:
+        """拿另一家的同期数据,把离群候选判成真实行情或数据错误。
+
+        判不了的(对方那个时刻没数据)原样留在待审阅里——**"无从判断"不能
+        当成"没问题"**。
+        """
+        outliers = [f for f in series.findings if f.category == "outlier"]
+        if not outliers:
+            return
+        reference_id = await self._instrument_id(reference_exchange, series.symbol)
+        if reference_id is None:
+            return
+        reference = await self.market_data.load_klines(reference_id, interval)
+        if not reference:
+            return
+        confirmed, _unresolved = resolve_outliers_against(outliers, klines, reference)
+        series.confirmed_by_reference += len(confirmed)
+        # 已确认为真实行情的从 findings 里摘掉——它们不再需要人看。
+        confirmed_ids = {id(f) for f in confirmed}
+        series.findings = [f for f in series.findings if id(f) not in confirmed_ids]
 
     async def _cross_check(
         self,

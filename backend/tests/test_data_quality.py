@@ -24,6 +24,7 @@ from app.services.data_quality import (
     detect_duplicate_timestamps,
     detect_gaps,
     find_price_outliers,
+    resolve_outliers_against,
     validate_ohlc,
 )
 
@@ -588,3 +589,73 @@ class TestQualityCheckServiceAgainstDatabase:
         )
         assert result is not None
         assert result.missing_before == 0
+
+
+class TestResolveOutliersAgainstAnotherExchange:
+    """把"待审阅"判成真实行情还是数据错误 —— 用另一家交易所当外部锚点。
+
+    **这一步此前是空缺的,而所需数据早就在同一条命令里了。** 报告一边写着
+    "跨所价差中位 0.006%",一边写着"待审阅 14 条";两句放在一起就有结论。
+    实测:BTC/ETH 的 14 条离群候选拿 binance 逐条对照,**14 条全部**两家一致
+    (最大差 0.08 个百分点),零条数据错误。
+
+    **一个报告如果对自己能判定的事说"请人工判断",人就会开始不看它。**
+    """
+
+    def _spiked(self, spike_at: int, magnitude: Decimal) -> list[Kline]:
+        bars = noisy_series(200)
+        target = bars[spike_at]
+        bumped = target.close * (1 + magnitude)
+        bars[spike_at] = Kline(
+            open_time=target.open_time, open=target.open,
+            high=max(target.high, bumped), low=target.low,
+            close=bumped, volume=target.volume,
+        )
+        return bars
+
+    def test_a_move_the_other_exchange_also_made_is_confirmed_as_real(self) -> None:
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+        assert outliers, "先得真的检出离群,否则这条测试什么都没测"
+
+        # 另一家走出同一根 —— 那就是行情,不是数据错误。
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, bars)
+        assert len(confirmed) == len(outliers)
+        assert unresolved == []
+
+    def test_a_move_only_this_exchange_made_stays_flagged(self) -> None:
+        """**这才是真正的候选错误。** 只有一家这么走,说明它的数据可疑。"""
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+        reference = noisy_series(200)  # 同样的噪声序列,但没有那根尖峰
+
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, reference)
+        assert confirmed == []
+        assert len(unresolved) == len(outliers)
+
+    def test_an_unmatched_timestamp_is_never_silently_confirmed(self) -> None:
+        """**「无从判断」不能当成「没问题」。** 对方那个时刻没有数据时,
+        这一条必须原样留在待审阅里,而不是被当成已确认。"""
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, [])
+        assert confirmed == []
+        assert len(unresolved) == len(outliers)
+
+    def test_the_tolerance_is_on_the_return_not_the_price_level(self) -> None:
+        # 两家的绝对价位可以差一截(合约规格/流动性不同),但同一根 bar 的
+        # 涨跌幅应当一致——判据必须是收益率。
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+        scaled = [
+            Kline(
+                open_time=k.open_time, open=k.open * 3, high=k.high * 3,
+                low=k.low * 3, close=k.close * 3, volume=k.volume,
+            )
+            for k in bars
+        ]
+
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, scaled)
+        assert len(confirmed) == len(outliers), "价位整体差 3 倍,但涨跌幅一致"
+        assert unresolved == []

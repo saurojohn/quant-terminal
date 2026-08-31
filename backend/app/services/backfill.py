@@ -31,6 +31,7 @@ from app.exchanges.base import ExchangeAdapter
 from app.exchanges.retention import INTERVAL_SECONDS, DataKind
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
+from app.services.delisting import StoredInstrument, detect_delistings
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,13 @@ class BackfillReport:
 
     tiers_written: dict[str, int] = field(default_factory=dict)
     """每个合约写入的维持保证金档数。"""
+
+    delistings: list[tuple[str, datetime]] = field(default_factory=list)
+    """本次识别出的下架合约及其停止交易的时刻。"""
+
+    delisting_refused: str | None = None
+    """拒绝做下架判定的原因(交易所列表看起来不完整)。**必须报出来**:
+    否则"这次没标任何下架"和"这次根本没敢判"长得一模一样。"""
 
     tier_errors: list[str] = field(default_factory=list)
     """档位拉取失败的合约。
@@ -193,6 +201,22 @@ class BackfillReport:
                     lines.append(
                         f"      {label}: 拉取 {dataset.fetched:,} / 新增 {dataset.inserted:,}"
                     )
+
+        if self.delistings:
+            lines += [
+                "",
+                "⚠️ 以下合约已从交易所列表中消失,已标记为下架:",
+                *(
+                    f"      ⊘ {symbol}(最后成交 {at:%Y-%m-%d})"
+                    for symbol, at in self.delistings
+                ),
+                (
+                    "   回测里它们会在该时刻被强制平仓,而不是凭空消失——"
+                    "把下架合约留在库里正是避免生存者偏差的前提。"
+                ),
+            ]
+        if self.delisting_refused:
+            lines += ["", f"! 本次未做下架判定:{self.delisting_refused}"]
 
         if self.empty_datasets:
             lines += [
@@ -281,6 +305,12 @@ class BackfillService:
         report = BackfillReport(
             exchange=self.adapter.name, started_at=started_at, elapsed_seconds=0.0
         )
+
+        # **顺手把下架也认出来。** 这里已经拿到了交易所的**完整**合约列表
+        # (`all_instruments`,`wanted` 只是它的一个子集),不需要额外请求。
+        # 不做的话,库里只会有"今天还活着"的合约,每一次回测都隐含着"我当初
+        # 就知道哪些币能活下来"——生存者偏差,在任何指标上都看不出来。
+        await self._record_delistings(report, frozenset(by_symbol))
 
         # **档位必须与合约一起落库。** `fetch_instruments()` 不带档位(它走
         # 独立端点),所以要单独取一次;漏掉这一步的话,合约元数据看起来齐全,
@@ -535,6 +565,37 @@ class BackfillService:
                 return total_fetched, total_inserted, False
 
         return total_fetched, total_inserted, True
+
+    async def _record_delistings(
+        self, report: BackfillReport, live_symbols: frozenset[str]
+    ) -> None:
+        """把交易所列表里已经消失的合约标成下架,下架时刻取最后一根 K 线。
+
+        判定逻辑(含"列表看起来不完整就一条都不标"那道闸)在
+        `app/services/delisting.py`,单独可测。
+        """
+        stored_rows = await self.instruments.list_instruments(exchange=self.adapter.name)
+        alive = [r for r in stored_rows if r.delisted_at is None]
+        if not alive:
+            return
+        last_bars = await self.instruments.last_bar_times([r.id for r in alive])
+        scan = detect_delistings(
+            [
+                StoredInstrument(
+                    instrument_id=row.id, symbol=row.symbol, last_bar=last_bars.get(row.id)
+                )
+                for row in alive
+            ],
+            live_symbols,
+            report.started_at,
+        )
+        report.delisting_refused = scan.refused
+        if not scan.candidates:
+            return
+        await self.instruments.mark_delisted(
+            [(c.instrument_id, c.delisted_at) for c in scan.candidates]
+        )
+        report.delistings = [(c.symbol, c.delisted_at) for c in scan.candidates]
 
     async def _fetch_page(
         self,

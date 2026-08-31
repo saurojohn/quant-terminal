@@ -24,6 +24,7 @@ from app.exchanges.retention import NO_LIMIT, DataKind, RetentionWindow
 from app.models.market_data import FundingRate as FundingRateRow
 from app.models.market_data import Kline as KlineRow
 from app.models.market_data import OpenInterest as OpenInterestRow
+from app.repositories.instrument import InstrumentRepository
 from app.services.backfill import MAX_PAGES, BackfillService
 
 NOW = datetime(2026, 8, 6, tzinfo=UTC)
@@ -949,3 +950,65 @@ class TestEmptyDatasetsAreCalledOut:
         )
 
         assert report.empty_datasets == []
+
+
+class TestDelistingIsRecorded:
+    """回填顺手把"交易所列表里已经没有它了"记成一条带时间的下架。
+
+    **不做的话,库里只会有"今天还活着"的合约**,每一次回测都隐含着"我当初
+    就知道哪些币能活下来"——生存者偏差,在任何指标上都看不出来。
+
+    实测发现的状态:引擎侧 `Listing.delisted_at` → `DelistingEvent` →
+    `_force_close` 整条链路都在、还有测试覆盖,但适配器把 `delisted_at` 写死
+    成 None、库里 21 个合约全是 trading —— **那条链路在生产中从来没被执行过。**
+    """
+
+    async def test_a_symbol_that_vanished_is_marked_delisted(
+        self, db_session: AsyncSession
+    ) -> None:
+        repo = InstrumentRepository(db_session)
+        # 先让库里有两个合约。
+        await BackfillService(
+            FakeAdapter(symbols=("BTC/USDT:USDT", "DEAD/USDT:USDT")), db_session
+        ).run(["BTC/USDT:USDT", "DEAD/USDT:USDT"], SINCE, intervals=["1h"])
+
+        # 交易所这次只返回一个 —— 另一个下架了。
+        report = await BackfillService(
+            FakeAdapter(symbols=("BTC/USDT:USDT",)), db_session
+        ).run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        assert [s for s, _ in report.delistings] == ["DEAD/USDT:USDT"]
+        assert "已标记为下架" in report.render()
+
+        dead = await repo.get_by_symbol("gateio", "DEAD/USDT:USDT")
+        assert dead is not None
+        assert dead.status is InstrumentStatus.DELISTED
+        assert dead.delisted_at is not None
+
+    async def test_a_normal_run_marks_nothing(self, db_session: AsyncSession) -> None:
+        await BackfillService(FakeAdapter(), db_session).run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        report = await BackfillService(FakeAdapter(), db_session).run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        assert report.delistings == []
+        assert report.delisting_refused is None
+
+    async def test_an_already_delisted_symbol_is_not_re_marked(
+        self, db_session: AsyncSession
+    ) -> None:
+        """已经标过的不再重复标记 —— 否则每次回填都会把 `delisted_at` 往后
+        推,而那个时刻本该是固定的历史事实。"""
+        await BackfillService(
+            FakeAdapter(symbols=("BTC/USDT:USDT", "DEAD/USDT:USDT")), db_session
+        ).run(["BTC/USDT:USDT", "DEAD/USDT:USDT"], SINCE, intervals=["1h"])
+        first = await BackfillService(FakeAdapter(symbols=("BTC/USDT:USDT",)), db_session).run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        assert len(first.delistings) == 1
+
+        again = await BackfillService(FakeAdapter(symbols=("BTC/USDT:USDT",)), db_session).run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        assert again.delistings == [], "同一个合约被标了两次"

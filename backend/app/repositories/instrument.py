@@ -8,8 +8,9 @@ tick_size、扩大杠杆上限、把合约标记为下架。历史 K 线收盘�
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,7 @@ from app.domain.instruments import Instrument
 from app.domain.instruments import MarginTier as MarginTierValue
 from app.models.instrument import Instrument as InstrumentRow
 from app.models.instrument import MarginTier as MarginTierRow
+from app.models.market_data import Kline as KlineRow
 
 _MUTABLE_COLUMNS = (
     "raw_symbol",
@@ -161,6 +163,41 @@ class InstrumentRepository:
             statement.order_by(InstrumentRow.symbol, InstrumentRow.exchange)
         )
         return [self._to_domain(row, margin_tiers=[]) for row in result.scalars()]
+
+    async def mark_delisted(
+        self, delistings: Sequence[tuple[int, datetime]]
+    ) -> int:
+        """把这些合约标成已下架,并记下**停止交易的时刻**。
+
+        只改 `status` 和 `delisted_at`,不动别的字段——下架的合约仍然要能被
+        历史回测正常读到(它在自己活着的那段区间里是完全正常的标的),把它的
+        元数据抹掉反而会让那段历史不可回测。
+        """
+        if not delistings:
+            return 0
+        for instrument_id, delisted_at in delistings:
+            await self.session.execute(
+                update(InstrumentRow)
+                .where(InstrumentRow.id == instrument_id)
+                .values(status=InstrumentStatus.DELISTED, delisted_at=delisted_at)
+            )
+        return len(delistings)
+
+    async def last_bar_times(
+        self, instrument_ids: Sequence[int], interval: str = "1h"
+    ) -> dict[int, datetime]:
+        """每个合约最后一根 K 线的时刻 —— 下架时刻的最佳近似。"""
+        if not instrument_ids:
+            return {}
+        result = await self.session.execute(
+            select(KlineRow.instrument_id, func.max(KlineRow.open_time))
+            .where(
+                KlineRow.instrument_id.in_(list(instrument_ids)),
+                KlineRow.interval == interval,
+            )
+            .group_by(KlineRow.instrument_id)
+        )
+        return {row[0]: row[1] for row in result.all()}
 
     async def get_by_id(self, instrument_id: int) -> Instrument | None:
         """按主键取单个合约,**含**保证金档位——同 `get_by_symbol` 的取舍。

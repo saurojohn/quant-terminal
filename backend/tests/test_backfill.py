@@ -880,3 +880,72 @@ class TestFundingRatePagingOnFixedSlots:
         ]
         for width in windows:
             assert width > timedelta(hours=1), f"窗口只有 {width},里面一次结算都没有"
+
+
+class TestEmptyDatasetsAreCalledOut:
+    """回归:`拉取 0 / 新增 0` 此前和真正的成功长得一模一样。
+
+    报告只区分「抛了异常」和「没抛异常」:前者 ✗,后者一律 ✓。资金费率的
+    分页 bug 就藏在这个缝里——它整整半年一行都没取到,报告每次都写着
+    "✓ 成功",直到有人手工去问交易所才发现。
+
+    **这一条是那个 bug 的元层面修复**:下一个同类问题应该由报告自己喊出来,
+    而不是等人去手工对账。
+    """
+
+    async def test_a_dataset_that_fetched_nothing_is_flagged(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(pages=0)  # 每一类都返回空
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        assert report.empty_datasets, "一条都没拉到,却没有被单独点名"
+        rendered = report.render()
+        assert "一条都没拉到" in rendered
+        assert "∅" in rendered
+
+    async def test_a_normal_backfill_is_not_flagged(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(pages=1)
+        service = BackfillService(adapter, db_session)
+
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        assert report.empty_datasets == []
+        assert "一条都没拉到" not in report.render()
+
+    async def test_re_running_an_up_to_date_backfill_is_not_flagged(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**判据是「拉取 0」,不是「新增 0」。** 重复回填时 `新增 0` 是幂等的
+        正常表现,把它也报出来会让这条警告立刻变成噪声。"""
+        await BackfillService(FakeAdapter(pages=1), db_session).run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+        # **换一个全新的适配器**:FakeAdapter 记着翻页状态,同一个实例第二次
+        # 只会返回空——那是假适配器的人为行为。真交易所会把同一批再给一遍
+        # (实测 ADA 第二次回填:拉取 4,317 / 新增 0)。
+        again = await BackfillService(FakeAdapter(pages=1), db_session).run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
+        )
+
+        assert again.total_inserted == 0, "第二次不该有新增(幂等)"
+        assert again.empty_datasets == [], "幂等的重复回填不是异常"
+
+    async def test_a_short_window_with_no_data_is_not_flagged(
+        self, db_session: AsyncSession
+    ) -> None:
+        """刚上市的合约、或者只请求了几个小时的窗口,拉到 0 条是正常的。"""
+        adapter = FakeAdapter(pages=0)
+        service = BackfillService(adapter, db_session)
+
+        # 必须用真实的当下:窗口宽度是「本次回填开始的时刻 − 实际起点」,
+        # 而 NOW 是一个写死的常量,拿它算出来的窗口有几十天宽。
+        report = await service.run(
+            ["BTC/USDT:USDT"], datetime.now(UTC) - timedelta(hours=2), intervals=["1h"]
+        )
+
+        assert report.empty_datasets == []

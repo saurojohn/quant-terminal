@@ -73,6 +73,21 @@ class DatasetResult:
     def ok(self) -> bool:
         return self.error is None
 
+    def fetched_nothing_over(self, window: timedelta) -> bool:
+        """这个数据集在一段**本该有数据的区间**上一条都没拉到。
+
+        **这不是错误,但它和"成功"长得太像了。** 报告此前只区分「失败」和
+        「成功」:抛异常的走 ✗,没抛异常的一律 ✓,哪怕 `拉取 0 / 新增 0`。
+        资金费率的分页 bug 就藏在这里——它整整半年一行都没取到,报告每次
+        都写着 `✓ 成功`,直到有人手工去问交易所才发现。
+
+        判据故意保守:只在**区间够长**(默认一天以上)时才算异常。刚上市
+        的合约、或者请求了一个几小时的窗口,拉到 0 条是正常的。
+        """
+        if self.error is not None or self.fetched > 0:
+            return False
+        return window >= timedelta(days=1)
+
 
 @dataclass
 class SymbolResult:
@@ -115,6 +130,24 @@ class BackfillReport:
     @property
     def clamped_datasets(self) -> list[tuple[str, DatasetResult]]:
         return [(s.symbol, d) for s in self.symbols for d in s.datasets if d.clamped]
+
+    @property
+    def empty_datasets(self) -> list[tuple[str, DatasetResult]]:
+        """在一段够长的区间上一条都没拉到的数据集。
+
+        **单列出来,理由和 `tier_errors` 一样**:它不是错误(没抛异常),但它
+        几乎总意味着出了问题——要么这个合约在交易所那边真的没有这类数据,
+        要么我们的分页逻辑对它不成立。两种都需要人看一眼,而混在
+        `拉取 0 / 新增 0` 那一行里没有人会看见。
+
+        区间取"实际起点到本次回填开始的时刻"。
+        """
+        return [
+            (s.symbol, d)
+            for s in self.symbols
+            for d in s.datasets
+            if d.fetched_nothing_over(self.started_at - d.effective_since)
+        ]
 
     def render(self) -> str:
         """人类可读的汇总报告。
@@ -160,6 +193,23 @@ class BackfillReport:
                     lines.append(
                         f"      {label}: 拉取 {dataset.fetched:,} / 新增 {dataset.inserted:,}"
                     )
+
+        if self.empty_datasets:
+            lines += [
+                "",
+                "⚠️ 以下数据集在整段区间上**一条都没拉到** —— 不是失败,但几乎",
+                "   总意味着出了问题(该合约确实没有这类数据,或分页对它不成立):",
+            ]
+            for symbol, dataset in self.empty_datasets:
+                label = (
+                    f"{dataset.kind.value}/{dataset.interval}"
+                    if dataset.interval
+                    else dataset.kind.value
+                )
+                lines.append(
+                    f"      ∅ {symbol} {label}: 区间 "
+                    f"{dataset.effective_since:%Y-%m-%d} 起,拉取 0 条"
+                )
 
         if self.clamped_datasets:
             lines += ["", "⚠️ 以下数据被交易所保留期钳制,实际起点晚于请求起点:"]

@@ -318,3 +318,41 @@ class TestTestConnection:
         response = await client.post(f"/api/live-accounts/{paper.id}/test-connection")
 
         assert response.status_code == 422
+
+
+class TestReportedLiquidationFeeRateMatchesWhatTheEngineUses:
+    """**同一个数不能在同一个界面上有两种值。**
+
+    实盘账户的预留费率按交易所推导(`services/liquidation_fee.py`),而列里
+    存的仍然是 0。如果响应照实回 0,一个叫 `liquidation_fee_rate` 的字段就
+    和系统真正在用的费率对不上——而强平价正是按后者算的。
+
+    这个项目在这上面栽过一次:盈亏归因面板的表头写"正=成本"却显示负数,
+    同一笔手续费在同一屏上出现两种符号。
+    """
+
+    async def test_a_gateio_account_reports_the_derived_rate_not_the_stored_zero(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await seed_default_user(db_session)
+        created = await client.post("/api/live-accounts", json=_valid_body())
+        assert created.status_code == 201
+        # 建账户时没传 liquidation_fee_rate,列里存的是 0。
+        assert Decimal(created.json()["liquidation_fee_rate"]) == Decimal("0.00075")
+
+        listed = await client.get("/api/live-accounts")
+        assert listed.status_code == 200
+        row = next(a for a in listed.json() if a["id"] == created.json()["id"])
+        assert Decimal(row["liquidation_fee_rate"]) == Decimal("0.00075")
+
+    async def test_an_exchange_without_a_checked_formula_still_reports_zero(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        # binance 官方 FAQ 的强平价公式里没有这一项——这里必须还是 0,
+        # 否则就是把一条没查证过的口径套到了别人家头上。
+        await seed_default_user(db_session)
+        created = await client.post(
+            "/api/live-accounts", json=_valid_body(exchange="binance")
+        )
+        assert created.status_code == 201
+        assert Decimal(created.json()["liquidation_fee_rate"]) == 0

@@ -23,6 +23,7 @@ from app.models.account import ExchangeCredential as ExchangeCredentialRow
 from app.models.user import User
 from app.repositories.trading import TradingRepository
 from app.schemas.live_account import LiveAccountCreate, LiveAccountOut, TestConnectionOut
+from app.services.liquidation_fee import effective_liquidation_fee_rate
 from app.services.live_adapter_factory import build_authenticated_adapter
 from app.services.live_engine import _wrap_exchange_error
 
@@ -49,7 +50,12 @@ def _to_live_account_out(row: AccountRow, *, is_testnet: bool) -> LiveAccountOut
         wallet_balance=row.wallet_balance,
         maker_fee=row.maker_fee,
         taker_fee=row.taker_fee,
-        liquidation_fee_rate=row.liquidation_fee_rate,
+        # **报告实际生效的那个值,不是列里存的。** 实盘账户的预留费率按交易所
+        # 推导(见 `services/liquidation_fee.py`),列里仍是 0——如果这里照实
+        # 回 0,一个叫 `liquidation_fee_rate` 的字段就会和系统真正在用的费率
+        # 对不上,而强平价正是按后者算的。同一个数在同一个界面上出现两种值,
+        # 这个项目栽过一次了(盈亏归因面板的手续费符号)。
+        liquidation_fee_rate=effective_liquidation_fee_rate(row),
         is_testnet=is_testnet,
     )
 

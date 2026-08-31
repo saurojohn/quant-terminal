@@ -49,6 +49,7 @@ from app.schemas.paper import (
     SymbolAttributionOut,
 )
 from app.services import attribution
+from app.services.liquidation_fee import effective_liquidation_fee_rate
 from app.services.live_engine import LiveExchangeUnavailableError, LiveTradingEngine
 from app.services.live_vs_backtest import compare
 from app.services.paper_engine import (
@@ -194,7 +195,12 @@ def _to_account_out(row: AccountRow, snapshot: AccountSnapshot) -> AccountOut:
         margin_ratio=snapshot.margin_ratio,
         maker_fee=row.maker_fee,
         taker_fee=row.taker_fee,
-        liquidation_fee_rate=row.liquidation_fee_rate,
+        # **报告实际生效的那个值,不是列里存的。** 实盘账户的预留费率按交易所
+        # 推导(见 `services/liquidation_fee.py`),列里仍是 0——如果这里照实
+        # 回 0,一个叫 `liquidation_fee_rate` 的字段就会和系统真正在用的费率
+        # 对不上,而强平价正是按后者算的。同一个数在同一个界面上出现两种值,
+        # 这个项目栽过一次了(盈亏归因面板的手续费符号)。
+        liquidation_fee_rate=effective_liquidation_fee_rate(row),
         spread_bps=row.spread_bps,
         fill_requires_trade_through=row.fill_requires_trade_through,
         mode=row.mode,

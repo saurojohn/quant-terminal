@@ -49,6 +49,7 @@ from app.observability import metrics
 from app.observability.notify import NotifyLevel, notify
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.trading import PendingOrder, TradingRepository
+from app.services.liquidation_fee import effective_liquidation_fee_rate
 from app.services.live_adapter_factory import build_authenticated_adapter
 from app.services.paper_engine import (
     AccountSnapshot,
@@ -290,7 +291,7 @@ class LiveTradingEngine:
             raise UnknownSymbolError(f"未知合约:{exchange}/{symbol}")
         spec = InstrumentSpec.from_instrument(
             instrument, tuple(instrument.margin_tiers),
-            self._row.maker_fee, self._row.taker_fee, self._row.liquidation_fee_rate,
+            self._row.maker_fee, self._row.taker_fee, effective_liquidation_fee_rate(self._row),
         )
         self._instruments[symbol] = instrument
         self._specs[symbol] = spec

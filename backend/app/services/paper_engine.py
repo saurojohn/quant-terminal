@@ -57,6 +57,7 @@ from app.engine.spec import InstrumentSpec
 from app.models.account import Account as AccountRow
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.trading import PendingOrder, TradingRepository
+from app.services.liquidation_fee import effective_liquidation_fee_rate
 from app.services.realtime import LAST_TRADE_KEY, MARK_PRICE_KEY
 
 PAPER_ACCOUNT_CHANNEL = "quant:paper:{account_id}"
@@ -229,7 +230,7 @@ class PaperTradingEngine:
                 tuple(instrument.margin_tiers),
                 account_row.maker_fee,
                 account_row.taker_fee,
-                account_row.liquidation_fee_rate,
+                effective_liquidation_fee_rate(account_row),
             )
             symbol_by_id[instrument_id] = instrument.symbol
 
@@ -265,7 +266,7 @@ class PaperTradingEngine:
             tuple(instrument.margin_tiers),
             self._row.maker_fee,
             self._row.taker_fee,
-            self._row.liquidation_fee_rate,
+            effective_liquidation_fee_rate(self._row),
         )
         self._instruments[symbol] = instrument
         self._specs[symbol] = spec

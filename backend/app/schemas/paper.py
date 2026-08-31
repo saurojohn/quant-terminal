@@ -47,9 +47,12 @@ class FeeConfigIn(BaseModel):
     liquidation_fee_rate: Decimal = Field(
         default=Decimal(0),
         description=(
-            "对齐 Gate.io 真实强平价请设为合约 taker 基准费率(BTC/USDT:USDT 实测 "
-            "0.00075)——官方逐仓强平价公式已确认预留该项,详见 "
-            "app/schemas/backtest.py 同名字段的完整说明。对齐 Binance 留 0。"
+            "留 0(默认)时,**实盘账户会按交易所自动推导**:gateio 取该账户的 "
+            "taker 费率(Gate.io 官方强平价公式带 Taker Fee Rate 一项,已用其"
+            "官方算例逐位核对),binance 及其他未查证的交易所留 0。模拟盘与"
+            "回测**不推导**——那里的费率是建模选择,见 app/schemas/backtest.py "
+            "同名字段。显式填了非 0 值则一律以填的为准。"
+            "推导规则见 app/services/liquidation_fee.py。"
         ),
     )
 

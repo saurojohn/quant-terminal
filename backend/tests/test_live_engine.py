@@ -1035,3 +1035,27 @@ class TestAccountMarginRatio:
 
         views = await engine.positions()
         assert views[0].margin_ratio == Decimal("0.42")
+
+
+class TestLiquidationFeeReserveReachesTheSpec:
+    """**接线测试**:按交易所推导出来的预留费率,得真的落到引擎解强平价时
+    用的那份 `InstrumentSpec` 上。
+
+    `test_liquidation_fee_policy.py` 只验策略函数本身;策略算对了但没接到
+    引擎上,是这个缺口原本存在了很久的确切形态——`liquidation_fee_rate`
+    的正确取值一直写在字段文档里,只是从来没有代码去读它。
+    """
+
+    async def test_a_gateio_live_account_gets_the_taker_fee_reserved(
+        self, db_session: AsyncSession
+    ) -> None:
+        account_id = await _seed_live_account(db_session)
+        await _seed_instrument(db_session)
+        engine = await _make_engine(db_session, account_id, FakeLiveAdapter())
+
+        spec = await engine.resolve_spec("gateio", SYMBOL)
+        assert spec.liquidation_fee_rate == TAKER_FEE
+        # 账户行自己还是 0 —— 推导发生在构造 spec 的边界上,没有偷偷改库。
+        row = await TradingRepository(db_session).get_account_row(account_id)
+        assert row is not None
+        assert row.liquidation_fee_rate == Decimal(0)

@@ -21,6 +21,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -441,8 +442,24 @@ class BackfillService:
             # 交易所刚刚用 len(batch) 告诉了我们它一次最多给多少条,按这个
             # 宽度收窄窗口重取即可——窗口内的点数不超过上限时,无论它偏好
             # 最旧还是最新,给回来的都是完整的同一段。
-            if window is None and self._timestamp_of(batch[0]) > cursor + step:
-                window = len(batch) * step
+            # **判据和窗口宽度都要用「这一页实际的点间距」,不是 `step`。**
+            #
+            # `step` 是游标推进量,对 K 线恰好等于点间距,对资金费率却是
+            # 刻意取的 1 秒(资金费按合约 1h/4h/8h 不等,没有固定周期)。
+            # 拿 1 秒当点间距会同时坏掉两件事:
+            #
+            # 1. 判据 `batch[0] > cursor + 1 秒` 对资金费率**几乎恒真**——
+            #    从任意时刻起算,下一次结算本来就可能在几小时之后。于是
+            #    "交易所跳过了窗口开头"这条补救路径每次都被误触发。
+            # 2. 窗口宽度 `len(batch) * 1 秒`,90 条就是 **90 秒** ——
+            #    这么窄的窗口里一次结算都没有,每一页都空,分页当场结束。
+            #
+            # 实测后果:gateio 上 10 个合约的资金费率一行都没回填进来,
+            # 报告还显示"✓ 成功、拉取 0 / 新增 0"。而直接问交易所同一个
+            # 合约、同一段时间,它返回 90 行。
+            spacing = self._observed_spacing(batch, step)
+            if window is None and self._timestamp_of(batch[0]) > cursor + spacing:
+                window = len(batch) * spacing
                 logger.warning(
                     "%s %s:交易所跳过了请求窗口的开头(要 %s,返回从 %s 起),"
                     "改用 %s 宽的显式窗口重新分页",
@@ -532,6 +549,27 @@ class BackfillService:
                 return item.funding_time
             case OpenInterestPoint():
                 return item.ts
+
+    def _observed_spacing(
+        self,
+        batch: Sequence[Kline | FundingRate | OpenInterestPoint],
+        fallback: timedelta,
+    ) -> timedelta:
+        """这一页里相邻两点的实际间距。
+
+        **从数据里量,不从配置里猜。** 资金费率的周期按合约不同(1h/4h/8h),
+        `_step` 对它取的是 1 秒的游标推进量而不是真实间距;而交易所刚刚用
+        一整页数据把真实间距摆在了面前,直接量就是了。
+
+        取**最大**间距而不是中位数:这个值同时用作"交易所是不是跳过了窗口
+        开头"的容差,宁可保守一点也不要误判——误判的代价是整条回填路径
+        走进那个 90 秒窗口然后一行都取不到。
+        """
+        if len(batch) < 2:
+            return fallback
+        times = [self._timestamp_of(item) for item in batch]
+        gaps = [b - a for a, b in pairwise(times) if b > a]
+        return max(gaps) if gaps else fallback
 
     @staticmethod
     def _step(kind: DataKind, interval: str | None) -> timedelta:

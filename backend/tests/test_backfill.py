@@ -784,3 +784,99 @@ class TestNewestSlicePaging:
             ["BTC/USDT:USDT"], SINCE, intervals=["1h"], include_open_interest=True
         )
         assert all(d.error is None for s in report.symbols for d in s.datasets)
+
+
+class _FundingOnFixedSlotsAdapter(FakeAdapter):
+    """资金费率**只在固定的 8 小时刻度上结算**(00:00 / 08:00 / 16:00 UTC),
+    真实交易所就是这样。
+
+    此前所有资金费率测试用的假适配器都是"从你给的 `since` 那一刻开始返回",
+    而现实里从任意时刻起算,下一次结算可能在几小时之后 —— 这个差别正是
+    那个 bug 藏身的地方,所以它一直没被测出来。
+    """
+
+    SLOT_HOURS = 8
+    CAP = 90
+
+    def __init__(self, total_slots: int = 300) -> None:
+        super().__init__()
+        self.origin = datetime(2026, 3, 1, tzinfo=UTC)
+        self._total = total_slots
+        self.funding_requests: list[tuple[datetime | None, datetime | None]] = []
+
+    async def fetch_funding_history(
+        self,
+        symbol: str,
+        since: datetime | None = None,
+        limit: int | None = None,
+        until: datetime | None = None,
+    ) -> list[FundingRate]:
+        self.funding_requests.append((since, until))
+        start = since or self.origin
+        rows = [
+            FundingRate(
+                funding_time=self.origin + timedelta(hours=self.SLOT_HOURS * i),
+                rate=Decimal("0.0001"),
+            )
+            for i in range(self._total)
+        ]
+        window = [r for r in rows if r.funding_time >= start]
+        if until is not None:
+            window = [r for r in window if r.funding_time <= until]
+        return window[: self.CAP]
+
+
+class TestFundingRatePagingOnFixedSlots:
+    """回归:资金费率的回填曾经一行都取不到,而报告显示"✓ 成功"。
+
+    **根因**:`_step` 对资金费率取的是 1 秒的游标推进量(资金费按合约
+    1h/4h/8h 不等,没有固定周期),但有两处把它当成了"点间距"用:
+
+    1. "交易所是不是跳过了窗口开头"的判据 `batch[0] > cursor + step` ——
+       容差 1 秒,而从任意时刻起算下一次结算本来就可能在几小时后,于是
+       **几乎每次都误判**;
+    2. 误判后收窄的窗口宽度 `len(batch) * step` —— 90 条就是 **90 秒**,
+       这么窄的窗口里一次结算都没有,每页都空,分页当场结束。
+
+    **实测后果**:gateio 上 10 个合约的资金费率一行都没有,报告显示
+    "拉取 0 / 新增 0";而直接问交易所同一合约同一段时间,它返回 90 行。
+    修好之后同一条命令实测回填了 **540 行**。
+    """
+
+    async def test_it_actually_fetches_funding_rows(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = _FundingOnFixedSlotsAdapter(total_slots=300)
+        service = BackfillService(adapter, db_session)
+
+        # 起点故意不落在结算刻度上——真实调用几乎总是这样。
+        since = adapter.origin + timedelta(hours=3, minutes=27)
+        report = await service.run(["BTC/USDT:USDT"], since, intervals=["1h"])
+
+        funding = next(
+            d for s in report.symbols for d in s.datasets if d.kind is DataKind.FUNDING_RATE
+        )
+        assert funding.error is None
+        # 修复前这里是 0。
+        assert funding.fetched > 0, "一行都没取到 —— 分页在第一页就断了"
+        assert funding.inserted > 200, f"只入库 {funding.inserted} 行,历史被跳过了"
+
+    async def test_it_does_not_narrow_the_window_to_seconds(
+        self, db_session: AsyncSession
+    ) -> None:
+        """窗口宽度必须来自**这一页实际的点间距**,不是游标步长。
+        90 条 × 1 秒 = 90 秒的窗口里一次结算都没有。"""
+        adapter = _FundingOnFixedSlotsAdapter(total_slots=300)
+        service = BackfillService(adapter, db_session)
+
+        await service.run(
+            ["BTC/USDT:USDT"], adapter.origin + timedelta(hours=3), intervals=["1h"]
+        )
+
+        windows = [
+            until - since
+            for since, until in adapter.funding_requests
+            if since is not None and until is not None
+        ]
+        for width in windows:
+            assert width > timedelta(hours=1), f"窗口只有 {width},里面一次结算都没有"

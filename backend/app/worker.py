@@ -222,6 +222,8 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
                 last_bar=klines[-1].open_time,
                 settlements=len(funding[symbol]),
                 interval_hours=instrument.funding_interval_hours,
+                first_settlement=funding[symbol][0].funding_time if funding[symbol] else None,
+                last_settlement=funding[symbol][-1].funding_time if funding[symbol] else None,
             )
         )
         specs[symbol] = InstrumentSpec.from_instrument(

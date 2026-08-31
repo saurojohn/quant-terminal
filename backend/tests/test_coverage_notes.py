@@ -177,3 +177,45 @@ class TestFundingCoverage:
         )
         assert notes[0].startswith("ADA/USDT:USDT")
         assert notes[1].startswith("XRP/USDT:USDT")
+
+    def test_spacing_is_measured_from_the_data_not_the_stored_interval(self) -> None:
+        """**库里那个配置值靠不住。** 实测:CXMT 存 1 小时、实际约 4.64 小时;
+        ACE 存 4 小时、实际约 6.44 小时(Gate.io 对部分合约会动态调整结算
+        频率)。拿存错的值当分母,一个数据其实是全的合约会被报成"只覆盖了
+        25%"——降级清单里的假警报比没有警报更糟。"""
+        first = datetime(2026, 3, 5, tzinfo=UTC)
+        # 30 天,真实每 8 小时一次 = 90 次;而配置值错写成 2 小时。
+        cov = FundingCoverage(
+            symbol="ACE/USDT:USDT",
+            first_bar=first,
+            last_bar=first + timedelta(days=30),
+            settlements=90,
+            interval_hours=2,
+            first_settlement=first,
+            last_settlement=first + timedelta(days=30) - timedelta(hours=8),
+        )
+        assert round(cov.spacing_hours) == 8
+        assert funding_coverage_notes([cov]) == []
+
+    def test_with_no_data_at_all_it_falls_back_to_the_stored_interval(self) -> None:
+        # 没得量,只能估——所以注记的措辞是"按 N 小时一次估算"。
+        # 估歪了也不影响结论:0 就是 0。
+        cov = self.fc(0)
+        assert cov.spacing_hours == 8.0
+        assert len(funding_coverage_notes([cov])) == 1
+
+    def test_a_genuine_gap_is_still_caught_with_measured_spacing(self) -> None:
+        """量出来的间距不能把真缺口也一起放过:ACE 的 bar 从 2025-06 起,
+        而资金费只有 2026-03 之后的——这一条必须仍然报出来。"""
+        cov = FundingCoverage(
+            symbol="ACE/USDT:USDT",
+            first_bar=datetime(2025, 6, 26, tzinfo=UTC),
+            last_bar=datetime(2026, 8, 31, tzinfo=UTC),
+            settlements=671,
+            interval_hours=4,
+            first_settlement=datetime(2026, 3, 5, tzinfo=UTC),
+            last_settlement=datetime(2026, 8, 31, tzinfo=UTC),
+        )
+        notes = funding_coverage_notes([cov])
+        assert len(notes) == 1
+        assert "%" in notes[0]

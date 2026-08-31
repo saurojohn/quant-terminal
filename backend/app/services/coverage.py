@@ -113,13 +113,41 @@ class FundingCoverage:
     """这段区间里真实存在的资金费结算笔数。"""
 
     interval_hours: int
+    """`instruments.funding_interval_hours`。**只在一条数据都没有时才用它。**"""
+
+    first_settlement: datetime | None = None
+    last_settlement: datetime | None = None
+
+    @property
+    def spacing_hours(self) -> float:
+        """两次结算相隔多久。**有数据就从数据里量,没有才退回配置值。**
+
+        实测库里这个配置值靠不住:CXMT 存的是 1 小时、实际约 4.64 小时,
+        ACE 存 4 小时、实际约 6.44 小时(Gate.io 对部分合约会动态调整结算
+        频率)。拿存错的值当分母,"本应有多少次结算"会算出好几倍的差,
+        于是一个数据其实是全的合约被报成"只覆盖了 25%"——**降级清单里的
+        假警报比没有警报更糟**,它会让人开始忽略这一整栏。
+
+        而"一条都没有"那种情况没得量,只能用配置值估——所以那条注记的措辞
+        是"按 N 小时一次**估算**"。估歪了也不影响结论:0 就是 0。
+        """
+        if (
+            self.settlements >= 2
+            and self.first_settlement is not None
+            and self.last_settlement is not None
+        ):
+            span = (self.last_settlement - self.first_settlement).total_seconds() / 3600
+            if span > 0:
+                return span / (self.settlements - 1)
+        return float(self.interval_hours)
 
     @property
     def expected(self) -> int:
-        if self.interval_hours <= 0:
+        spacing = self.spacing_hours
+        if spacing <= 0:
             return 0
         span_hours = (self.last_bar - self.first_bar).total_seconds() / 3600
-        return int(span_hours // self.interval_hours)
+        return int(span_hours // spacing)
 
 
 def funding_coverage_notes(

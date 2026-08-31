@@ -86,6 +86,8 @@ class QualityCheckService:
                 continue
 
             for interval in intervals:
+                # point-in-time-exempt: 数据质量审计必须看全量——限定右端会让
+                # 边界之后的缺口和错误查不出来,那正是这个模块存在的理由。
                 klines = await self.market_data.load_klines(instrument_id, interval)
                 series = SeriesQuality(
                     symbol=symbol,
@@ -144,6 +146,7 @@ class QualityCheckService:
         reference_id = await self._instrument_id(reference_exchange, series.symbol)
         if reference_id is None:
             return
+        # point-in-time-exempt: 数据质量审计要看全量,理由同上。
         reference = await self.market_data.load_klines(reference_id, interval)
         if not reference:
             return
@@ -174,6 +177,7 @@ class QualityCheckService:
                 note=f"{right_exchange} 上无该合约数据,无法交叉验证",
             )
 
+        # point-in-time-exempt: 数据质量审计要看全量,理由同上。
         right_klines = await self.market_data.load_klines(right_id, interval)
         divergences, stats = compare_across_exchanges(left_klines, right_klines, threshold)
         return CrossExchangeQuality(
@@ -207,6 +211,7 @@ class QualityCheckService:
         if instrument_id is None:
             return None
 
+        # point-in-time-exempt: 数据质量审计要看全量,理由同上。
         before = await self.market_data.load_klines(instrument_id, interval)
         gaps = detect_gaps(before, interval)
         if not gaps:
@@ -221,6 +226,7 @@ class QualityCheckService:
             await self.market_data.upsert_klines(instrument_id, interval, in_range)
         await self.session.commit()
 
+        # point-in-time-exempt: 数据质量审计要看全量,理由同上。
         after = await self.market_data.load_klines(instrument_id, interval)
         gaps_after = detect_gaps(after, interval)
         return GapFillResult(

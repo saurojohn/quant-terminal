@@ -3770,3 +3770,57 @@ BTC/ETH 1h 各 10,612 根,完整度 **100.0000%**,零缺口零确定性错误;�
 系统不成比例。
 
 **Scope:** S
+
+---
+
+## point-in-time 加载纪律:从"靠 review 守"变成一条会响的测试
+
+**先说一条阴性结论:现有的架构守卫是真的有牙齿。** 项目里已有
+`test_kernel_has_no_exchange_hardcoding.py` 静态扫描 AD-1(内核纯函数)与
+AD-2(内核无交易所硬编码)。往 `app/engine/liquidation.py` 里逐条注入违规,
+**8 种全部被拦下**:`import random` / `import asyncio` / `from sqlalchemy
+import` / `datetime.now()` / `async def` / 魔数 28800 / 字符串 `'binance'` /
+`import ccxt`。这一层不用动。
+
+**Problem:** 但项目自己说过,还有一条**比策略逻辑里的未来函数更隐蔽**的风险
+——服务层加载数据时漏掉右端界。`test_no_lookahead.py` 守的是**内核**那一层
+(策略只能通过 `ctx.history` 看数据);可内核拿到什么数据是**服务层**决定的:
+`load_klines` 少写一个 `end=`,喂进内核的那批 bar 里就已经含着未来,内核再纯
+也没用。**这一层此前只靠人工 review。**
+
+**审计结果:纪律当前是守住的**,决策路径(`auto_trading` / `factor_engine` /
+`ml_training` / `worker`)全都带 `end=`。只有一处例外:
+
+`worker.py` 加载回测资金费时写的是 `load_funding_rates(start=run.start)`,
+右端在下一行用 Python 过滤 `[r for r in rates if r.funding_time <= run.end]`。
+**功能上等价,但结构上不等价**——过滤那一行一旦被谁挪走或改写,回测就会看见
+`run.end` 之后的资金费结算,而权益曲线看着完全正常。改成把边界写进查询。
+
+**Plan:** 新增 `tests/test_point_in_time_loading.py`,AST 扫描全部 `app/`:
+时间序列加载器的调用要么带 `end=`,要么在调用处写一行
+`# point-in-time-exempt: <理由>`。
+
+**用调用处的豁免注释,不用模块白名单**:白名单会腐烂,而且漏 `end=` 和
+"这里确实该读全量"在代码上长得一模一样,唯一能区分的是当时的意图——意图只
+有写的人知道,就该留在他写代码的那一行旁边。
+
+**Acceptance criteria:**
+- [x] 8 处合法豁免逐一写明理由(3 处图表接口、5 处数据质量审计)
+- [x] 决策路径漏掉 `end=` 会失败
+- [x] 扫描自己扫不到东西时要自己报警
+
+**Verification:**
+- [x] 自动调仓丢掉 `end=ts` → 失败(第 300 行)
+- [x] 回测资金费丢掉 `end=run.end` → 失败(第 221 行)
+- [x] 全量:后端 1994 passed
+
+**实测发现:**
+
+**我自己的哨兵第一版是瞎的。** `test_scan_finds_the_loaders_at_all` 断言的是
+"总命中数 ≥ 10"。把 `load_klines`(用得最多的那个,12 处调用)在名单里拼错
+一个字母,其余六个加起来仍然过线,**测试照样绿**——而 `load_klines` 的所有
+调用从此不受任何检查。**一个只看总量的哨兵,正好在最重要的那一项上失明。**
+改成逐个加载器检查:名单里的名字在 `app/` 里一次都没出现,就报出来。重放
+同一个变异,这次被抓住了。
+
+**Scope:** M

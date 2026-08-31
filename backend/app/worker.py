@@ -213,8 +213,14 @@ async def _execute(session: AsyncSession, run: BacktestRun) -> dict[str, Any]:
         listings[symbol] = Listing(
             symbol=symbol, listed_at=instrument.listed_at, delisted_at=instrument.delisted_at
         )
-        rates = await market_repo.load_funding_rates(instrument.id, start=run.start)
-        funding[symbol] = [r for r in rates if r.funding_time <= run.end]
+        # **右端交给查询,不要在 Python 里补一刀。** 这两种写法当前等价
+        # (`end=` 就是 `funding_time <= end`),但把边界写进查询是**结构性**
+        # 的:过滤那一行一旦被谁挪走或改写,回测就会看见 `run.end` 之后的
+        # 资金费结算 —— 而因子值/权益曲线看着完全正常,查不出来。这正是
+        # `load_funding_rates` 文档里说的"比策略逻辑里的未来函数更隐蔽"。
+        funding[symbol] = await market_repo.load_funding_rates(
+            instrument.id, start=run.start, end=run.end
+        )
         funding_coverages.append(
             FundingCoverage(
                 symbol=symbol,

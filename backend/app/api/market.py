@@ -144,6 +144,8 @@ async def get_klines_batch(
     if not id_by_pair:
         return []
 
+    # point-in-time-exempt: 行情列表/图表要显示到"此刻"为止的最新行情,
+    # 这里没有任何决策依赖它,读到最新正是它的职责。
     klines_by_id = await MarketDataRepository(session).load_klines_for(
         list(id_by_pair.values()), body.interval, body.limit
     )
@@ -167,6 +169,7 @@ async def get_funding_rates(
     session: AsyncSession = Depends(_session),
 ) -> list[FundingRate]:
     instrument = await _resolve_instrument(session, exchange, symbol)
+    # point-in-time-exempt: 资金费历史视图,展示用,不参与任何决策。
     return await MarketDataRepository(session).load_funding_rates(
         instrument.id, start=start, limit=limit
     )
@@ -288,6 +291,7 @@ async def get_open_interest_history(
 ) -> list[OpenInterestPoint]:
     """持仓量历史序列,供图表副图画曲线用(与 `/open-interest` 的单点视图互补)。"""
     instrument = await _resolve_instrument(session, exchange, symbol)
+    # point-in-time-exempt: 持仓量图表副图,展示用,不参与任何决策。
     return await MarketDataRepository(session).load_open_interest(
         instrument.id, start=start, limit=limit
     )

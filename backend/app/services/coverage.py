@@ -96,3 +96,67 @@ def coverage_notes(
             "而变化的原因是数据不全,不是市场。"
         )
     return notes
+
+
+@dataclass(frozen=True)
+class FundingCoverage:
+    """一个标的在**它实际被模拟的那段区间**里,资金费数据够不够。
+
+    用"实际被模拟的区间"(首末 bar)而不是请求区间,是因为没有 bar 的时段
+    本来就不会产生持仓,那里缺资金费不构成失真。
+    """
+
+    symbol: str
+    first_bar: datetime
+    last_bar: datetime
+    settlements: int
+    """这段区间里真实存在的资金费结算笔数。"""
+
+    interval_hours: int
+
+    @property
+    def expected(self) -> int:
+        if self.interval_hours <= 0:
+            return 0
+        span_hours = (self.last_bar - self.first_bar).total_seconds() / 3600
+        return int(span_hours // self.interval_hours)
+
+
+def funding_coverage_notes(
+    coverages: list[FundingCoverage], *, min_ratio: float = 0.9
+) -> list[str]:
+    """资金费数据缺失的降级注记。
+
+    **这比 K 线缺失更隐蔽,所以更需要说出来。** K 线缺了,那段时间根本没被
+    模拟,权益曲线自己会短一截;资金费缺了,那段时间**照常模拟**,只是把一项
+    真实成本当成了 0——输出里没有任何东西会露馅。
+
+    实测:库里 10 个 gateio 合约的资金费行数是 **0**,另有 4 个只有 1 行。
+    拿 ADA 跑一次 2025-07-01 → 2026-08-17 的回测(换手率 1.37,确实一直持仓),
+    资金费支出和收入都是 0,降级清单里一个字都没提。
+
+    `min_ratio` 默认 0.9:交易所偶尔漏播一两次结算是正常的,数据覆盖到九成
+    以上不值得报。
+    """
+    notes: list[str] = []
+    for cov in sorted(coverages, key=lambda c: c.symbol):
+        expected = cov.expected
+        if expected <= 0:
+            continue
+        if cov.settlements >= expected * min_ratio:
+            continue
+        if cov.settlements == 0:
+            notes.append(
+                f"{cov.symbol} 在本次回测区间内**没有任何资金费数据**"
+                f"(按 {cov.interval_hours} 小时一次估算,本应有约 {expected} 次结算)"
+                f"—— 这段时间的资金费被当成了 0。永续合约的资金费是持仓期间"
+                f"持续发生的真实成本,持仓时间越长,这个 0 让结果偏离得越多。"
+            )
+        else:
+            pct = cov.settlements / expected * 100
+            notes.append(
+                f"{cov.symbol} 的资金费数据只覆盖了本次回测区间的约 {pct:.0f}%"
+                f"({cov.settlements}/{expected} 次结算)—— 其余时段的资金费"
+                f"按 0 计算。"
+            )
+    return notes

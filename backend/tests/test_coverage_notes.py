@@ -7,7 +7,12 @@
 
 from datetime import UTC, datetime, timedelta
 
-from app.services.coverage import SymbolCoverage, coverage_notes
+from app.services.coverage import (
+    FundingCoverage,
+    SymbolCoverage,
+    coverage_notes,
+    funding_coverage_notes,
+)
 
 START = datetime(2024, 1, 1, tzinfo=UTC)
 END = datetime(2026, 8, 17, tzinfo=UTC)
@@ -103,3 +108,72 @@ class TestRealGaps:
 
     def test_a_degenerate_range_reports_nothing_instead_of_dividing_by_zero(self) -> None:
         assert coverage_notes([cov(first_bar=END)], START, START) == []
+
+
+class TestFundingCoverage:
+    """资金费缺失比 K 线缺失更隐蔽:K 线缺了那段根本没被模拟,权益曲线自己会
+    短一截;资金费缺了那段**照常模拟**,只是把一项真实成本当成了 0。"""
+
+    def fc(
+        self,
+        settlements: int,
+        symbol: str = "ADA/USDT:USDT",
+        first_bar: datetime = datetime(2025, 7, 1, tzinfo=UTC),
+        last_bar: datetime = datetime(2026, 8, 17, tzinfo=UTC),
+        interval_hours: int = 8,
+    ) -> FundingCoverage:
+        return FundingCoverage(
+            symbol=symbol, first_bar=first_bar, last_bar=last_bar,
+            settlements=settlements, interval_hours=interval_hours,
+        )
+
+    def test_full_funding_coverage_says_nothing(self) -> None:
+        assert funding_coverage_notes([self.fc(self.fc(0).expected)]) == []
+
+    def test_a_few_missed_settlements_are_not_reported(self) -> None:
+        # 交易所偶尔漏播一两次是正常的。
+        expected = self.fc(0).expected
+        assert funding_coverage_notes([self.fc(int(expected * 0.95))]) == []
+
+    def test_zero_funding_data_is_called_out_explicitly(self) -> None:
+        """**实测那一例:** ADA 的 funding_rates 行数是 0,跑一次 13.5 个月的
+        回测(换手率 1.37,确实一直持仓),资金费支出和收入都是 0,而降级
+        清单里一个字都没提。"""
+        notes = funding_coverage_notes([self.fc(0)])
+        assert len(notes) == 1
+        assert "没有任何资金费数据" in notes[0]
+        assert "被当成了 0" in notes[0]
+        # 说出"本应有多少次",比只说"没有数据"更难被读者轻轻放过。
+        assert str(self.fc(0).expected) in notes[0]
+
+    def test_partial_coverage_reports_the_fraction(self) -> None:
+        expected = self.fc(0).expected
+        notes = funding_coverage_notes([self.fc(expected // 2)])
+        assert len(notes) == 1
+        assert "50%" in notes[0]
+
+    def test_it_measures_against_the_simulated_span_not_the_requested_one(self) -> None:
+        """没有 bar 的时段本来就不会产生持仓,那里缺资金费不构成失真——
+        所以分母是首末 bar,不是请求区间。"""
+        short = self.fc(
+            0,
+            first_bar=datetime(2026, 8, 1, tzinfo=UTC),
+            last_bar=datetime(2026, 8, 2, tzinfo=UTC),
+        )
+        assert short.expected == 3  # 24 小时 / 8 小时
+        assert len(funding_coverage_notes([short])) == 1
+
+    def test_a_span_too_short_for_even_one_settlement_is_not_reported(self) -> None:
+        tiny = self.fc(
+            0,
+            first_bar=datetime(2026, 8, 1, tzinfo=UTC),
+            last_bar=datetime(2026, 8, 1, 4, tzinfo=UTC),
+        )
+        assert funding_coverage_notes([tiny]) == []
+
+    def test_notes_are_sorted_by_symbol_so_the_list_is_stable(self) -> None:
+        notes = funding_coverage_notes(
+            [self.fc(0, symbol="XRP/USDT:USDT"), self.fc(0, symbol="ADA/USDT:USDT")]
+        )
+        assert notes[0].startswith("ADA/USDT:USDT")
+        assert notes[1].startswith("XRP/USDT:USDT")

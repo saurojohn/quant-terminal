@@ -1,0 +1,99 @@
+"""一致性检查:**每个注册的策略,`top_n` 都必须真的能控制持仓宽度。**
+
+**这条测试是照着一个真实 bug 补的。** `FundingCarry` 的打分来自外部注入的
+`self._rates`,而不是 `ctx.universe`;`update_rates()` 又是整个替换而不是合并,
+于是它每个时刻只"知道"刚结算的那两三个合约。后果:**标的池 16 个、`top_n`
+设成 1/3/5,每次调仓的非零持仓数中位数都是 2** —— 参数看起来能调,实际是个
+摆设,而回测结果看上去完全正常。
+
+**判据不是"必须恰好持有 top_n 个"。** 那样会冤枉一批合理行为:趋势过滤类
+策略会主动剔除不合格的候选,预热不足的标的也拿不到分。真正失守的那条性质是
+**"把 top_n 调大,实际持仓宽度要跟着变大"** —— 这一条对每个策略都该成立,
+也正是那个 bug 违反的。
+
+覆盖范围随注册表自动扩大:新加的策略无需改这个文件就会被检查到。
+"""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.backtest.context import SymbolPanel
+from app.backtest.engine import BacktestConfig, BacktestEngine
+from app.backtest.events import Listing, build_timeline
+from app.domain.enums import MarginMode
+from app.domain.market_data import FundingRate
+from app.engine.account import Account
+from app.strategies.registry import build_strategy, list_strategies, params_schema
+from tests.test_rotation import HOUR, T0, spec, trending_bars
+
+SYMBOLS: list[str] = [f"{c}/USDT:USDT" for c in "ABCDEFGH"]
+#: 八个标的、漂移各不相同 —— 排序稳定,不会因为并列而让宽度随机变化。
+DRIFTS: list[float] = [0.005, 0.004, 0.003, 0.001, -0.001, -0.003, -0.004, -0.005]
+
+#: 默认 1600 根小时线 ≈ 66 天。**趋势过滤类策略要的是日线**
+#: (`trend_period="1d"`, `trend_lookback=20`),400 根小时线只有 16 天,
+#: 过滤器会把所有候选都刷掉、一个仓位都开不出来——那不是策略有问题,
+#: 是 fixture 太短。
+
+
+def _run(strategy_key: str, top_n: int, n: int = 1600):
+    bars = {
+        s: trending_bars(n, 100.0, d, seed=2000 + i)
+        for i, (s, d) in enumerate(zip(SYMBOLS, DRIFTS, strict=True))
+    }
+    listings = {s: Listing(symbol=s, listed_at=T0) for s in SYMBOLS}
+
+    # **资金费必须给齐。** `FundingCarry` 的打分完全来自资金费;不给的话它
+    # 一个候选都排不出来,这条测试就变成了"两次都持有 0 个",恒真而无意义。
+    # 刻意让不同标的的结算时刻**错开**——那正是真实交易所的样子,也正是
+    # 那个 bug 的触发条件。
+    funding = {
+        s: [
+            FundingRate(funding_time=T0 + timedelta(hours=h + i), rate=Decimal(str(-0.0001 * (i + 1))))
+            for h in range(0, n - 8, 8)
+        ]
+        for i, s in enumerate(SYMBOLS)
+    }
+    timeline = list(build_timeline(bars, listings, HOUR, funding=funding))
+    panels = {s: SymbolPanel.from_klines(bars[s]) for s in SYMBOLS}
+
+    # **按各策略自己的 schema 传参**,不能统一塞一份。`funding_carry` 就没有
+    # `lookback`,硬传会被注册表直接拒掉(它对未知参数是报错而不是忽略——
+    # 那是对的,静默忽略才可怕)。
+    supported = set(params_schema(strategy_key))
+    overrides: dict[str, object] = {"top_n": top_n}
+    if "lookback" in supported:
+        overrides["lookback"] = 20
+    strategy = build_strategy(strategy_key, overrides)
+    engine = BacktestEngine(
+        {s: spec(s) for s in SYMBOLS},
+        Account(wallet_balance=Decimal(10_000_000), margin_mode=MarginMode.CROSS),
+        strategy,
+        BacktestConfig(),
+        panels=panels,
+    )
+    engine.run(timeline)
+    widths = [
+        sum(1 for _, w in plan.target_weights.items() if w != 0)
+        for _, plan in strategy.plans
+    ]
+    return max(widths, default=0)
+
+
+@pytest.mark.parametrize("key", [d.key for d in list_strategies()])
+def test_top_n_actually_controls_breadth(key: str) -> None:
+    """把 `top_n` 从 2 调到 6,实际持仓宽度必须跟着变大。
+
+    只比"最大宽度"而不是中位数:有些策略在预热期或过滤条件不满足时会持有
+    更少,那是合理的;但**它至少要在某一次调仓上真的用上更大的 top_n**。
+    """
+    narrow = _run(key, top_n=2)
+    wide = _run(key, top_n=6)
+
+    assert narrow > 0, f"{key} 在 top_n=2 时一个仓位都没开,这条测试测不出东西"
+    assert wide > narrow, (
+        f"{key}:top_n 从 2 调到 6,最大持仓宽度只从 {narrow} 变成 {wide} —— "
+        "这个参数没有真正生效"
+    )

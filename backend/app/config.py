@@ -31,6 +31,15 @@ class Settings(BaseSettings):
 
     redis_host: str = "localhost"
     redis_port: int = 6379
+    redis_db: int = 0
+    """Redis 逻辑库序号。
+
+    **可配置是为了让测试和运行中的服务互不干扰。** Postgres 那边一直有这个
+    隔离(测试跑在 `<db>_test` 上),Redis 却写死在 0 号库——于是常驻的实时
+    行情采集器一边持续写 `last_trade:*`/`mark_price:*`,测试一边往同一批键上
+    写夹具,**实测三条用真实 Redis 的测试因此变红**,而失败原因看起来完全
+    像是代码问题。测试侧走 `tests/conftest.py` 指定的独立库号。
+    """
 
     cors_origins: list[str] = ["http://localhost:5173"]
     """允许跨域访问 API 的前端源。默认只放行 Vite 的开发端口——本项目单用户
@@ -127,7 +136,7 @@ class Settings(BaseSettings):
 
     @property
     def redis_url(self) -> str:
-        return f"redis://{self.redis_host}:{self.redis_port}/0"
+        return f"redis://{self.redis_host}:{self.redis_port}/{self.redis_db}"
 
 
 @lru_cache

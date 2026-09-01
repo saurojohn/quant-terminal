@@ -165,12 +165,36 @@ def collect(
     interval: str = typer.Option("1m", help="K 线周期"),
     seconds: int = typer.Option(60, help="运行时长(秒);0 表示一直跑"),
     store: bool = typer.Option(True, help="把已收盘 K 线落库"),
+    health_check: bool = typer.Option(
+        False,
+        "--health-check",
+        help="不采集,只检查行情流是否新鲜;健康退出 0,否则退出 1(供容器健康检查用)",
+    ),
 ) -> None:
     """启动实时行情采集:成交 / 标记价 / K线 → Redis + 数据库。
 
     断线自动重连,并回补断线期间缺失的 K 线。
+
+    **`--health-check` 存在的理由见 `app/services/collector_health.py`**:
+    `restart: unless-stopped` 只管进程退出,管不了"进程活着但流断了"——
+    而后者正是实测见过的症状(行情页最新价整列是 `—`,采集进程 Up)。
     """
+    if health_check:
+        raise typer.Exit(0 if asyncio.run(_check_feed(exchange, list(symbol))) else 1)
     asyncio.run(_run_collect(exchange, list(symbol), interval, seconds, store))
+
+
+async def _check_feed(exchange: str, symbols: list[str]) -> bool:
+    import redis.asyncio as aioredis
+
+    from app.config import get_settings
+    from app.services.collector_health import feed_is_fresh
+
+    redis: aioredis.Redis = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
+    try:
+        return await feed_is_fresh(redis, exchange, symbols)
+    finally:
+        await redis.aclose()
 
 
 async def _run_collect(

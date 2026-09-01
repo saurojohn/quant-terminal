@@ -29,6 +29,28 @@ def _test_database_name() -> str:
     return f"{get_settings().postgres_db}_test"
 
 
+#: 测试专用的 Redis 逻辑库号。与 Postgres 侧 `<db>_test` 同一条理由:
+#: 常驻服务(实时行情采集器 `qt-collector`)一直在往 0 号库写
+#: `last_trade:*`/`mark_price:*`,测试往同一批键上写夹具就会被它覆盖 ——
+#: **实测三条用真实 Redis 的测试因此变红,而报错看起来完全像代码问题。**
+#: Redis 默认有 16 个逻辑库,15 号留给测试,不与任何服务重叠。
+TEST_REDIS_DB = 15
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_test_redis() -> Generator[None, None, None]:
+    """整个测试会话改用独立的 Redis 逻辑库。
+
+    在 `get_settings()` 的 lru_cache 上做:`Settings` 是缓存单例,改环境变量
+    对已经取过的实例无效,直接改字段并在结束后还原最直接。
+    """
+    settings = get_settings()
+    original = settings.redis_db
+    object.__setattr__(settings, "redis_db", TEST_REDIS_DB)
+    yield
+    object.__setattr__(settings, "redis_db", original)
+
+
 def _admin_dsn() -> str:
     """连到 `postgres` 维护库——CREATE DATABASE 不能在目标库自身上执行。"""
     settings = get_settings()

@@ -168,6 +168,67 @@ services:
       - ./backend/app:/app/app
     restart: unless-stopped
 
+  # 实时行情采集 —— 没有它,行情页的「最新价」整列是 `—`,模拟盘/实盘的
+  # 标记价也拿不到实时值(未实现盈亏会停在最后一次落库的价格上)。
+  #
+  # **这个服务是补上来的,补的理由本身值得记一笔:** 这套代码一直都在
+  # (`app/cli.py::collect` + `app/services/realtime.py::RealtimeCollector`,
+  # 有完整测试),但 `docker-compose.yml` 里从来没有它,于是它只在有人手动
+  # 敲命令时才跑过。这正是 `PaperTradingDriver` 那个教训的第三次变体:
+  # 写完了、测过了、没人让它常驻。
+  #
+  # **健康检查看的是数据新不新,不是进程在不在。** 理由与
+  # `live-fill-listener` 那条一致,但判据更强一档:心跳只能证明"那段代码
+  # 还在跑",而 `--health-check` 读的是采集器自己写进 Redis 的成交时间戳,
+  # 证明的是"交易所的消息真的进来了"。实测见过进程 Up 而整列价格是 `—`
+  # 的状态,`restart: unless-stopped` 对那种失效完全无能为力。
+  collector:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-collector
+    # 合约清单走环境变量:标的池会变,改一行 .env 比改 compose 更顺手。
+    # 默认这几个是流动性最好的——健康检查依赖"至少有一个合约在持续成交",
+    # 冷门合约夜间可以几分钟没有成交,不适合单独用作存活判据。
+    # `$$` 是转义:`$VAR` 会被 compose 在**宿主机侧**先展开掉,`$$VAR` 才会
+    # 原样传给容器里的 shell,由下面 environment 里的值解析。第一版写成
+    # `$(for s in …; do … "$s"; done)`,compose 当场警告 `"s" variable is not
+    # set` 并把它替换成空串——那个循环在容器里根本不会工作。
+    command: ["sh", "-c", "uv run python -m app.cli collect --exchange $$COLLECT_EXCHANGE $$COLLECT_FLAGS --interval $$COLLECT_INTERVAL --seconds 0"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      COLLECT_EXCHANGE: ${COLLECT_EXCHANGE:-gateio}
+      # 直接存**带 `-s` 的完整参数串**,而不是裸符号列表:CLI 要的是重复的
+      # `-s`,在 compose 里用 shell 循环去拼那几个 flag 需要一层 `$$` 转义,
+      # 而那正是上面踩过的坑。改标的池就照着这个格式改一行 .env。
+      COLLECT_FLAGS: ${COLLECT_FLAGS:--s BTC/USDT:USDT -s ETH/USDT:USDT -s SOL/USDT:USDT -s XRP/USDT:USDT -s DOGE/USDT:USDT -s BNB/USDT:USDT}
+      COLLECT_INTERVAL: ${COLLECT_INTERVAL:-1m}
+    healthcheck:
+      test: ["CMD-SHELL", "uv run python -m app.cli collect --exchange $$COLLECT_EXCHANGE $$COLLECT_FLAGS --health-check"]
+      # start_period 要盖住"建立 WebSocket 订阅 + 等到第一笔成交"这段时间。
+      # 判据是 3 分钟内有成交,所以启动宽限期必须比它更长,否则刚起来的
+      # 容器会先被判一次不健康。
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 240s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/app:/app/app
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./frontend

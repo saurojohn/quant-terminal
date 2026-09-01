@@ -4713,3 +4713,83 @@ taker 成交 × 0.075% = **0.30%**(还没算滑点)。
 链上流量),那是一个采集层的决定,不是分析层能补上的。
 
 **Scope:** 无代码改动。
+
+---
+
+## 把实时行情采集变成常驻服务 —— 同一个教训的第三次变体
+
+**Problem:** 行情页的「最新价」整列是 `—`,模拟盘的标记价也拿不到实时值。
+原因不是代码有问题:`app/cli.py::collect` + `RealtimeCollector` 一直都在,
+测试也全过 —— **只是 `docker-compose.yml` 里从来没有它**,它只在有人手动敲
+命令时才跑过。
+
+这正是 `PaperTradingDriver` 那个教训的**第三次**变体:
+1. `PaperTradingDriver`:写完了、测过了,没人启动 → 模拟盘资金费长期未结算
+2. `live_fill_listener`:吸取教训显式声明了服务,但发现 `restart:
+   unless-stopped` 挡不住"进程活着、一个订阅都没建起来" → 补了心跳健康检查
+3. **实时采集器:两个问题都有** —— 既没进 compose,失效形态也是"进程 Up、
+   流断了"
+
+**Plan:** 加 `collector` 服务 + 一条**看数据而不是看进程**的健康检查。
+
+**健康判据比 `live_health` 那套心跳更强一档。** 心跳只能证明"那段代码还在
+跑";而采集器本来就把每笔成交写成 `last_trade:{exchange}:{symbol}`(带 `ts`),
+直接看这个时间戳新不新,证明的是"**交易所的消息真的进来了**"。不需要另造
+一个心跳键。
+
+**判据是"至少有一个订阅的合约最近成交过",不是"每个都新鲜"。** 冷门合约
+几分钟没成交是正常的,要求全部新鲜会让健康检查天天在叫 —— 叫到没人看,
+比没有检查更糟。而只要流还通着,BTC 每几秒就有成交。
+
+**Verification:**
+- [x] `tests/test_collector_health.py`(6 条);fail-closed 那条(时间戳解析
+      失败判不健康)还原会失败
+- [x] **真实容器实测**:`qt-collector` 起来 → 健康状态从 `starting` 转
+      **`healthy`** → Redis 里 BTC 77,275.1 / ETH 2,415.49,时间戳是当下
+- [x] **两个方向都验了**:拿一个从没成交过的合约(ZEC)跑健康检查 → 退出码
+      **1**;拿当前订阅的合约 → 退出码 **0**
+
+**过程中撞出三件与采集器无关、但会挡住任何人 `docker compose up` 的事:**
+
+1. **compose 用的镜像是三周前的**,里面没有本轮新建的迁移,`qt-migrate` 直接
+   `Can't locate revision identified by '0025'` 退出 255。
+2. **`docker compose build backend` 不会重建其它服务。** 每个带 `build:` 的
+   服务各有自己的镜像(`quant-terminal-migrate` / `-worker` / `-collector`),
+   共用同一个 Dockerfile **不等于**共用镜像 —— 我按常识只重建了 backend,
+   migrate 仍在用旧镜像,错误一模一样地复现了第二次,查到镜像 ID 对不上才
+   反应过来。
+3. **`docker compose build`(不带服务名)现在会失败在 `frontend`**:
+   `npm run build` 退出码 2。**没有去修**——它与本次改动无关,而且前端在开发
+   模式(vite)下跑得好好的;但这意味着**前端镜像现在构建不出来**,如果哪天
+   要整套 compose 起,得先解决它。如实记在这里。
+
+**第一版 compose 写法有个转义坑,也记一下:** 我用
+`$(for s in $SYMBOLS; do printf " -s %s" "$s"; done)` 去拼重复的 `-s` flag,
+compose 当场警告 `"s" variable is not set` 并把 `$s` 替换成空串 —— 那个循环
+在容器里根本不会工作。改成直接在环境变量里存**带 `-s` 的完整参数串**
+(`COLLECT_FLAGS`),连同 `$$` 转义一起绕开了这层。
+
+**Scope:** S
+
+**追加:采集器一常驻,就把三条用真实 Redis 的测试打红了 —— 这是我引入的。**
+
+`qt-collector` 起来之后全量测试从全绿变成 **3 条失败**
+(`test_paper_driver.py::TestRealRedisWiring` 与
+`test_paper_engine.py::TestStatelessPriceFallback`)。停掉采集器 → 4 条全过;
+起回来 → 又红。**证实是采集器污染,不是代码问题。**
+
+**根因:** `Settings.redis_url` 把逻辑库号写死成 `0`,于是常驻服务持续写
+`last_trade:*`/`mark_price:*`,测试往同一批键上写夹具,被覆盖。
+**Postgres 那边一直有隔离(测试跑在 `<db>_test` 上),Redis 这边没有。**
+
+**改法就是把同一条隔离补给 Redis:** `Settings` 加 `redis_db`(默认 0),
+`conftest.py` 加一个 session 级 fixture 把测试会话切到 **15 号库**
+(Redis 默认 16 个库,15 不与任何服务重叠)。
+
+**验证:** 采集器**在跑**的状态下(0 号库 11 个键、15 号库 0 个键),
+全量 **2031 passed**。
+
+**这条值得单独记,因为它差点被归错类。** 失败信息看起来完全像代码 bug ——
+"标记价没有到达引擎"、"回退到 last_trade 哈希失败";而真实原因是一个刚刚
+才常驻起来的后台服务在写同一批键。**测试环境里跑着一个会写共享状态的服务,
+它的失败长得和代码缺陷一模一样。**

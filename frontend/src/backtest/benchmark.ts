@@ -34,13 +34,15 @@ export async function fetchBenchmarkKlines(
   interval: string,
   start: string,
   end: string,
+  /** 默认取 BTC;等权基准要按标的池逐个取,所以这里可以指定。 */
+  symbol: string = BENCHMARK_SYMBOL,
 ): Promise<BenchmarkFetchResult> {
   const collected = new Map<string, Kline>();
   let cursor = end;
   let truncated = false;
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const batch = await fetchKlines(exchange, BENCHMARK_SYMBOL, interval, PAGE_SIZE, {
+    const batch = await fetchKlines(exchange, symbol, interval, PAGE_SIZE, {
       start,
       end: cursor,
     });
@@ -174,4 +176,53 @@ export function equalWeightReturnBetween(
     sum += 1 + r;
   }
   return sum / klinesBySymbol.size - 1;
+}
+
+
+/** 等权持有整个标的池的**权益曲线**(单次回测视图要拿它算夏普/回撤,
+ *  不能只有一个收益率)。
+ *
+ *  实现上就是把每个标的按 `本金/N` 各跑一条 `benchmarkEquityCurve`,再逐点
+ *  相加 —— 等额分配、期间不再平衡,与 `equalWeightReturnBetween` 同一口径。
+ *  复用那个函数而不是另写一遍对齐逻辑:两处口径必须一致,而"看起来一样的
+ *  两段对齐代码"正是最容易悄悄分叉的东西。
+ *
+ *  任何一个标的对不齐(长度不等)就整体返回空 —— 与
+ *  `equalWeightReturnBetween` 同一条理由:用剩下的算会换掉基准的含义。
+ */
+export function equalWeightEquityCurve(
+  points: EquityPointOut[],
+  klinesBySymbol: Map<string, Kline[]>,
+  initialCapital: number,
+): { ts: string; equity: number }[] {
+  const n = klinesBySymbol.size;
+  if (n === 0 || points.length === 0) return [];
+
+  // **按时间戳对齐,不能假设各条曲线一样长。** `benchmarkEquityCurve` 会
+  // **跳过**基准历史还没开始的那些点(见它里面那句 `continue`),所以各标的
+  // 上市时间不同时,几条曲线的长度天然就不一样。
+  //
+  // 第一版这里写的是"长度不等就整体放弃",实测当场把整个基准打成了空:
+  // 回测 #93 的池子里 SOL 比 BTC 晚上市 11 天,两条曲线必然不等长。
+  //
+  // 对齐到**所有标的都已有价格**的那些时刻,是等权组合唯一说得通的口径:
+  // 在最后一个成分股上市之前,这个组合根本没法成立。
+  const curves = [...klinesBySymbol.values()].map(
+    (kl) => new Map(benchmarkEquityCurve(points, kl, initialCapital / n).map((p) => [p.ts, p.equity])),
+  );
+  const result: { ts: string; equity: number }[] = [];
+  for (const point of points) {
+    let sum = 0;
+    let complete = true;
+    for (const curve of curves) {
+      const value = curve.get(point.ts);
+      if (value === undefined) {
+        complete = false;
+        break;
+      }
+      sum += value;
+    }
+    if (complete) result.push({ ts: point.ts, equity: sum });
+  }
+  return result;
 }

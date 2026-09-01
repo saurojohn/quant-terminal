@@ -128,6 +128,34 @@ describe("<BacktestResults />", () => {
   });
 });
 
+describe("<BacktestResults /> 基准选择器", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("默认仍是持有 BTC —— 与这个选择器加入之前一致", async () => {
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(detail());
+    renderResults();
+    await waitFor(() => expect(screen.getByLabelText("基准")).toBeInTheDocument());
+    const select = screen.getByLabelText("基准") as HTMLSelectElement;
+    expect(select.value).toBe("btc");
+  });
+
+  it("切到「等权持有标的池」时,按标的池逐个取 K 线", async () => {
+    // 对选股/轮动策略,这才是对的基准——它把"挑标的"这件事单独摘出来。
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      detail({ params: { exchange: "gateio", interval: "1h", symbols: ["A/USDT:USDT", "B/USDT:USDT"] } }),
+    );
+    const klines = vi.spyOn(apiClient, "fetchKlines").mockResolvedValue([]);
+    renderResults();
+    await waitFor(() => expect(screen.getByLabelText("基准")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("基准"), "equal_weight");
+    await waitFor(() => expect(klines).toHaveBeenCalled());
+    const asked = klines.mock.calls.map((c) => c[1]);
+    expect(asked).toContain("A/USDT:USDT");
+    expect(asked).toContain("B/USDT:USDT");
+  });
+});
+
 describe("<BacktestResults /> 区间行", () => {
   afterEach(() => vi.restoreAllMocks());
 

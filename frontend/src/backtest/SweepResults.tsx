@@ -7,7 +7,8 @@ import {
   fetchBenchmarkKlines,
   type BenchmarkKind,
 } from "./benchmark";
-import { fetchBacktest, fetchKlines } from "../api/client";
+import { fetchBacktest } from "../api/client";
+import type { Kline } from "../market/types";
 import { fetchSweep } from "../api/client";
 import {
   SWEEP_SORT_METRICS,
@@ -80,12 +81,12 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
         const detail = await fetchBacktest(labelled[0].run_id);
         const symbols = (detail.params.symbols as string[] | undefined) ?? [];
         const exchange = String(detail.params.exchange ?? "gateio");
-        const bySymbol = new Map<string, Awaited<ReturnType<typeof fetchKlines>>>();
+        // 分页取,理由同 `BacktestResults`:limit=5000 拿到的是最新的
+        // 5000 根,长区间上会静默截断成后半段。
+        const bySymbol = new Map<string, Kline[]>();
         for (const symbol of symbols) {
-          bySymbol.set(
-            symbol,
-            await fetchKlines(exchange, symbol, interval, 5000, { start, end }),
-          );
+          const { klines } = await fetchBenchmarkKlines(exchange, interval, start, end, symbol);
+          bySymbol.set(symbol, klines);
         }
         per = (a, b) => equalWeightReturnBetween(bySymbol, a, b);
       }

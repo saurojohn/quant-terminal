@@ -1,8 +1,15 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktest } from "../api/client";
+import type { Kline } from "../market/types";
 import { AttributionChart } from "./AttributionChart";
-import { BENCHMARK_LABEL, benchmarkEquityCurve, fetchBenchmarkKlines } from "./benchmark";
+import {
+  BENCHMARK_KINDS,
+  benchmarkEquityCurve,
+  equalWeightEquityCurve,
+  fetchBenchmarkKlines,
+  type BenchmarkKind,
+} from "./benchmark";
 import { curveMetrics } from "./curveMetrics";
 import { EquityChart } from "./EquityChart";
 import { FillsTable } from "./FillsTable";
@@ -56,6 +63,8 @@ function paramString(params: Record<string, unknown>, key: string, fallback: str
  * 杠杆时序)、调仓明细、成交明细——Task 22 描述里列的六样东西都在这里。
  */
 export function BacktestResults({ runId, onBack }: { runId: number; onBack?: () => void }) {
+  // **默认仍是「持有 BTC」**,与这个选择器加入之前一致。
+  const [benchmarkKind, setBenchmarkKind] = useState<BenchmarkKind>("btc");
   const query = useQuery({
     queryKey: ["backtest", runId],
     queryFn: () => fetchBacktest(runId),
@@ -69,19 +78,40 @@ export function BacktestResults({ runId, onBack }: { runId: number; onBack?: () 
   const exchange = paramString(query.data?.params ?? {}, "exchange", "gateio");
   const interval = paramString(query.data?.params ?? {}, "interval", "1h");
 
+  const symbols = (query.data?.params.symbols as string[] | undefined) ?? [];
+
   const benchmarkQuery = useQuery({
-    queryKey: ["benchmark", exchange, interval, start, end],
-    queryFn: () => fetchBenchmarkKlines(exchange, interval, start as string, end as string),
+    queryKey: ["benchmark", exchange, interval, start, end, benchmarkKind, symbols.length],
     enabled: start !== undefined && end !== undefined,
+    queryFn: async () => {
+      if (benchmarkKind === "btc") {
+        const { klines } = await fetchBenchmarkKlines(
+          exchange, interval, start as string, end as string);
+        return { kind: "btc" as const, klines };
+      }
+      // **必须分页取,不能一发 limit=5000 了事。** `load_klines(limit=…)`
+      // 取的是**最新**的那 5000 根(后端文档字符串写着"从最新的一端往回取"),
+      // 于是一条 10,256 个点的权益曲线只会拿到后半段——实测正是这个把等权
+      // 基准整个打成了空。`fetchBenchmarkKlines` 本来就是为这件事写的。
+      const bySymbol = new Map<string, Kline[]>();
+      for (const symbol of symbols) {
+        const { klines } = await fetchBenchmarkKlines(
+          exchange, interval, start as string, end as string, symbol);
+        bySymbol.set(symbol, klines);
+      }
+      return { kind: "equal_weight" as const, bySymbol };
+    },
   });
 
   const benchmarkMetrics = useMemo(() => {
-    if (points === undefined || benchmarkQuery.data === undefined) return null;
-    const curve = benchmarkEquityCurve(
-      points,
-      benchmarkQuery.data.klines,
-      Number(query.data?.initial_capital ?? 0),
-    );
+    const data = benchmarkQuery.data;
+    if (points === undefined || data === undefined) return null;
+    const capital = Number(query.data?.initial_capital ?? 0);
+    const curve =
+      data.kind === "btc"
+        ? benchmarkEquityCurve(points, data.klines, capital)
+        : equalWeightEquityCurve(points, data.bySymbol, capital);
+    if (curve.length === 0) return null;
     return curveMetrics(curve);
   }, [points, benchmarkQuery.data, query.data?.initial_capital]);
 
@@ -122,10 +152,31 @@ export function BacktestResults({ runId, onBack }: { runId: number; onBack?: () 
             {/* 复用 `EquityChart` 那条查询的同一个 queryKey —— React Query
                 会去重并共用缓存,不会因为多显示几个基准数字而再拉一遍
                 几千根 K 线。 */}
+            <label className="backtest-results-benchmark">
+              基准
+              <select
+                aria-label="基准"
+                value={benchmarkKind}
+                onChange={(e) => setBenchmarkKind(e.target.value as BenchmarkKind)}
+              >
+                {BENCHMARK_KINDS.map((b) => (
+                  <option key={b.kind} value={b.kind}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+              {/* 对选股/轮动策略,「等权持有标的池」才是对的基准——它把
+                  "挑标的"这件事单独摘出来。 */}
+              <span className="backtest-results-benchmark-hint">
+                {BENCHMARK_KINDS.find((b) => b.kind === benchmarkKind)?.hint}
+              </span>
+            </label>
             <PerformanceCards
               report={run.result.metrics}
               benchmark={benchmarkMetrics}
-              benchmarkLabel={BENCHMARK_LABEL}
+              benchmarkLabel={
+                BENCHMARK_KINDS.find((b) => b.kind === benchmarkKind)?.label ?? "基准"
+              }
             />
           </section>
 

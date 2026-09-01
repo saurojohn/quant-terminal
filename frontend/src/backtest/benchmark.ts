@@ -111,3 +111,28 @@ export function benchmarkEquityCurve(
   }
   return result;
 }
+
+
+/** 一段区间内基准的收益率(收盘价首末比)。取不到足够的 K 线返回 null。
+ *
+ * **这个函数存在的理由,是一次手工分析的结论。** 实测把
+ * `volatility_adjusted_momentum` 十段窗口的收益与「同期持有 BTC」并排放:
+ * **10 段里有 8 段,策略的正负与持有 BTC 完全同步**;牛市把 +117% 放大成
+ * +422%,熊市跟着亏。那不是 alpha,是放大了的 beta。
+ *
+ * 而在并排之前,那张表上显示的是"7/10 段为正",看起来相当不错 ——
+ * **"这一段是不是正收益"多半只是在问行情涨没涨,"这一段跑赢基准没有"才是
+ * 在问这个策略有没有本事。**
+ */
+export function benchmarkReturnBetween(
+  klines: Kline[],
+  start: string,
+  end: string,
+): number | null {
+  const inRange = klines.filter((k) => k.open_time >= start && k.open_time <= end);
+  if (inRange.length < 2) return null;
+  const first = Number(inRange[0].close);
+  const last = Number(inRange[inRange.length - 1].close);
+  if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0) return null;
+  return last / first - 1;
+}

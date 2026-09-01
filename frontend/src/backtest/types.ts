@@ -188,6 +188,9 @@ export interface SweepCreate extends BacktestCreate {
 
 export interface SweepPointOut {
   run_id: number;
+  /** 这一格实际跑的区间。多窗口扫描里每格各不相同 —— 前端靠它算同期基准。 */
+  start: string;
+  end: string;
   status: BacktestStatus;
   progress_pct: number;
   /** 只含被扫的参数——固定参数每格都一样,后端不重复回。 */

@@ -223,6 +223,18 @@ class SweepPointOut(BaseModel):
     run_id: int
     status: BacktestStatus
     progress_pct: int
+
+    start: datetime
+    end: datetime
+    """这一格实际跑的区间。**多窗口扫描里每格各不相同**,前端要靠它把同一段
+    区间的基准收益算出来并排显示——"这组参数在这一段跑赢基准了吗"才是 alpha
+    的问题,而"这一段是不是正收益"多半只是在问行情涨没涨。
+
+    单窗口扫描里所有格点的区间都一样,这两个字段就是那份配置本身,不占额外
+    含义。**用 run 自己的区间,不解析窗口标签**:标签是给人看的显示文本,
+    拿它做计算是在给自己埋一颗以后改文案就炸的雷。
+    """
+
     params: dict[str, Any] = Field(description="这一格被扫参数的取值,只含网格里的键")
     metrics: dict[str, Any] | None = Field(
         default=None, description="跑完才有;失败/进行中为 null"

@@ -1,5 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import {
+  BENCHMARK_LABEL,
+  benchmarkReturnBetween,
+  fetchBenchmarkKlines,
+} from "./benchmark";
 import { fetchSweep } from "../api/client";
 import {
   SWEEP_SORT_METRICS,
@@ -43,6 +48,33 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
     refetchIntervalInBackground: true,
   });
 
+  // 逐窗口的基准收益。**必须在任何 early return 之前声明**(hooks 规则),
+  // 所以这里从 `query.data` 取值而不是从下面的 `sweep`。
+  const points = query.data?.points ?? [];
+  const labelled = points.filter((p) => typeof p.params[WINDOW_AXIS] === "string");
+  const spanStart = labelled.reduce<string | null>(
+    (acc, p) => (acc === null || p.start < acc ? p.start : acc), null);
+  const spanEnd = labelled.reduce<string | null>(
+    (acc, p) => (acc === null || p.end > acc ? p.end : acc), null);
+  const interval = String(query.data?.points[0]?.params.interval ?? "1d");
+
+  const benchmarkQuery = useQuery({
+    queryKey: ["sweep-benchmark", sweepId, spanStart, spanEnd],
+    enabled: spanStart !== null && spanEnd !== null,
+    queryFn: async () => {
+      const { klines } = await fetchBenchmarkKlines(
+        "gateio", interval, spanStart as string, spanEnd as string);
+      // 标签 → 该段基准收益。**用每个格点自己的 start/end,不解析标签文本。**
+      const byWindow = new Map<string, number | null>();
+      for (const point of labelled) {
+        const label = String(point.params[WINDOW_AXIS]);
+        if (byWindow.has(label)) continue;
+        byWindow.set(label, benchmarkReturnBetween(klines, point.start, point.end));
+      }
+      return byWindow;
+    },
+  });
+
   if (query.isLoading) return <p className="sweep-results-status">正在加载扫描结果…</p>;
   if (query.isError || query.data === undefined) {
     return <p className="sweep-results-status sweep-results-status--error">无法加载扫描 #{sweepId}</p>;
@@ -53,7 +85,9 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
   const windowed = hasWindowAxis(sweep.grid);
   const showOutOfSample = windowed && outOfSample;
   const windowLabels = (sweep.grid[WINDOW_AXIS] ?? []).map(String);
-  const oosRows = showOutOfSample ? outOfSampleRows(sweep.points, sweep.grid, sortKey) : [];
+  const oosRows = showOutOfSample
+    ? outOfSampleRows(sweep.points, sweep.grid, sortKey, benchmarkQuery.data)
+    : [];
   const stats = neighbourhoods(sweep.points, sweep.grid, sortKey);
   const sorted = byNeighbourhood
     ? sortByWorstNeighbour(sweep.points, sweep.grid, sortKey)
@@ -207,6 +241,11 @@ function OutOfSampleTable({
         几段之间差得越远,说明这组参数越依赖某一段特定行情;
         「几段为正」是最直白的那个数:3 段里只有 1 段为正的策略,不是"平均还行"。
         {" "}
+        <strong>「跑赢基准」才是问 alpha 的那一列</strong>({BENCHMARK_LABEL}):
+        实测有一组参数 7/10 段为正、看着很不错,而把每段与同期基准并排之后,
+        10 段里有 8 段正负完全同步 —— 它只是放大了的做多。
+        <strong>「为正」问的是行情涨没涨,「跑赢基准」问的才是这个策略有没有本事。</strong>
+        {" "}
         <strong>「纯靠运气」是这批格点自己给出的基准</strong>:拿同一批格点
         「窗口为正」的整体比例当概率,算"至少这么多段为正"纯属偶然的可能性。
         <strong>它大到几十个百分点,就说明这一行没有任何证据</strong>。
@@ -232,6 +271,7 @@ function OutOfSampleTable({
               <th>最差窗口</th>
               <th>最好窗口</th>
               <th>几段为正</th>
+              <th>跑赢基准</th>
               <th>纯靠运气</th>
             </tr>
           </thead>
@@ -256,6 +296,15 @@ function OutOfSampleTable({
                   {row.positiveWindows === null
                     ? "—"
                     : `${row.positiveWindows}/${row.completedWindows}`}
+                </td>
+                <td data-testid="oos-beat">
+                  {row.beatWindows === null
+                    ? "—"
+                    : `${row.beatWindows}/${
+                        row.perWindow.filter(
+                          (v, i) => v !== null && row.benchmarkPerWindow[i] !== null,
+                        ).length
+                      }`}
                 </td>
                 {/* 概率越大越不值得信 —— 只有小到一定程度才配变色。
                     5% 不是什么神圣的线,但总得选一个,而且要让人看见它。 */}

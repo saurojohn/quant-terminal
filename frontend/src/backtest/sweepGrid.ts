@@ -396,8 +396,22 @@ export interface OutOfSampleRow {
   completedWindows: number;
 
   /** **"这么好的成绩,纯靠运气能拿到的概率有多大。"** null = 算不出
-   *  (指标没有"为正"的语义,或窗口数不足)。 */
+   *  (指标没有"为正"的语义,或窗口数不足)。
+   *
+   *  **给了基准就按"跑赢基准"算,没给才退回"为正"。** 后者在多数上涨的
+   *  行情里几乎测不出东西——见 `beatWindows`。 */
   chanceProbability: number | null;
+
+  /** 跑赢同期基准的窗口数;没有基准数据时为 null。
+   *
+   *  **这一列才是问 alpha 的那一列。** 实测:某组参数 7/10 段为正,看起来
+   *  不错,但把每段与「同期持有 BTC」并排之后,10 段里有 8 段正负完全同步
+   *  ——它只是放大了的做多。"为正"问的是行情涨没涨,"跑赢基准"问的才是
+   *  这个策略有没有本事。 */
+  beatWindows: number | null;
+
+  /** 逐窗口的基准收益,与 `perWindow` 同序;取不到的位置是 null。 */
+  benchmarkPerWindow: (number | null)[];
 }
 
 /** 二项分布上尾:n 次里至少 k 次成功的概率。 */
@@ -424,6 +438,8 @@ export function outOfSampleRows(
   points: SweepPointOut[],
   grid: Record<string, (string | number | boolean)[]>,
   key: SweepSortKey,
+  /** 窗口标签 → 该段基准收益率。省略 = 没有基准,退回"为正"口径。 */
+  benchmarkByWindow?: Map<string, number | null>,
 ): OutOfSampleRow[] {
   const windows = (grid[WINDOW_AXIS] ?? []).map(String);
   const paramAxes = Object.keys(grid)
@@ -459,13 +475,17 @@ export function outOfSampleRows(
         positiveWindows: null,
         completedWindows: 0,
         chanceProbability: null,
+        beatWindows: null,
+        benchmarkPerWindow: windows.map(() => null),
       };
       byKey.set(rowKey, row);
     }
-    const slot = windows.indexOf(String(point.params[WINDOW_AXIS] ?? ""));
+    const label = String(point.params[WINDOW_AXIS] ?? "");
+    const slot = windows.indexOf(label);
     const value = metricValue(point, key);
     if (slot >= 0 && value !== null) {
       row.perWindow[slot] = value;
+      row.benchmarkPerWindow[slot] = benchmarkByWindow?.get(label) ?? null;
     }
   }
 
@@ -480,22 +500,41 @@ export function outOfSampleRows(
     row.positiveWindows = higherIsBetter ? values.filter((v) => v > 0).length : null;
   }
 
-  // 基准概率:这批格点里"窗口为正"的整体比例。
   const scored = [...byKey.values()];
+
+  // **有基准就统计"跑赢基准"的段数。** 只在这一格和它的基准都拿得到时计数,
+  // 免得把"没有基准数据"混成"没跑赢"。
+  let comparable = 0;
+  let beats = 0;
+  for (const row of scored) {
+    let rowComparable = 0;
+    let rowBeats = 0;
+    row.perWindow.forEach((v, i) => {
+      const b = row.benchmarkPerWindow[i];
+      if (v === null || b === null) return;
+      rowComparable += 1;
+      if (v > b * 100) rowBeats += 1; // perWindow 是百分比,基准是比率
+    });
+    row.beatWindows = rowComparable > 0 ? rowBeats : null;
+    comparable += rowComparable;
+    beats += rowBeats;
+  }
+
+  // 基准概率。**优先用"跑赢基准",没有基准数据才退回"窗口为正"。**
+  const useBeat = higherIsBetter && comparable > 0;
   const allValues = scored.flatMap((r) => r.perWindow.filter((v): v is number => v !== null));
-  const baseRate =
-    higherIsBetter && allValues.length > 0
+  const baseRate = useBeat
+    ? beats / comparable
+    : higherIsBetter && allValues.length > 0
       ? allValues.filter((v) => v > 0).length / allValues.length
       : null;
   for (const row of scored) {
-    if (
-      baseRate === null ||
-      row.positiveWindows === null ||
-      row.completedWindows < 2 // 一个窗口算不出任何东西
-    ) {
-      continue;
-    }
-    row.chanceProbability = atLeast(row.positiveWindows, row.completedWindows, baseRate);
+    const successes = useBeat ? row.beatWindows : row.positiveWindows;
+    const trials = useBeat
+      ? row.perWindow.filter((v, i) => v !== null && row.benchmarkPerWindow[i] !== null).length
+      : row.completedWindows;
+    if (baseRate === null || successes === null || trials < 2) continue;
+    row.chanceProbability = atLeast(successes, trials, baseRate);
   }
 
   // 按最差窗口排序。**没有跑完全部窗口的行一律沉底**:三段里只跑完一段的

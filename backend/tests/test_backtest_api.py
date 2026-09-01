@@ -982,3 +982,61 @@ class TestWindowSweep:
         response = await client.post("/api/backtest-sweeps", json=body)
         assert response.status_code == 422
         assert "同名" in response.json()["detail"]
+
+
+class TestSweepPointsCarryTheirOwnRange:
+    """每个格点回自己实际跑的区间。
+
+    **前端要靠它算基准。** "这一段是不是正收益"多半只是在问行情涨没涨;
+    "这组参数在这一段跑赢基准了吗"才是 alpha 的问题,而后者需要知道这一格
+    对应的确切区间。**不解析窗口标签**——那是给人看的显示文本,拿它做计算
+    是在埋一颗改文案就炸的雷。
+    """
+
+    async def test_each_window_point_reports_its_own_span(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        body = {
+            "name": "range-check", "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio", "symbols": [BTC], "interval": "1h",
+            "start": "2025-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z",
+            "initial_capital": "100000", "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20]}, "window_count": 3,
+        }
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+        points = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()["points"]
+
+        spans = sorted((p["start"], p["end"]) for p in points)
+        assert len(spans) == 3
+        assert len({s for s, _ in spans}) == 3, "三个格点应当有三个不同的起点"
+        assert spans[0][0].startswith("2025-01-01")
+        assert spans[-1][1].startswith("2026-01-01")
+
+    async def test_a_single_window_sweep_reports_the_configured_span(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        body = {
+            "name": "single", "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio", "symbols": [BTC], "interval": "1h",
+            "start": "2025-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z",
+            "initial_capital": "100000", "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20, 40]},
+        }
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+        points = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()["points"]
+        assert all(p["start"].startswith("2025-01-01") for p in points)
+        assert all(p["end"].startswith("2026-01-01") for p in points)

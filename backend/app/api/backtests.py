@@ -348,6 +348,8 @@ async def get_sweep(
             run_id=run.id,
             status=run.status,
             progress_pct=run.progress_pct,
+            start=run.start,
+            end=run.end,
             # 只回被扫的那几个键——固定参数每一格都一样,几十行重复的
             # 相同键值对只会把表撑宽,读的人要的是"这一格和别格差在哪"。
             #

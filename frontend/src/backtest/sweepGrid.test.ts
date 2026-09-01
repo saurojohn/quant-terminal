@@ -511,3 +511,75 @@ describe("outOfSampleRows 的「纯靠运气」概率", () => {
     expect(rows[0].chanceProbability).toBeNull();
   });
 });
+
+describe("outOfSampleRows 的「跑赢基准」口径", () => {
+  function m(ret: number): PerformanceReportOut {
+    return {
+      total_return: String(ret), sharpe: null, sortino: null, calmar: null,
+      drawdown: { max_drawdown: "0" },
+    } as PerformanceReportOut;
+  }
+  const W = ["1/3 a", "2/3 b", "3/3 c"];
+  const GRID = { lookback: [10, 20], window: W };
+  function pts(grid: Record<string, number[]>): SweepPointOut[] {
+    const out: SweepPointOut[] = [];
+    let id = 1;
+    for (const [lb, rets] of Object.entries(grid)) {
+      rets.forEach((r, i) => out.push({
+        run_id: id++, status: "completed", progress_pct: 100,
+        params: { lookback: Number(lb), window: W[i] },
+        metrics: m(r), error: null,
+      }));
+    }
+    return out;
+  }
+
+  it("**三段全为正,但一段都没跑赢基准 —— 那就不是 alpha**", () => {
+    // 实测到的形态:策略 +20/+30/+10,而同期基准 +25/+40/+15,
+    // 「几段为正」是漂亮的 3/3,「跑赢基准」是 0/3。
+    const bench = new Map([["1/3 a", 0.25], ["2/3 b", 0.40], ["3/3 c", 0.15]]);
+    const rows = outOfSampleRows(
+      pts({ 10: [20, 30, 10], 20: [21, 31, 11] }), GRID, "total_return", bench,
+    );
+    const r = rows.find((x) => x.params.lookback === 10)!;
+    expect(r.positiveWindows).toBe(3);
+    expect(r.beatWindows).toBe(0);
+  });
+
+  it("跑赢基准的段数按逐段比较,不看总和", () => {
+    const bench = new Map([["1/3 a", 0.10], ["2/3 b", 0.10], ["3/3 c", 0.10]]);
+    const rows = outOfSampleRows(
+      pts({ 10: [30, 5, 20], 20: [1, 1, 1] }), GRID, "total_return", bench,
+    );
+    expect(rows.find((x) => x.params.lookback === 10)!.beatWindows).toBe(2);
+    expect(rows.find((x) => x.params.lookback === 20)!.beatWindows).toBe(0);
+  });
+
+  it("**没有基准数据的窗口既不算赢也不算输**", () => {
+    // 混成"没跑赢"会让缺数据看起来像策略不行。
+    const bench = new Map<string, number | null>([["1/3 a", 0.10], ["2/3 b", null]]);
+    const rows = outOfSampleRows(
+      pts({ 10: [30, 99, 20] }), { lookback: [10], window: W }, "total_return", bench,
+    );
+    // 只有 1/3 a 可比(2/3 基准为 null,3/3 不在 map 里)
+    expect(rows[0].beatWindows).toBe(1);
+  });
+
+  it("不给基准时退回「为正」口径,行为与之前一致", () => {
+    const rows = outOfSampleRows(pts({ 10: [1, 1, 1], 20: [-1, -1, -1] }), GRID, "total_return");
+    expect(rows.find((x) => x.params.lookback === 10)!.beatWindows).toBeNull();
+    expect(rows.find((x) => x.params.lookback === 10)!.chanceProbability).toBeCloseTo(0.125, 6);
+  });
+
+  it("有基准时,概率按「跑赢基准」算而不是按「为正」", () => {
+    // 两组各 3 段全为正 → 若按"为正"基准是 1.0,概率恒为 1;
+    // 而按"跑赢基准":A 赢 3 段、B 赢 0 段 → 基准 0.5,A 是 0.125。
+    const bench = new Map([["1/3 a", 0.05], ["2/3 b", 0.05], ["3/3 c", 0.05]]);
+    const rows = outOfSampleRows(
+      pts({ 10: [30, 30, 30], 20: [1, 1, 1] }), GRID, "total_return", bench,
+    );
+    const a = rows.find((x) => x.params.lookback === 10)!;
+    expect(a.beatWindows).toBe(3);
+    expect(a.chanceProbability).toBeCloseTo(0.125, 6);
+  });
+});

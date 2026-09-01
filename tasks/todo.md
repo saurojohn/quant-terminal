@@ -3909,3 +3909,29 @@ import` / `datetime.now()` / `async def` / 魔数 28800 / 字符串 `'binance'` 
 不等于历史数据就干净了。
 
 **Scope:** M
+
+---
+
+## 把"机制建好了但没接线"这条线索走到底 —— 收尾的一组阴性结论
+
+这一轮里连着找到三处同一形态的问题(强平预留费率文档写了没人读、资金费回填
+报成功却一行没取、下架链路整条不可达),所以把这个形态**系统性地**扫了一遍。
+下面全是**阴性结论**,记下来是为了以后不必重扫:
+
+**1. 全库"永远是默认值"的列扫描 —— 没有新发现。**
+逐表统计可空列的非空率,结果都能用"这个功能还没开始用"解释,而不是"它不可能
+工作":`orders.exchange_order_id` / `fills.exchange_fill_id` 全空(实盘还没下过
+单)、`orders.stop_price` 全空(没用过条件单)、`reconciliation_breaks` 零行
+(对账还没跑过)。`positions.isolated_margin`、`factor_values.rank_pct` 全部
+有值。**与 `delisted_at` 的区别是关键**:那个是**构造上不可达**(适配器写死
+`None`),这些只是没被用到。
+
+**2. 实盘自动调仓的安全阀 —— 已正确强制,而且没有静默。**
+`list_enabled` 对 LIVE 账户要求 `max_notional_per_tick` /
+`max_drawdown_pct` / `max_daily_loss_pct` 三个全部非空,否则不进调仓队列;
+另有 `list_live_missing_safety_valves` 专门把"因此被排除掉的账户"捞出来,
+worker 每轮打警告。**"停下来是对的,但无声地停下来不对"** —— 这条推理已经
+写在代码里了。变异验证:去掉那个 where 条件,
+`test_excludes_live_accounts_even_if_somehow_enabled` 失败。
+
+**这条线索到此为止。** 三处真问题已修,剩下的都查过是干净的。

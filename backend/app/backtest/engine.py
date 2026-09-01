@@ -283,7 +283,43 @@ class BacktestEngine:
                     self._run_strategy(event)
         self.result.account = self.account
         self._report_liquidity_degradations()
+        self._report_never_traded()
         return self.result
+
+    def _report_never_traded(self) -> None:
+        """策略下了单却一笔都没成交 —— **这必须喊出来。**
+
+        一次"从头到尾没有任何成交"的回测,所有绩效指标都是初始资金的常数:
+        收益 0、回撤 0、夏普算不出来。它看起来不像出错,倒像是"这个策略很
+        保守"——而真相往往是**执行配置把它整个憋死了**。
+
+        实测最容易撞上的一种:策略设了 `maker_offset_bps`(改挂限价单),而
+        引擎的 `limit_resting_bars` 还是默认的 0 —— 限价单在下一根开盘价上
+        不能立即成交就被撤掉,于是**一笔都成不了**。这个组合在
+        `RotationStrategy.maker_offset_bps` 的文档字符串里写着,但此前系统
+        运行时对此一言不发:实测 `maker_offset_bps=5` + `limit_resting_bars=0`
+        → **成交 0 笔、降级注记 0 条**。
+
+        判据是"有过下单意图但零成交",不是"零成交"——一个从来没给出过目标
+        权重的策略(比如信号一直不满足)零成交是正常的,报它只会变成噪声。
+        """
+        if self.result.fills:
+            return
+        if not self.result.canceled:
+            return  # 连单都没下过 —— 那是策略自己的决定,不是执行配置的问题
+
+        detail = ""
+        if self.config.limit_resting_bars == 0:
+            detail = (
+                "。最常见的原因是策略挂了限价单(`maker_offset_bps`)而"
+                "`limit_resting_bars` 是 0 —— 限价单在下一根开盘价上不能立即"
+                "成交就被撤掉,于是一笔都成不了。要让挂单有机会成交,把它设成大于 0"
+            )
+        self.result.degradations.append(
+            f"**这次回测一笔成交都没有**,而策略确实下过单"
+            f"({len(self.result.canceled)} 笔被撤销){detail}。"
+            "所有绩效指标都只是初始资金的常数,不代表这个策略的表现。"
+        )
 
     def _report_liquidity_degradations(self) -> None:
         """把"这笔单相对市场太大了"如实报出来。

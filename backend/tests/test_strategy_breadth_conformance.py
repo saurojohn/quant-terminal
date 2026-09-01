@@ -19,13 +19,14 @@ from decimal import Decimal
 
 import pytest
 
-from app.backtest.context import SymbolPanel
+from app.backtest.context import Context, SymbolPanel
 from app.backtest.engine import BacktestConfig, BacktestEngine
 from app.backtest.events import Listing, build_timeline
 from app.domain.enums import MarginMode
 from app.domain.market_data import FundingRate
 from app.engine.account import Account
 from app.strategies.registry import build_strategy, list_strategies, params_schema
+from app.strategies.rotation import RotationStrategy
 from tests.test_rotation import HOUR, T0, spec, trending_bars
 
 SYMBOLS: list[str] = [f"{c}/USDT:USDT" for c in "ABCDEFGH"]
@@ -97,3 +98,89 @@ def test_top_n_actually_controls_breadth(key: str) -> None:
         f"{key}:top_n 从 2 调到 6,最大持仓宽度只从 {narrow} 变成 {wide} —— "
         "这个参数没有真正生效"
     )
+
+
+class TestNeverTradedIsReported:
+    """**一笔都没成交的回测必须自己喊出来。**
+
+    这种回测所有绩效指标都是初始资金的常数(收益 0、回撤 0、夏普算不出来),
+    看起来不像出错,倒像是"这个策略很保守"—— 而真相往往是执行配置把它整个
+    憋死了。
+
+    最容易撞上的一种在 `RotationStrategy.maker_offset_bps` 的文档字符串里
+    就写着:挂限价单而 `limit_resting_bars` 是 0,限价单在下一根开盘价上不能
+    立即成交就被撤掉。实测 `maker_offset_bps=5` + `limit_resting_bars=0`
+    → **成交 0 笔、降级注记 0 条**,系统一言不发。
+    """
+
+    def _degradations(self, maker_bps: int | None, resting: int) -> list[str]:
+        bars = {
+            s: trending_bars(1600, 100.0, 0.0005 * (4 - i), seed=2000 + i)
+            for i, s in enumerate(SYMBOLS)
+        }
+        listings = {s: Listing(symbol=s, listed_at=T0) for s in SYMBOLS}
+        timeline = list(build_timeline(bars, listings, HOUR))
+        panels = {s: SymbolPanel.from_klines(bars[s]) for s in SYMBOLS}
+        overrides: dict[str, object] = {"top_n": 3, "lookback": 20}
+        if maker_bps is not None:
+            overrides["maker_offset_bps"] = maker_bps
+        engine = BacktestEngine(
+            {s: spec(s) for s in SYMBOLS},
+            Account(wallet_balance=Decimal(1_000_000), margin_mode=MarginMode.CROSS),
+            build_strategy("momentum_rotation", overrides),
+            BacktestConfig(limit_resting_bars=resting),
+            panels=panels,
+        )
+        result = engine.run(timeline)
+        return list(result.degradations), len(result.fills)
+
+    def test_maker_orders_that_can_never_rest_are_called_out(self) -> None:
+        degradations, fills = self._degradations(5, 0)
+        assert fills == 0, "这条测试的前提是一笔都没成交"
+        joined = "\n".join(degradations)
+        assert "一笔成交都没有" in joined
+        # 光说"没成交"不够 —— 得指出最可能的原因,否则读的人无从下手。
+        assert "limit_resting_bars" in joined
+
+    def test_a_normal_backtest_says_nothing(self) -> None:
+        degradations, fills = self._degradations(None, 0)
+        assert fills > 0
+        assert not any("一笔成交都没有" in d for d in degradations)
+
+    def test_a_strategy_that_never_ordered_is_not_accused(self) -> None:
+        """**"零成交"和"零下单"是两回事。** 一个信号一直不满足、从头到尾没给出
+        过目标权重的策略,零成交是它自己的决定,不是执行配置把它憋死了 ——
+        对它报"一笔成交都没有"只会变成噪声。
+
+        (这条是补上来的:把那个前提去掉之后,原有的测试一条都没红。)
+        """
+
+        class NeverRanks(RotationStrategy):
+            top_n = 3
+
+            def rank(self, ctx: Context) -> dict[str, float]:
+                return {}
+
+        bars = {
+            s: trending_bars(400, 100.0, 0.001, seed=3000 + i)
+            for i, s in enumerate(SYMBOLS)
+        }
+        listings = {s: Listing(symbol=s, listed_at=T0) for s in SYMBOLS}
+        timeline = list(build_timeline(bars, listings, HOUR))
+        panels = {s: SymbolPanel.from_klines(bars[s]) for s in SYMBOLS}
+        engine = BacktestEngine(
+            {s: spec(s) for s in SYMBOLS},
+            Account(wallet_balance=Decimal(1_000_000), margin_mode=MarginMode.CROSS),
+            NeverRanks(),
+            BacktestConfig(),
+            panels=panels,
+        )
+        result = engine.run(timeline)
+
+        assert not result.fills
+        assert not any("一笔成交都没有" in d for d in result.degradations)
+
+    def test_giving_the_orders_time_to_rest_silences_it(self) -> None:
+        degradations, fills = self._degradations(5, 3)
+        assert fills > 0
+        assert not any("一笔成交都没有" in d for d in degradations)

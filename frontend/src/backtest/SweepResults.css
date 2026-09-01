@@ -147,3 +147,24 @@
   font-size: 0.8em;
   color: var(--text-dim);
 }
+
+/* 样本外视图的列说明。原先是一整段文字,随着三次研究结论一层层长成了
+   一堵墙;拆成 dt/dd 之后能扫读,而且和表头对得上。 */
+.sweep-results-oos-legend {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.sweep-results-oos-legend dt {
+  float: left;
+  clear: left;
+  width: 5.5rem;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sweep-results-oos-legend dd {
+  margin: 0 0 0.4rem 6rem;
+}

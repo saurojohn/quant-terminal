@@ -235,23 +235,29 @@ function OutOfSampleTable({
 }) {
   return (
     <>
-      <p className="sweep-results-hint sweep-results-oos-hint">
-        一行一组参数,中间几列是它在各段区间上的表现。
-        <strong>只看「最差窗口」那一列</strong>——那是没见过的行情里能指望的下限。
-        几段之间差得越远,说明这组参数越依赖某一段特定行情;
-        「几段为正」是最直白的那个数:3 段里只有 1 段为正的策略,不是"平均还行"。
-        {" "}
-        <strong>「跑赢基准」才是问 alpha 的那一列</strong>({BENCHMARK_LABEL}):
-        实测有一组参数 7/10 段为正、看着很不错,而把每段与同期基准并排之后,
-        10 段里有 8 段正负完全同步 —— 它只是放大了的做多。
-        <strong>「为正」问的是行情涨没涨,「跑赢基准」问的才是这个策略有没有本事。</strong>
-        {" "}
-        <strong>「纯靠运气」是这批格点自己给出的基准</strong>:拿同一批格点
-        「窗口为正」的整体比例当概率,算"至少这么多段为正"纯属偶然的可能性。
-        <strong>它大到几十个百分点,就说明这一行没有任何证据</strong>。
-        基准不写死 50% 是有原因的——长仓策略在普涨行情里本来就该多数窗口为正,
-        拿 50% 当基准会把"市场涨了"读成"策略有效"。
-      </p>
+      {/* **拆成一列定义,不再堆成一段。** 这段说明是随着三次研究结论一层层
+          长出来的,堆在一个 <p> 里已经变成没人会读的一堵墙——而它解释的正是
+          这张表唯一该被拿来做决定的那几列。 */}
+      <dl className="sweep-results-oos-legend">
+        <dt>最差窗口</dt>
+        <dd>没见过的行情里能指望的下限。几段之间差得越远,越说明这组参数依赖
+          某一段特定行情。</dd>
+        <dt>跑赢基准</dt>
+        <dd>
+          <strong>问 alpha 的就是这一列</strong>(对比{BENCHMARK_LABEL})。
+          实测有一组参数 7/10 段为正、看着不错,而逐段与同期基准并排之后只赢了
+          3 段 —— 它只是放大了的做多。
+          <strong>「为正」问的是行情涨没涨,「跑赢基准」问的才是这个策略有没有本事。</strong>
+        </dd>
+        <dt>纯靠运气</dt>
+        <dd>
+          这么好的成绩纯属偶然的概率,基准取<strong>这批格点自己的胜率</strong>
+          (拿不到基准数据时退回"窗口为正")。
+          <strong>它大到几十个百分点,这一行就没有任何证据。</strong>
+          不写死 50% 是因为长仓策略在普涨行情里本来就该多数窗口为正,
+          拿 50% 当基准会把"市场涨了"读成"策略有效"。
+        </dd>
+      </dl>
       <div className="sweep-results-table-wrap">
         <table className="sweep-results-table" data-testid="oos-table">
           <thead>
@@ -259,20 +265,21 @@ function OutOfSampleTable({
               {paramNames.map((name) => (
                 <th key={name}>{name}</th>
               ))}
+              {/* **结论列排在逐窗口明细之前。** 十段窗口横着摆会把这几列推出
+                  屏幕右边,而它们恰恰是唯一该拿来做决定的列——需要滚动才看得
+                  见的东西,实际上就是没显示。明细往右滚是对的,结论不是。 */}
+              <th>最差窗口</th>
+              <th>跑赢基准</th>
+              <th>纯靠运气</th>
+              <th>最好窗口</th>
+              <th>几段为正</th>
               {windowLabels.map((label) => (
-                // **表头竖着排。** 窗口标签带了小时(那是为了让"相邻两段不
-                // 重叠"这件事看得见),但六段横着摆就有 240 个字符宽,把
-                // 「最差窗口」这些真正要看的列全挤出屏幕。竖排后宽度降到约
-                // 四分之一,完整精度留在 title 里,非重叠仍然可核。
+                // 表头竖着排:窗口标签带了小时(那是为了让"相邻两段不重叠"
+                // 看得见),横着摆十段就有几百字符宽。完整精度留在 title 里。
                 <th key={label} className="sweep-results-window-col" title={label}>
                   <WindowHeader label={label} />
                 </th>
               ))}
-              <th>最差窗口</th>
-              <th>最好窗口</th>
-              <th>几段为正</th>
-              <th>跑赢基准</th>
-              <th>纯靠运气</th>
             </tr>
           </thead>
           <tbody>
@@ -283,19 +290,8 @@ function OutOfSampleTable({
                     {String(row.params[name] ?? "—")}
                   </td>
                 ))}
-                {row.perWindow.map((value, i) => (
-                  <td key={windowLabels[i] ?? i} className="sweep-results-window-col">
-                    {value === null ? "—" : formatValue(value, sortKey)}
-                  </td>
-                ))}
                 <td className="sweep-results-worst" data-testid="oos-worst">
                   {row.worst === null ? "—" : formatValue(row.worst, sortKey)}
-                </td>
-                <td>{row.best === null ? "—" : formatValue(row.best, sortKey)}</td>
-                <td data-testid="oos-positive">
-                  {row.positiveWindows === null
-                    ? "—"
-                    : `${row.positiveWindows}/${row.completedWindows}`}
                 </td>
                 <td data-testid="oos-beat">
                   {row.beatWindows === null
@@ -320,6 +316,17 @@ function OutOfSampleTable({
                     ? "—"
                     : `${(row.chanceProbability * 100).toFixed(0)}%`}
                 </td>
+                <td>{row.best === null ? "—" : formatValue(row.best, sortKey)}</td>
+                <td data-testid="oos-positive">
+                  {row.positiveWindows === null
+                    ? "—"
+                    : `${row.positiveWindows}/${row.completedWindows}`}
+                </td>
+                {row.perWindow.map((value, i) => (
+                  <td key={windowLabels[i] ?? i} className="sweep-results-window-col">
+                    {value === null ? "—" : formatValue(value, sortKey)}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>

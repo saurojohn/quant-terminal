@@ -176,8 +176,6 @@ class BacktestConfig:
     回看窗口只包含**已经收盘的** bar(游标截断),不含正在成交的这一根。
     """
 
-    missing_data_threshold: Decimal = Decimal("0.05")
-
     default_leverage: int = 1
     """新开仓位在没被 `ctx.set_leverage` 调整过时使用的保证金杠杆。
 

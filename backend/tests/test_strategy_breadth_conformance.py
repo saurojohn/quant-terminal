@@ -184,3 +184,40 @@ class TestNeverTradedIsReported:
         degradations, fills = self._degradations(5, 3)
         assert fills > 0
         assert not any("一笔成交都没有" in d for d in degradations)
+
+
+def test_no_dead_config_fields_on_backtest_config() -> None:
+    """`BacktestConfig` 的每个字段都必须真的被读到。
+
+    **删掉 `missing_data_threshold` 之后补的这条。** 那个字段从最初一次提交
+    起就躺在配置里:有默认值(0.05)、没有文档字符串(这个 dataclass 里其余
+    每个字段都写了长长的说明,只有它是光的)、**全仓库零处读取**。
+
+    这种字段比没有更糟:读代码的人看到 `missing_data_threshold = 0.05`,
+    合理地以为引擎有一道"缺数据超过 5% 就拦下"的闸,而那道闸根本不存在。
+    真正的缺数据报告在 `app/services/coverage.py`,走的是降级注记。
+    """
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).parent.parent / "app" / "backtest" / "engine.py"
+    text = source.read_text()
+    body = re.search(r"class BacktestConfig:(.*?)\n\n\n", text, re.DOTALL)
+    assert body is not None, "找不到 BacktestConfig 的定义,这条测试需要更新"
+    fields = re.findall(r"^    (\w+): ", body.group(1), re.MULTILINE)
+    assert fields, "一个字段都没扫到 —— 匹配规则有问题"
+
+    app_root = Path(__file__).parent.parent / "app"
+    everything = "\n".join(
+        p.read_text() for p in app_root.rglob("*.py") if p.name != "__init__.py"
+    )
+    dead = [
+        f for f in fields
+        # 声明本身不算"被读到";找的是 `config.x` / `self.config.x` 这类取值。
+        if f"config.{f}" not in everything
+    ]
+    assert not dead, (
+        f"这些字段声明了却没有任何地方读:{'、'.join(dead)}。"
+        "配置里躺着一个不起作用的开关,比没有这个开关更糟 —— "
+        "读代码的人会以为它管着什么。"
+    )

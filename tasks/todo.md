@@ -4556,3 +4556,30 @@ top_n=3 下的持仓中位数都是 **3**,没有第二例。**阴性结论,风�
 0 注记。
 
 **Scope:** S
+
+---
+
+## 引擎配置里躺着一个从没起过作用的开关
+
+把"这个参数真的生效吗"这条检查继续往上铺一层,查 `BacktestConfig` 的八个字段
+分别是否被读到、是否能从 API 传进来:
+
+| 字段 | 被读取 | API 可传 |
+|---|---|---|
+| `slippage` / `default_leverage` / `limit_resting_bars` / `fill_requires_trade_through` | ✓ | ✓ |
+| `max_deferrals` / `stop_resting_bars` / `liquidity_lookback` | ✓ | ✗(内部默认值,各自有详细文档说明为什么这么定) |
+| **`missing_data_threshold`** | **✗ 全仓库零处读取** | ✗ |
+
+**`missing_data_threshold` 从最初一次提交起就是死的。** 有默认值(0.05)、
+`git log -S` 显示它跟着 initial commit 一起进来、**全仓库找不到任何一处读它**。
+还有一个旁证:`BacktestConfig` 里其余每个字段都写着长长的文档字符串(解释
+默认值为什么这么定),**只有它是光的** —— 典型的"占了个位、没实现"。
+
+**这种字段比没有更糟。** 读代码的人看到 `missing_data_threshold = 0.05`,会
+合理地以为引擎有一道"缺数据超过 5% 就拦下"的闸;而那道闸根本不存在。真正的
+缺数据报告是这一轮里新建的 `app/services/coverage.py`,走降级注记那条路。
+
+**改动:** 删掉它,并补一条**扫描 `BacktestConfig` 全部字段**的测试 ——
+声明了却没有任何地方读的字段一律报出来。把字段放回去,这条测试当场失败。
+
+**Scope:** XS,但它关掉的是同一类问题的最后一个已知实例。

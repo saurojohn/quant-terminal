@@ -160,8 +160,28 @@ class FundingCarry(RotationStrategy):
         self._rates: Mapping[str, float] = dict(funding_rates or {})
 
     def update_rates(self, rates: Mapping[str, float]) -> None:
-        """由回测驱动方在每次资金费结算后更新。"""
-        self._rates = dict(rates)
+        """由回测驱动方在每次资金费结算后更新。
+
+        **合并,不是替换。** 每个 `FundingEvent` 只携带**在那一瞬间结算**的
+        那几个合约(`build_timeline` 是按时间戳分组的),而不同合约的结算周期
+        不同(实测 Gate.io 有 8h/4h/1h 三种,起点也各不相同),所以任何一个
+        时刻通常只有两三个合约在结算。
+
+        整个替换掉的话,策略在每个时刻只"知道"那两三个合约的费率,
+        `rank()` 也就只给它们打分 —— 后果是**整个策略的实际持仓宽度被锁死在
+        两三个,`top_n` 形同虚设**:实测标的池 16 个、top_n 分别设成 1/3/5,
+        每次调仓的非零持仓数中位数**都是 2**;`allow_short` 在 top_n≥3 时更是
+        几乎不可能生效(空头腿取的是 `ranked[-top_n:]`,需要打分的标的数多于
+        `top_n` 才有得可空,实测 top_n=5 时空头权重是 **0** 个)。
+
+        引擎那边的注释写的是"**全字段率**,不是只有持仓中的那几个"——意图
+        一直是让它看到整个标的池,只是传过来的 `event.rates` 本身就只有那一
+        瞬间结算的几个。这里把"最近一次已知费率"保留下来,意图才真正兑现。
+
+        保留旧值是 point-in-time 安全的:留下的都是**过去**已经结算过的费率,
+        不是预测。已下架的标的会在 `rank()` 里被 `ctx.universe` 过滤掉。
+        """
+        self._rates = {**self._rates, **rates}
 
     def rank(self, ctx: Context) -> Mapping[str, float]:
         return {s: -rate for s, rate in self._rates.items() if s in ctx.universe}

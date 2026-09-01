@@ -394,6 +394,21 @@ export interface OutOfSampleRow {
   positiveWindows: number | null;
   /** 有结果的窗口数。少于总窗口数说明有格子还没跑完或失败了。 */
   completedWindows: number;
+
+  /** **"这么好的成绩,纯靠运气能拿到的概率有多大。"** null = 算不出
+   *  (指标没有"为正"的语义,或窗口数不足)。 */
+  chanceProbability: number | null;
+}
+
+/** 二项分布上尾:n 次里至少 k 次成功的概率。 */
+function atLeast(k: number, n: number, p: number): number {
+  let total = 0;
+  for (let i = k; i <= n; i += 1) {
+    let c = 1;
+    for (let j = 0; j < i; j += 1) c = (c * (n - j)) / (j + 1);
+    total += c * p ** i * (1 - p) ** (n - i);
+  }
+  return Math.min(1, Math.max(0, total));
 }
 
 /** 把带窗口轴的扫描结果按「同一组参数」聚合成一行,给出逐窗口的取值和最差值。
@@ -417,6 +432,14 @@ export function outOfSampleRows(
   const spec = SWEEP_SORT_METRICS.find((m) => m.key === key);
   const higherIsBetter = spec?.higherIsBetter ?? true;
 
+  // **基准概率取这次扫描自己的"窗口为正"比例,而不是写死 0.5。**
+  //
+  // 长仓策略在普涨的行情里本来就该多数窗口为正 —— 拿 0.5 当基准会把"市场
+  // 涨了"误判成"策略有效"。用同批格点的实际比例作基准,问的就变成了
+  // **"这组参数比同一段行情里的其他参数更好吗"**,那才是要问的问题。
+  //
+  // 附带一个正确的副作用:如果每组参数都赚钱,基准会趋近 1,于是没有任何
+  // 一组显得特别 —— 那正是实情(赚钱的是行情,不是这个策略)。
   const byKey = new Map<string, OutOfSampleRow>();
   for (const point of points) {
     const params: Record<string, string | number | boolean> = {};
@@ -435,6 +458,7 @@ export function outOfSampleRows(
         best: null,
         positiveWindows: null,
         completedWindows: 0,
+        chanceProbability: null,
       };
       byKey.set(rowKey, row);
     }
@@ -454,6 +478,24 @@ export function outOfSampleRows(
     row.best = higherIsBetter ? Math.max(...values) : Math.min(...values);
     // 越小越好的指标(回撤)没有"为正就是赚"这回事,不硬凑一个数。
     row.positiveWindows = higherIsBetter ? values.filter((v) => v > 0).length : null;
+  }
+
+  // 基准概率:这批格点里"窗口为正"的整体比例。
+  const scored = [...byKey.values()];
+  const allValues = scored.flatMap((r) => r.perWindow.filter((v): v is number => v !== null));
+  const baseRate =
+    higherIsBetter && allValues.length > 0
+      ? allValues.filter((v) => v > 0).length / allValues.length
+      : null;
+  for (const row of scored) {
+    if (
+      baseRate === null ||
+      row.positiveWindows === null ||
+      row.completedWindows < 2 // 一个窗口算不出任何东西
+    ) {
+      continue;
+    }
+    row.chanceProbability = atLeast(row.positiveWindows, row.completedWindows, baseRate);
   }
 
   // 按最差窗口排序。**没有跑完全部窗口的行一律沉底**:三段里只跑完一段的

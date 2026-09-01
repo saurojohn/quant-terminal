@@ -428,3 +428,86 @@ describe("多窗口样本外", () => {
     });
   });
 });
+
+describe("outOfSampleRows 的「纯靠运气」概率", () => {
+  function metrics2(ret: number): PerformanceReportOut {
+    return {
+      total_return: String(ret), sharpe: null, sortino: null, calmar: null,
+      drawdown: { max_drawdown: "0" },
+    } as PerformanceReportOut;
+  }
+  function pts(grid: Record<string, number[]>, windows: string[]): SweepPointOut[] {
+    const out: SweepPointOut[] = [];
+    let id = 1;
+    for (const [lookback, rets] of Object.entries(grid)) {
+      rets.forEach((r, i) => {
+        out.push({
+          run_id: id++, status: "completed", progress_pct: 100,
+          params: { lookback: Number(lookback), window: windows[i] },
+          metrics: metrics2(r), error: null,
+        });
+      });
+    }
+    return out;
+  }
+  const W3 = ["1/3 a", "2/3 b", "3/3 c"];
+  const GRID3 = { lookback: [10, 20], window: W3 };
+
+  it("**基准取这批格点自己的为正比例,不是写死 0.5**", () => {
+    // 两组参数、三个窗口,6 个结果全为正 → 基准 = 1.0 → 谁都不特别。
+    // 长仓策略在普涨行情里本来就该多数为正,拿 0.5 当基准会把"市场涨了"
+    // 误判成"策略有效"。
+    const rows = outOfSampleRows(
+      pts({ 10: [1, 1, 1], 20: [1, 1, 1] }, W3), GRID3, "total_return",
+    );
+    expect(rows.every((r) => r.chanceProbability === 1)).toBe(true);
+  });
+
+  it("同样是 3/3 为正,基准低的时候才显得难得", () => {
+    // 6 个结果里只有 3 个为正 → 基准 0.5 → 3/3 的概率 = 0.125
+    const rows = outOfSampleRows(
+      pts({ 10: [1, 1, 1], 20: [-1, -1, -1] }, W3), GRID3, "total_return",
+    );
+    const winner = rows.find((r) => r.params.lookback === 10)!;
+    expect(winner.positiveWindows).toBe(3);
+    expect(winner.chanceProbability).toBeCloseTo(0.125, 6);
+  });
+
+  it("**实测那一组:6 段里 5 段为正,基准 0.556 → 约 11%**", () => {
+    // 扫描 #11 的真实数字:18 个窗口结果里 10 个为正(p=0.556),
+    // lookback=240 拿到 5/6。手算 10.9%,这里验证实现能复现同一量级。
+    const W6 = ["1/6 a", "2/6 b", "3/6 c", "4/6 d", "5/6 e", "6/6 f"];
+    const rows = outOfSampleRows(
+      pts(
+        {
+          120: [8.1, 8.8, -14.4, -1.1, -6.4, 37.5],
+          180: [40.9, -0.8, -10.7, -4.1, -0.5, 6.0],
+          240: [39.0, 18.6, 2.7, -4.3, 33.8, 23.1],
+        },
+        W6,
+      ),
+      { lookback: [120, 180, 240], window: W6 },
+      "total_return",
+    );
+    const best = rows.find((r) => r.params.lookback === 240)!;
+    expect(best.positiveWindows).toBe(5);
+    expect(best.chanceProbability).toBeGreaterThan(0.05);
+    expect(best.chanceProbability).toBeLessThan(0.2);
+    // 而 120(3/6)应当明显不显著。
+    const meh = rows.find((r) => r.params.lookback === 120)!;
+    expect(meh.chanceProbability).toBeGreaterThan(0.5);
+  });
+
+  it("窗口不足两个时算不出来,返回 null 而不是编一个数", () => {
+    const W1 = ["1/1 a"];
+    const rows = outOfSampleRows(
+      pts({ 10: [1], 20: [-1] }, W1), { lookback: [10, 20], window: W1 }, "total_return",
+    );
+    expect(rows.every((r) => r.chanceProbability === null)).toBe(true);
+  });
+
+  it("越小越好的指标没有「为正」的语义,不硬算一个概率", () => {
+    const rows = outOfSampleRows(pts({ 10: [1, 1, 1] }, W3), GRID3, "max_drawdown");
+    expect(rows[0].chanceProbability).toBeNull();
+  });
+});

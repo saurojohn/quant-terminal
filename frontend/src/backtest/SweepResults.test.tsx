@@ -214,12 +214,16 @@ describe("<SweepResults /> 样本外视图", () => {
     await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
     await userEvent.selectOptions(screen.getByLabelText("排序指标"), "sharpe");
 
+    // 表头竖排之后完整标签不再是单个文本节点,完整精度在 title 里——
+    // 「相邻两段不重叠」仍然可核,只是从正文移到了悬浮提示。
     for (const label of WINDOWS) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(document.querySelector(`th[title="${label}"]`)).not.toBeNull();
     }
-    // B 三段全为正,A 只有两段。
-    expect(screen.getByText("3/3")).toBeInTheDocument();
-    expect(screen.getByText("2/3")).toBeInTheDocument();
+    // B 三段全为正,A 只有两段。**必须限定在单元格里取**:表头的窗口序号
+    // (3/3)和「几段为正」的值(3/3)现在是一模一样的文本。
+    const counts = screen.getAllByTestId("oos-positive").map((el) => el.textContent);
+    expect(counts).toContain("3/3");
+    expect(counts).toContain("2/3");
   });
 
   it("样本外视图里不解释一个屏幕上不存在的列", async () => {
@@ -249,6 +253,20 @@ describe("<SweepResults /> 样本外视图", () => {
 
     expect(screen.getAllByTestId("neighbourhood-cell")).toHaveLength(6);
     expect(container.querySelectorAll(".sweep-results-best")).toHaveLength(0);
+  });
+
+  it("**「纯靠运气」这一列把看起来漂亮的结果标出来**", async () => {
+    // A(lookback=20)三段全正,B 三段全负 → 基准 0.5 → A 是 12.5%。
+    // 这一列存在的理由:实测中它三次推翻了"看起来有效"的结论。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByLabelText("排序指标"), "sharpe");
+
+    const cells = screen.getAllByTestId("oos-chance").map((el) => el.textContent);
+    expect(cells).toHaveLength(2);
+    // 两组都有值(不是 "—"),且是百分比。
+    expect(cells.every((c) => c?.endsWith("%"))).toBe(true);
   });
 
   it("关掉开关能退回原来那张逐格表", async () => {

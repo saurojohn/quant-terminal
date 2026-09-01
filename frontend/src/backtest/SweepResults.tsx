@@ -174,6 +174,20 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
  * 最容易被读成好消息的那个数。表里仍然把最好那段显示出来(和最差摆在一起才
  * 看得出离散度有多大),但排序只认最差。
  */
+/** 把 `1/6 2025-07-15 00:00→2025-09-21 15:00` 拆成三行竖排。 */
+function WindowHeader({ label }: { label: string }) {
+  const space = label.indexOf(" ");
+  if (space < 0) return <>{label}</>;
+  const [from, to] = label.slice(space + 1).split("→");
+  return (
+    <>
+      <span className="sweep-results-window-ordinal">{label.slice(0, space)}</span>
+      <span className="sweep-results-window-range">{from?.slice(0, 10)}</span>
+      <span className="sweep-results-window-range">→{to?.slice(0, 10)}</span>
+    </>
+  );
+}
+
 function OutOfSampleTable({
   rows,
   windowLabels,
@@ -192,6 +206,12 @@ function OutOfSampleTable({
         <strong>只看「最差窗口」那一列</strong>——那是没见过的行情里能指望的下限。
         几段之间差得越远,说明这组参数越依赖某一段特定行情;
         「几段为正」是最直白的那个数:3 段里只有 1 段为正的策略,不是"平均还行"。
+        {" "}
+        <strong>「纯靠运气」是这批格点自己给出的基准</strong>:拿同一批格点
+        「窗口为正」的整体比例当概率,算"至少这么多段为正"纯属偶然的可能性。
+        <strong>它大到几十个百分点,就说明这一行没有任何证据</strong>。
+        基准不写死 50% 是有原因的——长仓策略在普涨行情里本来就该多数窗口为正,
+        拿 50% 当基准会把"市场涨了"读成"策略有效"。
       </p>
       <div className="sweep-results-table-wrap">
         <table className="sweep-results-table" data-testid="oos-table">
@@ -201,13 +221,18 @@ function OutOfSampleTable({
                 <th key={name}>{name}</th>
               ))}
               {windowLabels.map((label) => (
-                <th key={label} className="sweep-results-window-col">
-                  {label}
+                // **表头竖着排。** 窗口标签带了小时(那是为了让"相邻两段不
+                // 重叠"这件事看得见),但六段横着摆就有 240 个字符宽,把
+                // 「最差窗口」这些真正要看的列全挤出屏幕。竖排后宽度降到约
+                // 四分之一,完整精度留在 title 里,非重叠仍然可核。
+                <th key={label} className="sweep-results-window-col" title={label}>
+                  <WindowHeader label={label} />
                 </th>
               ))}
               <th>最差窗口</th>
               <th>最好窗口</th>
               <th>几段为正</th>
+              <th>纯靠运气</th>
             </tr>
           </thead>
           <tbody>
@@ -227,10 +252,24 @@ function OutOfSampleTable({
                   {row.worst === null ? "—" : formatValue(row.worst, sortKey)}
                 </td>
                 <td>{row.best === null ? "—" : formatValue(row.best, sortKey)}</td>
-                <td>
+                <td data-testid="oos-positive">
                   {row.positiveWindows === null
                     ? "—"
                     : `${row.positiveWindows}/${row.completedWindows}`}
+                </td>
+                {/* 概率越大越不值得信 —— 只有小到一定程度才配变色。
+                    5% 不是什么神圣的线,但总得选一个,而且要让人看见它。 */}
+                <td
+                  className={
+                    row.chanceProbability !== null && row.chanceProbability < 0.05
+                      ? "sweep-results-worst"
+                      : undefined
+                  }
+                  data-testid="oos-chance"
+                >
+                  {row.chanceProbability === null
+                    ? "—"
+                    : `${(row.chanceProbability * 100).toFixed(0)}%`}
                 </td>
               </tr>
             ))}

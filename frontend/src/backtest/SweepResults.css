@@ -134,3 +134,16 @@
 .sweep-results-oos-hint {
   margin: 0 0 0.75rem;
 }
+
+/* 窗口表头竖排:六段横着摆会把「最差窗口」这些真正要看的列挤出屏幕。 */
+.sweep-results-window-ordinal,
+.sweep-results-window-range {
+  display: block;
+  white-space: nowrap;
+}
+
+.sweep-results-window-range {
+  font-weight: 400;
+  font-size: 0.8em;
+  color: var(--text-dim);
+}

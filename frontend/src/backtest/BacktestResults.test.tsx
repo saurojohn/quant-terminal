@@ -139,6 +139,34 @@ describe("<BacktestResults /> 基准选择器", () => {
     expect(select.value).toBe("btc");
   });
 
+  it("**等权基准要分页取,不能一发 limit 了事**", async () => {
+    // 这条是照着一个真实 bug 补的:我一开始用 `fetchKlines(..., limit=5000)`
+    // 一发了事,而 `load_klines(limit=…)` 取的是**最新的** 5000 根。回测 #93
+    // 的权益曲线有 10,256 个点,于是只拿到后半段,等权基准整个算不出来。
+    //
+    // 判据是"同一个标的被请求了不止一次",也就是真的翻了页 —— 这是行为,
+    // 不是实现细节。
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      detail({ params: { exchange: "gateio", interval: "1h", symbols: ["A/USDT:USDT"] } }),
+    );
+    // **返回的这一页必须够不到请求的起点**,分页器才会继续往前翻——
+    // 第一版的 fixture 第一页就覆盖到了起点,于是它正确地只请求了一次,
+    // 而我把那当成了"没分页"。`detail()` 的权益曲线起点是 2024-01-01,
+    // 所以这里让 K 线从 2024-06-01 才开始。
+    const full = Array.from({ length: 5000 }, (_, i) => ({
+      open_time: new Date(Date.UTC(2024, 5, 1) + i * 3600_000).toISOString().replace(".000", ""),
+      open: "1", high: "1", low: "1", close: "1", volume: "1", quote_volume: "1",
+    }));
+    const klines = vi.spyOn(apiClient, "fetchKlines").mockResolvedValue(full as never);
+    renderResults();
+    await waitFor(() => expect(screen.getByLabelText("基准")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("基准"), "equal_weight");
+    await waitFor(() =>
+      expect(klines.mock.calls.filter((c) => c[1] === "A/USDT:USDT").length).toBeGreaterThan(1),
+    );
+  });
+
   it("切到「等权持有标的池」时,按标的池逐个取 K 线", async () => {
     // 对选股/轮动策略,这才是对的基准——它把"挑标的"这件事单独摘出来。
     vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(

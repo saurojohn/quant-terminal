@@ -280,6 +280,27 @@ describe("<SweepResults /> 样本外视图", () => {
     expect([...select.options].map((o) => o.value)).toEqual(["btc", "equal_weight"]);
   });
 
+  it("**扫描视图的等权基准同样要分页取**", async () => {
+    // 与 `BacktestResults` 同一个 bug 的同一条防护:limit=5000 拿到的是最新
+    // 的 5000 根,长区间上会静默截断成后半段。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue({
+      params: { exchange: "gateio", interval: "1d", symbols: ["A/USDT:USDT"] },
+    } as never);
+    const full = Array.from({ length: 5000 }, (_, i) => ({
+      open_time: new Date(Date.UTC(2026, 5, 1) + i * 86_400_000).toISOString().replace(".000", ""),
+      open: "1", high: "1", low: "1", close: "1", volume: "1", quote_volume: "1",
+    }));
+    const klines = vi.spyOn(apiClient, "fetchKlines").mockResolvedValue(full as never);
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("基准"), "equal_weight");
+    await waitFor(() =>
+      expect(klines.mock.calls.filter((c) => c[1] === "A/USDT:USDT").length).toBeGreaterThan(1),
+    );
+  });
+
   it("没开样本外视图时不显示基准选择器", async () => {
     // 逐格表里没有「跑赢基准」那一列,摆一个只影响它的选择器只会让人困惑。
     vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());

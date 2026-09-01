@@ -250,8 +250,13 @@ def render_gap_fill(results: Sequence[GapFillResult]) -> str:
             if result.missing_after == 0
             else f"仍缺 {result.missing_after:,} 根(交易所当时可能确实无数据)"
         )
+        # **缺口"处数"和缺口"根数"是两回事,两个都要说。** 少 100 根 bar,
+        # 是一次停机造成的一整段、还是散落在 50 个洞里,处理方式完全不同;
+        # 补齐之后"还剩 1 处"和"还剩 20 处"同样是两种局面。这两个数一直
+        # 都算出来了(`gaps_before`/`gaps_after`),只是从来没被打印过。
         lines.append(
             f"  {result.symbol} {result.interval}: "
             f"补齐 {result.filled:,} / {result.missing_before:,} 根,{remaining}"
+            f";缺口 {result.gaps_before} 处 → {result.gaps_after} 处"
         )
     return "\n".join(lines)

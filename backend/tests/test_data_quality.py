@@ -27,6 +27,7 @@ from app.services.data_quality import (
     resolve_outliers_against,
     validate_ohlc,
 )
+from app.services.quality_check import GapFillResult, render_gap_fill
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -659,3 +660,45 @@ class TestResolveOutliersAgainstAnotherExchange:
         confirmed, unresolved = resolve_outliers_against(outliers, bars, scaled)
         assert len(confirmed) == len(outliers), "价位整体差 3 倍,但涨跌幅一致"
         assert unresolved == []
+
+
+class TestGapFillReport:
+    """缺口补齐报告。**此前这个函数一条测试都没有。**"""
+
+    def test_it_reports_both_bar_count_and_gap_count(self) -> None:
+        """**缺口"处数"和"根数"是两回事,报告两个都得说。**
+
+        少 100 根 bar,是一次停机造成的一整段、还是散落在 50 个洞里,处理方式
+        完全不同;补齐之后"还剩 1 处"和"还剩 20 处"同样是两种局面。这两个数
+        (`gaps_before`/`gaps_after`)一直都算出来了,只是从来没被打印过。
+        """
+        rendered = render_gap_fill([
+            GapFillResult(
+                symbol="BTC/USDT:USDT", interval="1h",
+                gaps_before=7, missing_before=100, gaps_after=2, missing_after=10,
+            )
+        ])
+        assert "补齐 90 / 100 根" in rendered
+        assert "7 处 → 2 处" in rendered
+
+    def test_a_clean_series_says_so_without_numbers(self) -> None:
+        rendered = render_gap_fill([
+            GapFillResult(
+                symbol="ETH/USDT:USDT", interval="1h",
+                gaps_before=0, missing_before=0, gaps_after=0, missing_after=0,
+            )
+        ])
+        assert "无缺口" in rendered
+        # 表头那行本身就带"补齐"两个字,所以只能断言这一行没有具体数字。
+        assert "根" not in rendered.split("\n")[1]
+
+    def test_it_does_not_claim_full_repair_when_bars_remain(self) -> None:
+        """交易所当时可能确实没有那段数据 —— 不能把"补不上"说成"补齐了"。"""
+        rendered = render_gap_fill([
+            GapFillResult(
+                symbol="SOL/USDT:USDT", interval="1h",
+                gaps_before=3, missing_before=50, gaps_after=1, missing_after=20,
+            )
+        ])
+        assert "仍缺 20 根" in rendered
+        assert "已全部补齐" not in rendered

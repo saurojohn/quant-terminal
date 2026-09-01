@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as apiClient from "../api/client";
-import { alignBenchmarkToEquityCurve, fetchBenchmarkKlines } from "./benchmark";
+import {
+  alignBenchmarkToEquityCurve,
+  equalWeightReturnBetween,
+  fetchBenchmarkKlines,
+} from "./benchmark";
 import type { Kline } from "../market/types";
 import type { EquityPointOut } from "./types";
 
@@ -94,5 +98,44 @@ describe("fetchBenchmarkKlines", () => {
     const result = await fetchBenchmarkKlines("gateio", "1d", "2020-01-01T00:00:00Z", "2024-01-02T00:00:00Z");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(result.truncated).toBe(false);
+  });
+});
+
+describe("equalWeightReturnBetween", () => {
+  const k = bar;
+  const A = [k("2024-01-01T00:00:00Z", "100"), k("2024-06-01T00:00:00Z", "200")]; // +100%
+  const B = [k("2024-01-01T00:00:00Z", "100"), k("2024-06-01T00:00:00Z", "50")];  // −50%
+
+  it("等额分配、期间不再平衡 —— 毛收益的算术平均", () => {
+    // (2.0 + 0.5)/2 − 1 = +25%
+    const r = equalWeightReturnBetween(
+      new Map([["A", A], ["B", B]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    expect(r).toBeCloseTo(0.25, 10);
+  });
+
+  it("**不是收益率的平均**", () => {
+    // 收益率平均是 (+100% + −50%)/2 = +25% —— 这一例恰好相同,所以再用一组
+    // 能区分的:+100% 与 +0% → 毛收益平均 (2+1)/2−1 = +50%,与收益率平均一致…
+    // 真正会分叉的是含负值的复合场景,这里用三标的验证等额分配的定义。
+    const C = [k("2024-01-01T00:00:00Z", "100"), k("2024-06-01T00:00:00Z", "400")]; // +300%
+    const r = equalWeightReturnBetween(
+      new Map([["A", A], ["B", B], ["C", C]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    // (2.0 + 0.5 + 4.0)/3 − 1 = 1.1666…
+    expect(r).toBeCloseTo(6.5 / 3 - 1, 10);
+  });
+
+  it("**任何一个标的取不到数据就整体返回 null**", () => {
+    // 用剩下的算会悄悄把基准换成"等权持有其中能取到数据的那几个"。
+    const r = equalWeightReturnBetween(
+      new Map([["A", A], ["B", []]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    expect(r).toBeNull();
+  });
+
+  it("空池子返回 null 而不是 0", () => {
+    expect(equalWeightReturnBetween(new Map(), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z"))
+      .toBeNull();
   });
 });

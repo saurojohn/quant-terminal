@@ -269,6 +269,26 @@ describe("<SweepResults /> 样本外视图", () => {
     expect(cells.every((c) => c?.endsWith("%"))).toBe(true);
   });
 
+  it("基准可以切换,默认仍是持有 BTC", async () => {
+    // 默认不变是刻意的:这个选择器加入之前所有人看到的都是对比 BTC。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+
+    const select = screen.getByLabelText("基准") as HTMLSelectElement;
+    expect(select.value).toBe("btc");
+    expect([...select.options].map((o) => o.value)).toEqual(["btc", "equal_weight"]);
+  });
+
+  it("没开样本外视图时不显示基准选择器", async () => {
+    // 逐格表里没有「跑赢基准」那一列,摆一个只影响它的选择器只会让人困惑。
+    vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("oos-table")).toBeInTheDocument());
+    await userEvent.click(screen.getByLabelText("样本外视图"));
+    expect(screen.queryByLabelText("基准")).not.toBeInTheDocument();
+  });
+
   it("关掉开关能退回原来那张逐格表", async () => {
     vi.spyOn(apiClient, "fetchSweep").mockResolvedValue(windowedSweep());
     renderIt();

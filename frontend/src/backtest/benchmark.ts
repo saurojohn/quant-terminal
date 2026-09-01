@@ -136,3 +136,42 @@ export function benchmarkReturnBetween(
   if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0) return null;
   return last / first - 1;
 }
+
+
+/** 基准的两种口径。 */
+export type BenchmarkKind = "btc" | "equal_weight";
+
+export const BENCHMARK_KINDS: { kind: BenchmarkKind; label: string; hint: string }[] = [
+  { kind: "btc", label: "持有 BTC", hint: "整个市场的代表,回答「不如直接拿着 BTC 吗」" },
+  {
+    kind: "equal_weight",
+    label: "等权持有标的池",
+    hint: "对选股/轮动策略,这才是对的那个基准 —— 它回答「挑标的这件事本身有没有创造价值」",
+  },
+];
+
+/** 等权买入持有整个标的池的收益率:开头给每个标的分等额资金,持有到结尾。
+ *
+ * **对一个「从池子里挑几个」的策略来说,这才是对的基准。** 实测撞过这堵墙:
+ * 把一个纯山寨组合拿去和「持有 BTC」比,2020–2026 山寨整体跑输 BTC,于是那个
+ * 比较测的是**「山寨 vs BTC」**,而不是**「在山寨里选得好不好」** —— 想问的
+ * 问题被基准本身挡住了。等权持有同一个池子,差额里就只剩下"挑选"这一件事。
+ *
+ * 收益 = 各标的毛收益的**算术平均** − 1(等额分配、期间不再平衡)。
+ * 任何一个标的在这段区间里取不到足够 K 线就整体返回 null —— 用剩下的算会
+ * 悄悄换掉基准的含义(变成"等权持有其中能取到数据的那几个")。
+ */
+export function equalWeightReturnBetween(
+  klinesBySymbol: Map<string, Kline[]>,
+  start: string,
+  end: string,
+): number | null {
+  if (klinesBySymbol.size === 0) return null;
+  let sum = 0;
+  for (const klines of klinesBySymbol.values()) {
+    const r = benchmarkReturnBetween(klines, start, end);
+    if (r === null) return null;
+    sum += 1 + r;
+  }
+  return sum / klinesBySymbol.size - 1;
+}

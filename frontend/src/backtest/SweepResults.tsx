@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  BENCHMARK_LABEL,
+  BENCHMARK_KINDS,
   benchmarkReturnBetween,
+  equalWeightReturnBetween,
   fetchBenchmarkKlines,
+  type BenchmarkKind,
 } from "./benchmark";
+import { fetchBacktest, fetchKlines } from "../api/client";
 import { fetchSweep } from "../api/client";
 import {
   SWEEP_SORT_METRICS,
@@ -35,6 +38,8 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
   // 有窗口轴时**默认就进样本外视图**:用户特地把区间切开跑了 N 遍,想看的
   // 就是这个;把它藏在一个复选框后面等于把这次扫描的产出藏起来。
   const [outOfSample, setOutOfSample] = useState(true);
+  // **默认仍是持有 BTC**,与这个选择器加入之前一致。
+  const [benchmarkKind, setBenchmarkKind] = useState<BenchmarkKind>("btc");
 
   const query = useQuery({
     queryKey: ["sweep", sweepId],
@@ -59,17 +64,38 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
   const interval = String(query.data?.points[0]?.params.interval ?? "1d");
 
   const benchmarkQuery = useQuery({
-    queryKey: ["sweep-benchmark", sweepId, spanStart, spanEnd],
+    queryKey: ["sweep-benchmark", sweepId, spanStart, spanEnd, benchmarkKind],
     enabled: spanStart !== null && spanEnd !== null,
     queryFn: async () => {
-      const { klines } = await fetchBenchmarkKlines(
-        "gateio", interval, spanStart as string, spanEnd as string);
+      const start = spanStart as string;
+      const end = spanEnd as string;
+      let per: (a: string, b: string) => number | null;
+
+      if (benchmarkKind === "btc") {
+        const { klines } = await fetchBenchmarkKlines("gateio", interval, start, end);
+        per = (a, b) => benchmarkReturnBetween(klines, a, b);
+      } else {
+        // 标的池从任意一个格点的回测详情里取——同一次扫描的所有格点共用一个
+        // 标的池,拿第一个就够,不必给扫描接口再加一个字段。
+        const detail = await fetchBacktest(labelled[0].run_id);
+        const symbols = (detail.params.symbols as string[] | undefined) ?? [];
+        const exchange = String(detail.params.exchange ?? "gateio");
+        const bySymbol = new Map<string, Awaited<ReturnType<typeof fetchKlines>>>();
+        for (const symbol of symbols) {
+          bySymbol.set(
+            symbol,
+            await fetchKlines(exchange, symbol, interval, 5000, { start, end }),
+          );
+        }
+        per = (a, b) => equalWeightReturnBetween(bySymbol, a, b);
+      }
+
       // 标签 → 该段基准收益。**用每个格点自己的 start/end,不解析标签文本。**
       const byWindow = new Map<string, number | null>();
       for (const point of labelled) {
         const label = String(point.params[WINDOW_AXIS]);
         if (byWindow.has(label)) continue;
-        byWindow.set(label, benchmarkReturnBetween(klines, point.start, point.end));
+        byWindow.set(label, per(point.start, point.end));
       }
       return byWindow;
     },
@@ -131,6 +157,22 @@ export function SweepResults({ sweepId, onBack }: { sweepId: number; onBack: () 
               onChange={(e) => setOutOfSample(e.target.checked)}
             />
             样本外视图
+          </label>
+        )}
+        {showOutOfSample && (
+          <label className="sweep-results-toggle">
+            基准
+            <select
+              aria-label="基准"
+              value={benchmarkKind}
+              onChange={(e) => setBenchmarkKind(e.target.value as BenchmarkKind)}
+            >
+              {BENCHMARK_KINDS.map((b) => (
+                <option key={b.kind} value={b.kind}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
           </label>
         )}
         {!showOutOfSample && (
@@ -244,7 +286,10 @@ function OutOfSampleTable({
           某一段特定行情。</dd>
         <dt>跑赢基准</dt>
         <dd>
-          <strong>问 alpha 的就是这一列</strong>(对比{BENCHMARK_LABEL})。
+          <strong>问 alpha 的就是这一列</strong>(基准可切换)。
+          <em>对选股/轮动策略,「等权持有标的池」才是对的那个基准</em>——
+          它把"挑标的"这件事单独摘出来。实测拿纯山寨组合去比「持有 BTC」,
+          测到的是"山寨 vs BTC"而不是"在山寨里选得好不好"。
           实测有一组参数 7/10 段为正、看着不错,而逐段与同期基准并排之后只赢了
           3 段 —— 它只是放大了的做多。
           <strong>「为正」问的是行情涨没涨,「跑赢基准」问的才是这个策略有没有本事。</strong>

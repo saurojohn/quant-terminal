@@ -4793,3 +4793,97 @@ compose 当场警告 `"s" variable is not set` 并把 `$s` 替换成空串 —�
 "标记价没有到达引擎"、"回退到 last_trade 哈希失败";而真实原因是一个刚刚
 才常驻起来的后台服务在写同一批键。**测试环境里跑着一个会写共享状态的服务,
 它的失败长得和代码缺陷一模一样。**
+
+---
+
+## 修好前端构建,顺带发现我这一轮的 `tsc` 检查一直在检查**零个文件**
+
+**先说最要紧的一条:我这一整轮报的"tsc 干净"全是空的。**
+
+我一直用 `npx tsc --noEmit -p tsconfig.json`,而这个项目的 `tsconfig.json` 是
+一个纯 solution 文件:
+
+```json
+{ "files": [], "references": [{ "path": "./tsconfig.app.json" }, …] }
+```
+
+`files: []` 加上 `-p`,tsc 检查的是**列出来的那些文件**(一个都没有),
+`references` 在这种调用方式下根本不会被跟进去。实测:同一时刻
+`tsc --noEmit -p tsconfig.json` 退出码 **0**,而真正构建用的 `tsc -b`
+报 **13 处错误**。**这个命令从头到尾没有类型检查过任何东西。**
+
+真正的错误全部是我自己造成的:给 `SweepPointOut` 加了 `start`/`end` 之后,
+9 处测试夹具没跟着补;`BacktestResults.tsx` 里 `PeriodLine` 的 props 我写成了
+`{ ts: string }[]`,而 `simulatedPeriod` 要的是完整的 `EquityPointOut[]`。
+**vitest 能过是因为它不做类型检查**,所以 737 个用例全绿也没挡住。
+
+修完 `tsc -b` 0 错误,`npm run build` 通过,前端镜像能构建了。
+**以后验证一律用 `npm run build`(= `tsc -b && vite build`),不要再用
+`tsc --noEmit -p tsconfig.json`。**
+
+## 整套 compose 起来之后,三个 unhealthy 里两个是健康信号在撒谎
+
+全套起来后:backend / collector / postgres / redis 健康,而
+**frontend、worker、live-fill-listener 三个 unhealthy**。逐个查下来性质完全不同:
+
+**1. `frontend` —— 假警报,服务其实是好的。**
+容器在 `0.0.0.0:8080` 上监听,宿主机访问映射端口返回 **200**,但镜像里的
+`HEALTHCHECK` 打的是 `http://localhost:8080/`。容器 `/etc/hosts` 里 localhost
+同时解析到 `127.0.0.1` 和 `::1`,wget 先试 IPv6,而 nginx 只监听 IPv4 →
+永远 `Connection refused`。改成 `127.0.0.1` 即可。
+
+**2. `worker` —— 从构造上就不可能通过。**
+worker 与 backend 共用镜像,而镜像里烤的 `HEALTHCHECK` 是给 API 写的
+(打 `http://localhost:8000/health`);worker 跑的是 `arq`,根本不监听 HTTP。
+compose 里 worker 又没有 `healthcheck:` 覆盖,于是**它永远是 unhealthy,
+而它其实好好地在消费队列**。
+
+补了 `app/services/worker_health.py`:读 arq 自己每隔一段时间写进 Redis 的
+`arq:queue:health-check`(带 TTL,内容是 `j_complete=… queued=…`)。
+**判据仍然是"它真的在跑循环"留下的痕迹,不是"进程还在"** —— 与采集器那条
+同一条原则。
+
+**3. `live-fill-listener` —— 这条红是对的,不要修。**
+`14/14 个实盘账户没有在上报订阅存活`。库里那 14 个实盘账户用的是测试/伪造
+凭据,建立不起 WebSocket 订阅,fail-closed 判定不健康**正是设计意图**。
+等真实测试网凭据进来它就会转绿。
+
+**为什么前两条值得修,而不是"反正它能用":**
+**一个永远红的健康信号比没有信号更糟。** 两个长期 unhealthy 的服务会训练人
+直接忽略这一栏,而这一栏里唯一真正有意义的那条(第 3 条)就此被埋掉。修完
+之后 `docker compose ps` 里**只剩一条红,而它指着一件真事**。
+
+**最终状态:** 6 个服务 healthy,1 个如实报红;前端 5173 返回 200,
+后端 `/health` 返回 `{"status":"ok","db":true,"redis":true}`。
+
+**再追加:采集器常驻之后,测试套出现了两种不同性质的失败,只有第一种是我修掉的。**
+
+**第一种(确定性,已修):键冲突。** 采集器持续写
+`last_trade:gateio:BTC/USDT:USDT`,而 `test_paper_engine.py` 的
+`real_redis` 夹具用的**正是同一个键名**(`EXCHANGE="gateio"` / `BTC=…`),
+两边都在 0 号库。表现是稳定复现的 3 条失败:停采集器 → 全过,起采集器 → 又红。
+补上 `redis_db` 隔离(测试走 15 号库)之后这一类消失。**已实测确认隔离生效:**
+采集器 `EXISTS last_trade:gateio:BTC/USDT:USDT` 在 DB 0 是 1、DB 15 是 0。
+
+**第二种(间歇性,未修,如实记着):负载下的时序脆弱。** 隔离之后,采集器
+在跑时全量仍会**随机**红 1–4 条,而且**每次红的不是同一批**
+(`test_paper_api` / `test_paper_engine` / `test_worker_funding_settlement` /
+`test_worker_liquidation_sweep` 都出现过);采集器停掉则连续两次 **2034 全过**。
+
+**为什么判断这不是键冲突而是时序问题:** 上面那条 `EXISTS` 已经证明两边在
+不同的库;而且如果是数据冲突,失败应该是稳定的同一批,不该每次换人。更像是
+采集器持续解析 WebSocket 消息 + 写 Postgres 带来的机器负载,让这些依赖真实
+Redis/Postgres 的异步测试里某些时序假设失效。
+
+**没有去修,原因是不想在没查清机制之前乱改测试。** 但这件事必须记下来:
+**"跑测试前先 `docker compose stop collector`"不是一个可以靠记忆维持的约定**
+—— 它正是这一轮反复在批评的那种"要靠人记得"的东西。真正的修法应该是让这几条
+测试不依赖机器负载(或者给它们独立的 Redis/Postgres 实例),那是一件独立的事。
+
+**排查过程中我自己的两次误判,一并记着:**
+1. 先怀疑是容器化的 backend/worker/live-fill-listener 抢资源,停掉它们之后
+   仍有 3 条红 —— 排除。
+2. 查"隔离有没有生效"时,我在**测试跑完之后**去数 15 号库的键数,得到 0,
+   一度以为隔离失败。实际上那些键在夹具 teardown 里就被删了,**测量时机本身
+   是错的**。改成在测试进程内打印 `settings.redis_url`(得到
+   `redis://localhost:6380/15`)才确认隔离是好的。

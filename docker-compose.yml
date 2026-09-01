@@ -101,6 +101,19 @@ services:
       dockerfile: Dockerfile
     container_name: qt-worker
     command: ["uv", "run", "arq", "app.worker.WorkerSettings"]
+    # **必须显式覆盖镜像里的 HEALTHCHECK。** backend 镜像烤进去的那条是给 API
+    # 写的(打 `http://localhost:8000/health`),而 worker 跑的是 arq、根本不
+    # 监听 HTTP —— 不覆盖的话它从构造上就永远 unhealthy,而它其实好好地在消费
+    # 队列。**一个永远红的健康信号比没有信号更糟**:它训练人忽略这一栏,连带
+    # 把 `live-fill-listener` 那条真正有意义的红也一起埋掉。
+    # 判据用 arq 自己写进 Redis 的健康记录(带 TTL),见
+    # `app/services/worker_health.py` —— 证明的是"它真的在跑循环",不是"进程还在"。
+    healthcheck:
+      test: ["CMD", "uv", "run", "python", "-m", "app.cli", "worker-health"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432

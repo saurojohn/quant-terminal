@@ -129,6 +129,8 @@ function makePoint(
 ): SweepPointOut {
   return {
     run_id: runId,
+    start: "2026-01-01T00:00:00Z",
+    end: "2026-02-01T00:00:00Z",
     status,
     progress_pct: metrics === null ? 40 : 100,
     params: { top_n: runId },
@@ -288,6 +290,8 @@ describe("多窗口样本外", () => {
   ): SweepPointOut {
     return {
       run_id: runId,
+      start: "2026-01-01T00:00:00Z",
+      end: "2026-02-01T00:00:00Z",
       status: sharpe === null ? "running" : "completed",
       progress_pct: sharpe === null ? 50 : 100,
       params,
@@ -360,11 +364,15 @@ describe("多窗口样本外", () => {
         [
           {
             run_id: 1, status: "completed", progress_pct: 100,
+            start: "2026-01-01T00:00:00Z",
+            end: "2026-02-01T00:00:00Z",
             params: { lookback: 20, window: "1/3 a" },
             metrics: metrics({ drawdown: { max_drawdown: "0.1" } as never }), error: null,
           },
           {
             run_id: 2, status: "completed", progress_pct: 100,
+            start: "2026-01-01T00:00:00Z",
+            end: "2026-02-01T00:00:00Z",
             params: { lookback: 20, window: "2/3 b" },
             metrics: metrics({ drawdown: { max_drawdown: "0.5" } as never }), error: null,
           },
@@ -443,6 +451,8 @@ describe("outOfSampleRows 的「纯靠运气」概率", () => {
       rets.forEach((r, i) => {
         out.push({
           run_id: id++, status: "completed", progress_pct: 100,
+          start: "2026-01-01T00:00:00Z",
+          end: "2026-02-01T00:00:00Z",
           params: { lookback: Number(lookback), window: windows[i] },
           metrics: metrics2(r), error: null,
         });
@@ -527,6 +537,8 @@ describe("outOfSampleRows 的「跑赢基准」口径", () => {
     for (const [lb, rets] of Object.entries(grid)) {
       rets.forEach((r, i) => out.push({
         run_id: id++, status: "completed", progress_pct: 100,
+        start: "2026-01-01T00:00:00Z",
+        end: "2026-02-01T00:00:00Z",
         params: { lookback: Number(lb), window: W[i] },
         metrics: m(r), error: null,
       }));

@@ -184,6 +184,30 @@ def collect(
     asyncio.run(_run_collect(exchange, list(symbol), interval, seconds, store))
 
 
+@cli.command()
+def worker_health() -> None:
+    """检查 arq worker 是否还在消费队列;健康退出 0,否则退出 1。
+
+    **给 `docker-compose.yml` 的 worker 服务用。** 它和 backend 共用镜像,
+    而镜像里的 `HEALTHCHECK` 是给 API 写的(打 HTTP),worker 不监听 HTTP,
+    于是那条检查从构造上就永远失败——详见 `app/services/worker_health.py`。
+    """
+    raise typer.Exit(0 if asyncio.run(_check_worker()) else 1)
+
+
+async def _check_worker() -> bool:
+    import redis.asyncio as aioredis
+
+    from app.config import get_settings
+    from app.services.worker_health import worker_is_alive
+
+    redis: aioredis.Redis = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
+    try:
+        return await worker_is_alive(redis)
+    finally:
+        await redis.aclose()
+
+
 async def _check_feed(exchange: str, symbols: list[str]) -> bool:
     import redis.asyncio as aioredis
 

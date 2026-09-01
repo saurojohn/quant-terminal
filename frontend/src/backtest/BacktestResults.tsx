@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktest } from "../api/client";
 import type { Kline } from "../market/types";
+import type { EquityPointOut } from "./types";
 import { AttributionChart } from "./AttributionChart";
 import {
   BENCHMARK_KINDS,
@@ -33,7 +34,7 @@ function PeriodLine({
   points,
   requested,
 }: {
-  points: { ts: string }[];
+  points: EquityPointOut[];
   requested: { start: string; end: string };
 }) {
   const period = simulatedPeriod(points, requested.start);

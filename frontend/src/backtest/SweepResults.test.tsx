@@ -9,6 +9,8 @@ import type { SweepDetailOut, SweepPointOut } from "./types";
 function point(runId: number, lookback: number, sharpe: number | null): SweepPointOut {
   return {
     run_id: runId,
+    start: "2026-01-01T00:00:00Z",
+    end: "2026-02-01T00:00:00Z",
     status: sharpe === null ? "failed" : "completed",
     progress_pct: 100,
     params: { lookback },
@@ -132,6 +134,8 @@ describe("<SweepResults /> 样本外视图", () => {
   ): SweepPointOut {
     return {
       run_id: runId,
+      start: "2026-01-01T00:00:00Z",
+      end: "2026-02-01T00:00:00Z",
       status: "completed",
       progress_pct: 100,
       params: { lookback, window },

@@ -37,18 +37,19 @@ def _test_database_name() -> str:
 TEST_REDIS_DB = 15
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _isolated_test_redis() -> Generator[None, None, None]:
-    """整个测试会话改用独立的 Redis 逻辑库。
-
-    在 `get_settings()` 的 lru_cache 上做:`Settings` 是缓存单例,改环境变量
-    对已经取过的实例无效,直接改字段并在结束后还原最直接。
-    """
-    settings = get_settings()
-    original = settings.redis_db
-    object.__setattr__(settings, "redis_db", TEST_REDIS_DB)
-    yield
-    object.__setattr__(settings, "redis_db", original)
+# **必须改环境变量,不能只改那个缓存单例。** 第一版写的是
+# `object.__setattr__(get_settings(), "redis_db", 15)`,看起来生效(测试里
+# 打印 `redis_url` 确实是 `/15`),但**四个测试文件会调用
+# `get_settings.cache_clear()`**(test_auto_trading_service / test_factor_lookup /
+# test_worker_auto_trading / test_ml_factor_api),清完之后 `Settings()` 从环境
+# 变量重建 —— `REDIS_DB` 没设,于是**悄悄退回 0 号库**,和常驻的行情采集器
+# 撞在同一批键上。
+#
+# 这正好解释了当时那个"每次红的不是同一批"的现象:哪些文件受影响,取决于
+# 收集顺序里哪个 `cache_clear()` 先跑。改成在**任何 Settings 被构造之前**
+# 写进环境变量,重建也就带得上了。
+os.environ.setdefault("REDIS_DB", str(TEST_REDIS_DB))
+get_settings.cache_clear()
 
 
 def _admin_dsn() -> str:

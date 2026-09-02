@@ -48,7 +48,12 @@ TEST_REDIS_DB = 15
 # 这正好解释了当时那个"每次红的不是同一批"的现象:哪些文件受影响,取决于
 # 收集顺序里哪个 `cache_clear()` 先跑。改成在**任何 Settings 被构造之前**
 # 写进环境变量,重建也就带得上了。
-os.environ.setdefault("REDIS_DB", str(TEST_REDIS_DB))
+#
+# **用赋值而不是 `setdefault`。** `setdefault` 意味着"环境里已经有 REDIS_DB
+# 就听它的"—— 而如果哪台机器上恰好有 `REDIS_DB=0`,测试就会不声不响地回到
+# 和常驻服务共用一个库的状态,也就是刚修掉的那个 bug 原样复活。**测试隔离
+# 不该能被环境变量顺手关掉。**
+os.environ["REDIS_DB"] = str(TEST_REDIS_DB)
 get_settings.cache_clear()
 
 

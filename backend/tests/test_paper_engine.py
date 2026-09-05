@@ -625,7 +625,7 @@ class TestSetLeverage:
             MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=BTC),
             mapping={
                 "exchange": EXCHANGE, "symbol": BTC, "mark_price": "60000", "index_price": "",
-                "ts": T0.isoformat(), "received_at": T0.isoformat(),
+                "ts": T0.isoformat(), "received_at": datetime.now(UTC).isoformat(),
             },
         )
 
@@ -942,7 +942,13 @@ class TestStatelessPriceFallback:
         await _seed_symbol(db_session)
         await real_redis.hset(
             LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=BTC),
-            mapping={"exchange": EXCHANGE, "symbol": BTC, "price": "60123.4", "qty": "1", "ts": T0.isoformat()},
+            mapping={
+                "exchange": EXCHANGE, "symbol": BTC, "price": "60123.4", "qty": "1",
+                "ts": T0.isoformat(),
+                # 必须是"刚刚":`_current_price` 按 `received_at` 判新鲜度,
+                # 播一个固定的过去时刻,测的就是一条生产中不存在的路径。
+                "received_at": datetime.now(UTC).isoformat(),
+            },
         )
         engine, _ = await _make_engine(db_session, redis=real_redis)
         # 全新引擎,没调用过 on_mark_price/on_trade——_marks/_last_trade 都是空的。
@@ -964,7 +970,7 @@ class TestStatelessPriceFallback:
             MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=BTC),
             mapping={
                 "exchange": EXCHANGE, "symbol": BTC, "mark_price": "59876.5", "index_price": "",
-                "ts": T0.isoformat(), "received_at": T0.isoformat(),
+                "ts": T0.isoformat(), "received_at": datetime.now(UTC).isoformat(),
             },
         )
         engine, _ = await _make_engine(db_session, redis=real_redis)
@@ -1065,3 +1071,169 @@ class TestEventPublishing:
         await pubsub.aclose()
 
         assert any(e["type"] == "liquidation" for e in events)
+
+
+class TestStalePriceIsNotUsed:
+    """陈旧的成交价不能当"当前价"用——旁边有新鲜的标记价时尤其不能。
+
+    **这一组对应的是一次真实发生过的错误定价。** 采集器的三条流各自独立
+    重连,一条永久死掉时进程照样 Up:2026-09-02 13:56 成交流断了、标记价流
+    还活着,而 `_current_price` 只在 `last_trade` 这个 key **不存在**时才回退
+    到标记价,key 存在但**陈旧**时不会。于是 15:02 那轮自动调仓用 100 分钟前
+    的价格下单——BTC 库里 77018.4(@13:56)vs 旁边新鲜的 77263.1(@15:36),
+    那一轮的 H/USDT:USDT 成交在 0.07559,当时真实标记价 0.07892,差 4.4%。
+
+    采集器写入侧一直带着时间戳,注释也写明了它的用途("消费方要靠它判断
+    数据是否陈旧。没有它就无法区分'价格没变'和'数据流死了'")——缺的是
+    消费侧真的去看它。
+    """
+
+    async def _seed(self, redis: Any, *, trade_age: timedelta | None,
+                    mark_age: timedelta | None) -> None:
+        from app.services.realtime import LAST_TRADE_KEY, MARK_PRICE_KEY
+
+        now = datetime.now(UTC)
+        if trade_age is not None:
+            await redis.hset(
+                LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=BTC),
+                mapping={
+                    "exchange": EXCHANGE, "symbol": BTC, "price": "60123.4", "qty": "1",
+                    "ts": (now - trade_age).isoformat(),
+                    "received_at": (now - trade_age).isoformat(),
+                },
+            )
+        if mark_age is not None:
+            await redis.hset(
+                MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=BTC),
+                mapping={
+                    "exchange": EXCHANGE, "symbol": BTC, "mark_price": "59876.5",
+                    "index_price": "", "ts": (now - mark_age).isoformat(),
+                    "received_at": (now - mark_age).isoformat(),
+                },
+            )
+
+    async def test_a_stale_trade_yields_to_a_fresh_mark_price(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        await _seed_symbol(db_session)
+        await self._seed(real_redis, trade_age=timedelta(hours=2), mark_age=timedelta(seconds=5))
+        engine, _ = await _make_engine(db_session, redis=real_redis)
+
+        result = await engine.place_order(
+            exchange=EXCHANGE, symbol=BTC, side=OrderSide.BUY, order_type=OrderType.MARKET,
+            qty=Decimal("0.1"), ts=T0,
+        )
+
+        assert result.accepted and result.fill is not None
+        assert result.fill.fill_price == Decimal("59876.5"), (
+            "两小时前的成交价不该压过 5 秒前的标记价;"
+            f"实际成交在 {result.fill.fill_price}"
+        )
+
+    async def test_a_fresh_trade_still_wins(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """**反向那一半:不能把"拒绝陈旧"做成"永远不用成交价"。**
+
+        成交价是撮合更真实的参考,新鲜时它就该赢——否则这道检查会变成一次
+        静默的行为改变,比它要修的问题更难发现。
+        """
+        await _seed_symbol(db_session)
+        await self._seed(real_redis, trade_age=timedelta(seconds=5), mark_age=timedelta(seconds=5))
+        engine, _ = await _make_engine(db_session, redis=real_redis)
+
+        result = await engine.place_order(
+            exchange=EXCHANGE, symbol=BTC, side=OrderSide.BUY, order_type=OrderType.MARKET,
+            qty=Decimal("0.1"), ts=T0,
+        )
+        assert result.accepted and result.fill is not None
+        assert result.fill.fill_price == Decimal("60123.4")
+
+    async def test_both_stale_yields_no_price_at_all(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """两个都陈旧就没有价可用,不能退而求其次拿旧价顶上。
+
+        调用方对 `None` 的处理是安全的:`plan_rebalance` 拿不到某个标的的价
+        就跳过它——自动调仓因此少做一笔,而不是按虚构的价格做一笔。
+        """
+        await _seed_symbol(db_session)
+        await self._seed(real_redis, trade_age=timedelta(hours=2), mark_age=timedelta(hours=2))
+        engine, _ = await _make_engine(db_session, redis=real_redis)
+
+        result = await engine.place_order(
+            exchange=EXCHANGE, symbol=BTC, side=OrderSide.BUY, order_type=OrderType.MARKET,
+            qty=Decimal("0.1"), ts=T0,
+        )
+        assert not result.accepted, (
+            "两个价格源都陈旧时不该成交 —— 成交了就说明拿旧价顶上了"
+        )
+
+
+class TestLongLivedCacheGoesStaleToo:
+    """长驻引擎的内存缓存同样不能停在最后一个值上。
+
+    **这一条补的是 `TestStalePriceIsNotUsed` 覆盖不到的那一半。** 那一组走的
+    是"缓存空 → 回 Redis 现取"的路径(自动调仓每轮 `create()` 一个新引擎,
+    走的正是它)。而 `PaperTradingDriver` 持有的是**长驻**引擎:`_last_trade`
+    /`_marks` 靠推送更新,行情流死掉时不会有任何异常,它们只是停在最后一个
+    值上——`_current_price` 开头的缓存捷径原本直接把那个冻结的值当"当前价"
+    返回,连 Redis 那道检查都走不到。
+
+    实测里成交流断了 100 分钟而进程照样 Up(标记价流还活着),受这条路径
+    影响的是强平扫描与资金费结算。
+    """
+
+    async def test_a_frozen_cache_yields_to_fresh_redis_data(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        from app.services.collector_health import MAX_FEED_AGE
+        from tests.conftest import seed_last_trade
+
+        await _seed_symbol(db_session)
+        engine, _ = await _make_engine(db_session, redis=real_redis)
+
+        # 推一笔成交进来(驱动器就是这么喂它的),然后把"学到的时刻"往回拨,
+        # 模拟这条流之后就再也没有新消息了。
+        await engine.on_trade(BTC, Decimal(50000), T0)
+        engine._price_learned_at[BTC] = datetime.now(UTC) - MAX_FEED_AGE * 2
+        # Redis 里是新鲜的价格 —— 流死掉的是成交,采集器的其它来源还活着。
+        await seed_last_trade(real_redis, EXCHANGE, BTC, "61000")
+
+        result = await engine.place_order(
+            exchange=EXCHANGE, symbol=BTC, side=OrderSide.BUY, order_type=OrderType.MARKET,
+            qty=Decimal("0.1"), ts=T0,
+        )
+
+        assert result.accepted and result.fill is not None
+        assert result.fill.fill_price == Decimal(61000), (
+            "冻结的缓存价不该压过 Redis 里新鲜的价格;"
+            f"实际成交在 {result.fill.fill_price}"
+        )
+
+    async def test_a_fresh_cache_is_still_used_without_touching_redis(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """**反向那一半:不能把"缓存会过期"做成"缓存永远不算数"。**
+
+        缓存新鲜时就该直接用,这正是长驻驱动器攒它的意义——每笔成交都回
+        Redis 现取一次,是把一个推送驱动的设计退化成轮询。
+        """
+        from tests.conftest import seed_last_trade
+
+        await _seed_symbol(db_session)
+        engine, _ = await _make_engine(db_session, redis=real_redis)
+
+        await engine.on_trade(BTC, Decimal(50000), T0)
+        # Redis 里放一个不同的价:用到它就说明缓存被绕过了。
+        await seed_last_trade(real_redis, EXCHANGE, BTC, "61000")
+
+        result = await engine.place_order(
+            exchange=EXCHANGE, symbol=BTC, side=OrderSide.BUY, order_type=OrderType.MARKET,
+            qty=Decimal("0.1"), ts=T0,
+        )
+
+        assert result.accepted and result.fill is not None
+        assert result.fill.fill_price == Decimal(50000), (
+            "刚推进来的缓存价就该直接用,不该每笔都回 Redis 现取"
+        )

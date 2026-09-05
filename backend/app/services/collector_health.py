@@ -21,9 +21,14 @@ from datetime import UTC, datetime, timedelta
 
 from redis.asyncio import Redis
 
-from app.services.realtime import LAST_TRADE_KEY
+from app.services.realtime import LAST_TRADE_KEY, MAX_STREAM_SILENCE
 
-MAX_FEED_AGE = timedelta(minutes=3)
+MAX_FEED_AGE = MAX_STREAM_SILENCE
+"""与 `realtime.MAX_STREAM_SILENCE` 是同一个数,不各写一份。
+
+一边判"这条流是不是该重连了",一边判"这份行情还能不能用"——两个判断
+用不同的阈值,只会让"健康检查说好、实际已经断了"那种缝隙重新出现。
+"""
 """多久没有任何成交就判定为流断了。
 
 三分钟是留给"交易所短暂静默 + 重连退避"的余量。采集器自己的重连是秒级的,

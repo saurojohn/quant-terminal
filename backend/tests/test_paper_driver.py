@@ -26,7 +26,7 @@ from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument
 from app.domain.market_data import FundingRate
 from app.services.paper_driver import PaperTradingDriver, last_settlement_slot
-from app.services.realtime import MARK_PRICE_CHANNEL, TRADE_CHANNEL
+from app.services.realtime import mark_price_channel, trade_channel
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 BTC = "BTC/USDT:USDT"
@@ -114,7 +114,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "gateio", "symbol": BTC, "mark_price": "60000", "ts": T0.isoformat()})
-        await driver._handle_market_message(MARK_PRICE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(mark_price_channel(), payload, engine.watched_pairs())
 
         assert engine.mark_calls == [(BTC, Decimal(60000), T0)]
         assert engine.trade_calls == []
@@ -124,7 +124,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "gateio", "symbol": BTC, "price": "60050", "qty": "1", "ts": T0.isoformat()})
-        await driver._handle_market_message(TRADE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(trade_channel(), payload, engine.watched_pairs())
 
         assert engine.trade_calls == [(BTC, Decimal(60050), T0)]
 
@@ -135,7 +135,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "gateio", "symbol": ETH, "mark_price": "3000", "ts": T0.isoformat()})
-        await driver._handle_market_message(MARK_PRICE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(mark_price_channel(), payload, engine.watched_pairs())
 
         assert engine.mark_calls == []
 
@@ -145,7 +145,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "binance", "symbol": BTC, "mark_price": "60000", "ts": T0.isoformat()})
-        await driver._handle_market_message(MARK_PRICE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(mark_price_channel(), payload, engine.watched_pairs())
 
         assert engine.mark_calls == []
 
@@ -165,7 +165,7 @@ class TestHandleMarketMessage:
         ).encode()
         with pytest.raises(TypeError, match="decode_responses"):
             await driver._handle_market_message(
-                MARK_PRICE_CHANNEL.encode(), raw_bytes, engine.watched_pairs()  # type: ignore[arg-type]
+                mark_price_channel().encode(), raw_bytes, engine.watched_pairs()  # type: ignore[arg-type]
             )
 
 
@@ -317,7 +317,7 @@ class TestRealRedisWiring:
             # 订阅建立之前发出去的消息会被丢掉(pub/sub 没有回放),所以这里
             # 反复发,直到引擎确实收到为止 —— 而不是赌一次"应该已经订上了"。
             await _until(lambda: bool(engine.mark_calls), publish=lambda: real_redis.publish(
-                MARK_PRICE_CHANNEL, payload
+                mark_price_channel(), payload
             ))
         finally:
             stop.set()

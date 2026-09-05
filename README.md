@@ -192,8 +192,19 @@ uv run python -m app.cli backfill \
 - 实时行情采集(成交 / 标记价 / K线 → Redis + 数据库,断线自动重连并回补缺口):
 
   ```bash
-  uv run python -m app.cli collect --exchange gateio -s BTC/USDT:USDT --seconds 0   # 0 = 一直跑
+  uv run python -m app.cli collect --exchange gateio -s BTC/USDT:USDT --interval 1h --seconds 0
   ```
+
+  **`--interval` 只落这一个周期的 K 线,而且它是 K 线表唯一的实时来源** ——
+  worker 的 cron 里没有增量回填任务,这个周期之外的 K 线只有人手动跑
+  `backfill` 才会前进。自动调仓按 `auto_trade_configs.interval` 打分,两边
+  必须配成同一个周期;配错的后果是那张表悄悄停止更新
+  (`app/services/auto_trading.py::MAX_SCORE_BAR_AGE_INTERVALS` 会因此拒绝
+  下单,所以是"不交易"而不是"乱交易",但仍然要配对)。docker-compose 里由
+  `COLLECT_INTERVAL` / `COLLECT_FLAGS` 控制。
+
+  历史空洞(比如采集器停机期间)要靠 `backfill` 补:采集器的断线回补是从
+  "最后一根已落库的线"往后算的,进程刚启动时那个值是空的,补不了历史。
 
 ---
 

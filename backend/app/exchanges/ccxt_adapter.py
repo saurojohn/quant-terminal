@@ -551,15 +551,39 @@ class CcxtAdapter:
                     await queue.put(item)
 
         tasks = [asyncio.create_task(pump(f)) for f in factories]
+        getter: asyncio.Task[T] | None = None
         try:
             while True:
-                # 任一订阅任务异常退出时必须向上抛,交由上层重连——
-                # 否则会静默地少订阅一个合约,而队列还在正常出数据。
-                done = [t for t in tasks if t.done()]
-                if done:
-                    await done[0]
-                yield await queue.get()
+                # **必须把"等队列"和"等订阅任务死掉"放在一起等。**
+                # 早先的写法是先查一遍 `t.done()` 再 `await queue.get()`,
+                # 那道检查只在取到一个元素之后才会再跑一次——而所有 pump
+                # 同时死掉时(它们共用一条 WebSocket,超时会一起炸),队列
+                # 再也不会有新元素,`queue.get()` 就永久阻塞在那里:检查到
+                # 不了、异常抛不上去、`RealtimeCollector._supervise` 那个
+                # "永不放弃"的重连循环压根不知道出了事。
+                #
+                # 实测形态:采集进程 Up 数十小时、容器健康检查绿(它看的是
+                # 另一条还活着的流),而 K 线/成交流已经死了 35 小时,日志里
+                # 只留下一句 `Future exception was never retrieved`——那正是
+                # pump 的异常没有任何人取走的证据。这个会话里发生了四次。
+                getter = asyncio.ensure_future(queue.get())
+                finished, _ = await asyncio.wait(
+                    [getter, *tasks], return_when=asyncio.FIRST_COMPLETED
+                )
+                dead = [t for t in tasks if t in finished]
+                if dead:
+                    # **订阅任务死了就立刻上抛,哪怕这一轮同时也取到了元素。**
+                    # 丢掉那一个元素是可以接受的:上层会重连,K 线还有断线
+                    # 回补;而晚一步发现"少订阅了一个合约"是不可接受的。
+                    getter.cancel()
+                    await dead[0]  # 重新抛出它的异常
+                    raise RuntimeError(  # pragma: no cover — pump 是死循环,正常不会返回
+                        "订阅任务在没有异常的情况下退出了"
+                    )
+                yield getter.result()
         finally:
+            if getter is not None:
+                getter.cancel()
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

@@ -926,3 +926,51 @@ def _adapter_holding(qty: str) -> "FakeReconciliationAdapter":
             )
         ]
     )
+
+
+class TestOneBrokenAccountDoesNotStopTheSweep:
+    """一个账户的适配器构造失败,不能把整轮对账掀掉。
+
+    **构造适配器要解密凭据,而解密会失败:** 密钥是占位符、密文是用另一把
+    密钥加的、凭据行损坏,都会抛。原先 `make_adapter(...)` 写在每账户的
+    `try` **外面**,这个异常直接冲出整个循环——排在它后面的实盘账户这一轮
+    全都不会被对账,而单个账户失败本来是设计好要"跳过、下一轮再试"的。
+
+    实测形态:一个占位的 `CREDENTIAL_ENCRYPTION_KEY` 就让这个 cron 每 30 秒
+    抛一次未捕获异常,对账对所有账户整体停摆——而它正是实盘自动调仓判定
+    "连接健康"所依赖的两条判据之一。
+    """
+
+    async def test_a_later_account_is_still_reconciled(self, db_session: AsyncSession) -> None:
+        broken = await _seed_live_account(db_session, name="broken-credentials")
+        healthy = await _seed_live_account(db_session, name="healthy")
+        instrument_id = await _seed_instrument(db_session)
+        order_id = await _seed_order(
+            db_session, account_id=healthy.id, instrument_id=instrument_id,
+            status=OrderStatus.NEW, client_order_id="co-1",
+        )
+        adapter = FakeReconciliationAdapter(
+            order_by_client_id={
+                "co-1": ExchangeOrderAck(
+                    exchange_order_id="ex-1", status=OrderStatus.FILLED,
+                    filled_qty=Decimal(1), average_price=Decimal(50000), client_order_id="co-1",
+                )
+            }
+        )
+
+        def factory(account: AccountRow, credentials: object) -> LiveExchangeAdapter:
+            if account.id == broken.id:
+                raise ValueError("CREDENTIAL_ENCRYPTION_KEY 不能是仓库里公开的占位符")
+            return adapter  # type: ignore[return-value]
+
+        stats = await _sweep_live_reconciliation(
+            db_session, make_adapter=factory  # type: ignore[arg-type]
+        )
+
+        assert stats["accounts_failed"] == 1, "坏账户该被记为失败"
+        assert stats["orders_refreshed"] == 1, (
+            "后面那个健康账户的订单必须照常对账;为 0 说明异常掀掉了整个循环"
+        )
+        refreshed = await db_session.get(OrderRow, order_id)
+        assert refreshed is not None
+        assert refreshed.exchange_order_id == "ex-1"

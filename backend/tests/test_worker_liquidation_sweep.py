@@ -110,7 +110,12 @@ async def _set_mark_price(redis: Any, symbol: str, price: Decimal, ts: datetime)
         MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=symbol),
         mapping={
             "exchange": EXCHANGE, "symbol": symbol, "mark_price": str(price), "index_price": "",
-            "ts": ts.isoformat(), "received_at": ts.isoformat(),
+            "ts": ts.isoformat(),
+            # `ts` 是逻辑上的交易所时刻(测试用固定时间轴),`received_at` 必须是
+            # **"刚刚"** —— 生产里它恒等于本地收到的那一刻,而
+            # `paper_engine._current_price` 正是按它判断这条行情有多旧。
+            # 写成同一个过去时刻,测的就是一条生产中不存在的路径。
+            "received_at": datetime.now(UTC).isoformat(),
         },
     )
 
@@ -163,7 +168,7 @@ class TestSweepLiquidations:
 
         stats = await _sweep_liquidations(db_session, redis=real_redis, now=T0 + timedelta(minutes=1))
 
-        assert stats == {"checked_accounts": 1, "liquidated_positions": 1}
+        assert stats == {"checked_accounts": 1, "liquidated_positions": 1, "skipped_accounts": 0}
 
         events = (
             await db_session.execute(
@@ -180,7 +185,7 @@ class TestSweepLiquidations:
 
         stats = await _sweep_liquidations(db_session, redis=real_redis, now=T0 + timedelta(minutes=1))
 
-        assert stats == {"checked_accounts": 1, "liquidated_positions": 0}
+        assert stats == {"checked_accounts": 1, "liquidated_positions": 0, "skipped_accounts": 0}
         events = (
             await db_session.execute(
                 select(LiquidationEventRow).where(LiquidationEventRow.account_id == account.id)
@@ -240,7 +245,7 @@ class TestSweepLiquidations:
 
     async def test_no_accounts_with_open_positions_checks_nothing(self, db_session: AsyncSession) -> None:
         stats = await _sweep_liquidations(db_session, redis=None, now=T0)
-        assert stats == {"checked_accounts": 0, "liquidated_positions": 0}
+        assert stats == {"checked_accounts": 0, "liquidated_positions": 0, "skipped_accounts": 0}
 
     async def test_skips_account_with_no_available_mark_price(
         self, db_session: AsyncSession, real_redis: Any
@@ -255,4 +260,78 @@ class TestSweepLiquidations:
         )
 
         stats = await _sweep_liquidations(db_session, redis=real_redis, now=T0 + timedelta(minutes=1))
-        assert stats == {"checked_accounts": 0, "liquidated_positions": 0}
+        assert stats == {"checked_accounts": 0, "liquidated_positions": 0, "skipped_accounts": 1}, (
+            "拿不到行情要**记一笔**再跳过 —— 停下来是对的,无声地停下来不对"
+        )
+
+
+class TestPartialMarksSkipTheAccount:
+    """只拿到**部分**持仓合约的标记价时,整个账户这一轮跳过。
+
+    **原先的守卫是"一个都拿不到才跳过"** —— 于是账户持 3 个仓、只拿到
+    1 个价时,会拿着不完整的标记价集合去跑全仓强平判定。
+    `PaperTradingEngine.refresh_marks` 的文档字符串写明了后果:`_marks`
+    缺哪个合约,`account.py` 的风险计算就会**静默跳过**那个仓位对
+    equity/维持保证金的贡献 —— 少算抵押物还是少算风险,判定结果都可能反过来。
+    上面那条 `..._uses_marks_from_all_held_symbols_not_a_partial_set` 钉的是
+    "灌完再判",这一条钉的是"灌不全就别判"。
+
+    这个洞一直存在,但在 `paper_engine._current_price` 加上行情新鲜度检查
+    之后更容易被踩到:陈旧的行情现在会返回 `None`,而不是拿旧价顶上。
+
+    **方向选"跳过"不是"按现有的判"**:强平不可逆,而这个 cron 每分钟跑一次
+    —— 该强平的晚一轮,代价有限;按错误的 equity 误杀一个健康账户,不可逆。
+    """
+
+    async def test_one_missing_symbol_skips_the_whole_account(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        from app.engine.position import Position as DomainPosition
+        from app.services.realtime import LAST_TRADE_KEY, MARK_PRICE_KEY
+
+        btc_id = await _seed_symbol(db_session, BTC, max_leverage=100)
+        eth_id = await _seed_symbol(db_session, ETH, max_leverage=100)
+        await _set_mark_price(real_redis, BTC, Decimal(60000), T0)
+        await _set_mark_price(real_redis, ETH, Decimal(3000), T0)
+
+        user = await seed_default_user(db_session)
+        trading_repo = TradingRepository(db_session)
+        account = await trading_repo.create_account(
+            user_id=user.id, name="partial-marks-test", settle_currency="USDT",
+            wallet_balance=Decimal(50), margin_mode=MarginMode.CROSS,
+            position_mode=PositionMode.ONE_WAY, maker_fee=MAKER_FEE, taker_fee=TAKER_FEE,
+        )
+        await trading_repo.upsert_position(
+            account.id, btc_id,
+            DomainPosition(symbol=BTC, qty=Decimal("0.001"), entry_price=Decimal(60000), leverage=5),
+        )
+        # 这个仓位大到足以击穿 50 的钱包 —— 拿不完整的标记价去判,它会被强平。
+        await trading_repo.upsert_position(
+            account.id, eth_id,
+            DomainPosition(symbol=ETH, qty=Decimal(1), entry_price=Decimal(3000), leverage=50),
+        )
+        await db_session.commit()
+
+        # 只把 ETH 的行情抹掉:BTC 仍然拿得到价,所以"一个都拿不到"那条
+        # 老守卫在这里**不会**触发。
+        await real_redis.delete(
+            LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=ETH),
+            MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=ETH),
+        )
+
+        stats = await _sweep_liquidations(
+            db_session, redis=real_redis, now=T0 + timedelta(minutes=1)
+        )
+
+        assert stats == {
+            "checked_accounts": 0, "liquidated_positions": 0, "skipped_accounts": 1
+        }, "缺一个持仓合约的价就该整个账户跳过,而不是拿剩下的去判"
+
+        engine = await PaperTradingEngine.create(
+            account.id, InstrumentRepository(db_session), trading_repo, redis=real_redis
+        )
+        held = {s for s, p in engine.account.positions.items() if not p.is_flat}
+        assert held == {BTC, ETH}, (
+            "两个仓位都该原样留着 —— 有任何一个被平掉,说明判定是在不完整的"
+            f"标记价上跑的;实际剩下 {sorted(held)}"
+        )

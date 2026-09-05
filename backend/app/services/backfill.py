@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.instruments import Instrument
 from app.domain.market_data import FundingRate, Kline, OpenInterestPoint
 from app.exchanges.base import ExchangeAdapter
-from app.exchanges.retention import INTERVAL_SECONDS, DataKind
+from app.exchanges.retention import INTERVAL_SECONDS, DataKind, closed_bars_only
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.services.delisting import StoredInstrument, detect_delistings
@@ -471,7 +471,7 @@ class BackfillService:
 
         try:
             fetched, inserted, truncated = await self._paginate_and_store(
-                kind, symbol, instrument_id, effective_since, interval
+                kind, symbol, instrument_id, effective_since, interval, now
             )
             dataset.fetched = fetched
             dataset.inserted = inserted
@@ -490,6 +490,7 @@ class BackfillService:
         instrument_id: int,
         since: datetime,
         interval: str | None,
+        now: datetime | None = None,
     ) -> tuple[int, int, bool]:
         """分页拉取直到追上当前时间,边拉边写。
 
@@ -548,7 +549,7 @@ class BackfillService:
                 continue  # 丢弃这一批重取:它对应的不是当前游标处的区间
 
             total_fetched += len(batch)
-            total_inserted += await self._store(kind, instrument_id, interval, batch)
+            total_inserted += await self._store(kind, instrument_id, interval, batch, now)
 
             last_timestamp = self._timestamp_of(batch[-1])
             # 游标不推进说明交易所在重复返回同一批,继续循环只会空转。
@@ -632,15 +633,20 @@ class BackfillService:
         instrument_id: int,
         interval: str | None,
         batch: Sequence[Kline | FundingRate | OpenInterestPoint],
+        now: datetime | None = None,
     ) -> int:
         match kind:
             case DataKind.KLINE:
-                klines = [k for k in batch if isinstance(k, Kline)]
+                klines = closed_bars_only(
+                    [k for k in batch if isinstance(k, Kline)], interval, now
+                )
                 return await self.market_data.upsert_klines(
                     instrument_id, interval or "1h", klines
                 )
             case DataKind.MARK_PRICE_KLINE:
-                klines = [k for k in batch if isinstance(k, Kline)]
+                klines = closed_bars_only(
+                    [k for k in batch if isinstance(k, Kline)], interval, now
+                )
                 return await self.market_data.upsert_mark_price_klines(
                     instrument_id, interval or "1h", klines
                 )

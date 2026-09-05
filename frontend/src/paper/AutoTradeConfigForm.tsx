@@ -326,7 +326,7 @@ export function AutoTradeConfigForm({
 
           {isLive && (
             <div className="auto-trade-form-row">
-              <label htmlFor="atf-max-notional">单次调仓名义价值上限(实盘必填)</label>
+              <label htmlFor="atf-max-notional">单次调仓下单成交额上限(实盘必填)</label>
               <input
                 id="atf-max-notional"
                 type="text"
@@ -338,7 +338,10 @@ export function AutoTradeConfigForm({
                 <span className="auto-trade-form-error">{errors.maxNotionalPerTick}</span>
               )}
               <span className="auto-trade-form-hint">
-                任何一次 tick 的目标仓位名义价值超过这个数字就整单拒绝,不做部分执行。
+                一次 tick 里**所有订单**的名义价值合计(平仓单 + 建仓单都算)超过这个
+                数字就整单拒绝,不做部分执行。注意它不是"目标持仓有多大"——一轮完整
+                换仓要先平旧仓再建新仓,成交额约为目标仓位的两倍,按目标仓位的量级
+                配这个数字会在第一次换仓时就被拒。
               </span>
             </div>
           )}

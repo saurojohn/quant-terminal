@@ -205,6 +205,7 @@ class AutoTradeRepository:
         error: str | None,
         scores: dict[str, float] | None = None,
         model_id: int | None = None,
+        data_as_of: datetime | None = None,
     ) -> AutoTradeRun:
         # `scores`/`model_id` 默认 None:标的池为空、模型加载失败、熔断触发
         # 这些轮次根本没走到打分那一步,写一个空字典会让"打了分但都是 0"
@@ -220,6 +221,7 @@ class AutoTradeRepository:
             error=error,
             scores=scores,
             model_id=model_id,
+            data_as_of=data_as_of,
         )
         self.session.add(run)
         await self.session.flush()

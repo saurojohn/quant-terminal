@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.backtest.rebalancer import RebalancePlan, SkippedAdjustment, plan_rebalance
 from app.domain.enums import MarginMode, OrderSource
+from app.domain.market_data import Kline
 from app.engine.spec import InstrumentSpec
 from app.exchanges.retention import INTERVAL_SECONDS
 from app.factors.panel import build_panel
@@ -51,6 +52,15 @@ class AutoTradingSkipped(Exception):
     排名结果为空)——调用方据此只记一条审计行,不触发熔断。
     与真正未预期的异常(触发熔断的那种)是两个不同的处理分支。
     """
+
+    def __init__(self, message: str, *, data_as_of: datetime | None = None) -> None:
+        super().__init__(message)
+        self.data_as_of = data_as_of
+        """这一轮已经拿到的最新行情时刻,拿不到就是 None。
+
+        **跳过的那条路径最需要这个值:数据陈旧本身就是跳过的原因。**
+        少了它,审计行只能读到一句人写的理由,读不到那个可以被后来的人
+        重新验算的数字。"""
 
 
 class AutoTradingPartiallyExecuted(RuntimeError):
@@ -174,6 +184,12 @@ class AutoTradingTickResult:
     model_id: int | None = None
     """打出这批分的模型。配置里的 `model_id` 随时可改,审计行得自解释。"""
 
+    data_as_of: datetime | None = None
+    """这一轮实际用到的最新那根 K 线的时刻(`_common_as_of` 的结果)。
+
+    `ts` 是"这一轮什么时候跑的",这一个是"它看到的世界停在什么时候"——
+    两者之差就是决策依据有多旧。见 `AutoTradeRun.data_as_of`。"""
+
 
 def rank_targets(
     scores: dict[str, float],
@@ -262,6 +278,37 @@ def _skipped_to_json(plan: RebalancePlan) -> list[dict[str, Any]]:
     ]
 
 
+MAX_SCORE_BAR_AGE_INTERVALS = 3
+"""打分所用的最新 K 线最多可以比本轮时间旧几个周期。
+
+3 个周期是给采集/回填留的余量(1h 周期即 3 小时),再旧就不是"稍有延迟"
+而是数据源停了。见 `run_auto_trading_tick` 里用到它的地方。
+"""
+
+
+def _common_as_of(klines_by_symbol: dict[str, list[Kline]]) -> datetime:
+    """打分要用的共同 as-of 时刻:各标的最新 K 线时间的中位数。
+
+    **不对齐的后果是一笔看起来完全正常、方向却相反的交易。**
+    打分是横截面的:`build_panel` 按各标的自己的时间轴做外连接,因子取的是
+    面板最后一行。只要有一个标的比别人多一根 K 线,最后一行就只有它有值,
+    其余标的全是 NaN——而 `MLFactor.compute` 对"任何一个特征缺失就整行不参与
+    预测"的处理本身是对的,于是整池只剩那一个还能打出分,`top_n` 形同虚设,
+    组合 100% 压在它身上。
+
+    实测:标的池 16 个标的,BTC 因为上一次回填多落了一根 1h 线,打分结果塌缩
+    成只有 BTC,系统全仓买入;按共同时刻重算后 BTC 在 9 个有数据的标的里排
+    第 7,第一名是另一个。数据参差不是异常,是常态(不同交易所、不同回填
+    时间、薄标的的缺口都会造成)。
+
+    取**中位数**而不是最小/最大值:跑在前面的单个标的拖不动它,落在后面的
+    单个标的也拖不动它。真正在这个时刻没有数据的标的,自然在面板尾行是
+    NaN 而被排除——这正是想要的语义,和"因为别人多一根线而被排除"完全不同。
+    """
+    latest = sorted(ks[-1].open_time for ks in klines_by_symbol.values())
+    return latest[(len(latest) - 1) // 2]
+
+
 async def run_auto_trading_tick(
     session: AsyncSession,
     config: AutoTradeConfigSnapshot,
@@ -309,13 +356,50 @@ async def run_auto_trading_tick(
         )
 
     if not klines_by_symbol:
+        # 这一处在 as_of 之前:一根线都没取到,自然也没有"数据停在什么时候"。
         raise AutoTradingSkipped("没有足够的行情数据打分")
+
+    as_of = _common_as_of(klines_by_symbol)
+    max_age = timedelta(seconds=interval_seconds) * MAX_SCORE_BAR_AGE_INTERVALS
+    if ts - as_of > max_age:
+        # **数据陈旧必须停手,不能照常下单。** `load_klines` 取的是"截止 ts 的
+        # 最后 N 根",它对这些线有多旧一无所知——K 线表停止更新时(实测见过
+        # 停在 1.5 天前),打分照常算得出来、订单照常下得出去,全程零异常,
+        # 唯一的症状是系统在按一个和当下市场无关的快照持续交易。
+        raise AutoTradingSkipped(
+            f"行情数据陈旧:最新 {config.interval} K 线在 {as_of.isoformat()},"
+            f"距本轮 {ts - as_of},超过上限 {max_age};本轮不下单",
+            data_as_of=as_of,
+        )
+
+    # 跑在 as_of 前面的标的按 as_of **重新取一遍**,而不是把已取到的那批直接
+    # 截断:`load_klines` 已经按 `lookback + 1` 限过量了,截断会让这些标的少
+    # 一根线,于是变成它们自己算不出因子——universe 依然是错的,只是错的
+    # 对象换了人(实测:改成截断后,"只有 BTC 有分"变成"只有 BTC 没分")。
+    for instrument_id, ref in universe.items():
+        bars = klines_by_symbol.get(ref.symbol)
+        if bars is None or bars[-1].open_time <= as_of:
+            continue
+        refetched = await market_repo.load_klines(
+            instrument_id, config.interval, end=as_of, limit=lookback + 1
+        )
+        if refetched:
+            klines_by_symbol[ref.symbol] = refetched
+        else:
+            # 整段历史都晚于 as_of(刚上市的合约)。和第一遍取不到数据时
+            # 一样直接剔除,不要留一个空列表进面板——那会变成一列 object
+            # dtype 的空序列,而不是预期中的整列 NaN。
+            del klines_by_symbol[ref.symbol]
+    # 资金费/持仓量不用重取:`build_panel` 会把它们 reindex 到 K 线的时间轴上,
+    # 而那条轴现在最晚就到 as_of,晚于 as_of 的采样点会被对齐掉。
+    if not klines_by_symbol:
+        raise AutoTradingSkipped("没有足够的行情数据打分", data_as_of=as_of)
 
     panel = build_panel(klines_by_symbol, funding_by_symbol, oi_by_symbol)
     raw_scores = ml_factor.compute(panel)
     scores = {str(s): float(v) for s, v in raw_scores.items() if not math.isnan(v)}
     if not scores:
-        raise AutoTradingSkipped("模型对当前标的池全部打不出分")
+        raise AutoTradingSkipped("模型对当前标的池全部打不出分", data_as_of=as_of)
 
     min_score = None if config.min_score is None else float(config.min_score)
     targets = rank_targets(
@@ -333,7 +417,7 @@ async def run_auto_trading_tick(
             extra={"account_id": account_id, "event": "min_score_gate_flat"},
         )
     elif not targets:
-        raise AutoTradingSkipped("排名结果为空")
+        raise AutoTradingSkipped("排名结果为空", data_as_of=as_of)
 
     trading_repo = TradingRepository(session)
     try:
@@ -441,13 +525,18 @@ async def run_auto_trading_tick(
         # 的一份计划,如果这份计划本身的名义价值就超过账户配置的上限,
         # 说明目标仓位本身就超出了这个账户愿意承担的风险,再从中截取一半
         # 执行没有意义,而且会让实际持仓落在一个模型从未评估过的中间态。
+        # 这里加总的是**本轮下单的成交额**(平仓单 + 建仓单都算),不是调仓
+        # 之后的目标持仓名义价值——两者差得很远:一轮完整换仓要先平掉旧仓再
+        # 建新仓,下单成交额约等于目标仓位的两倍。提示语必须说清楚是哪一个,
+        # 否则用户会照"目标仓位"的量级去配这道阀,而它在第一次换仓时就会
+        # 触发(实测:权益 10 万、目标仓位 9 万,一轮换仓的成交额是 18 万)。
         total_notional = sum(
             (order.qty * marks.get(order.symbol, Decimal(0)) for order in plan.orders), Decimal(0)
         )
         if total_notional > config.max_notional_per_tick:
             raise AutoTradingSkipped(
-                f"本次调仓目标名义价值 {total_notional} 超过账户上限 "
-                f"{config.max_notional_per_tick},整单拒绝"
+                f"本次调仓下单成交额 {total_notional}(平仓+建仓合计,{len(plan.orders)} 笔)"
+                f"超过账户上限 max_notional_per_tick={config.max_notional_per_tick},整单拒绝"
             )
 
     order_count = 0
@@ -485,6 +574,7 @@ async def run_auto_trading_tick(
         order_count=order_count,
         scores=scores,
         model_id=config.model_id,
+        data_as_of=as_of,
     )
 
 

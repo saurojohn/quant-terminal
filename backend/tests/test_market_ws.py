@@ -26,7 +26,7 @@ from app.auth.security import create_access_token
 from app.config import Settings, get_settings
 from app.main import app
 from app.redis_client import get_redis
-from app.services.realtime import KLINE_CHANNEL, MARK_PRICE_CHANNEL, TRADE_CHANNEL
+from app.services.realtime import kline_channel, mark_price_channel, trade_channel
 
 SYMBOL = "BTC/USDT:USDT"
 
@@ -74,7 +74,7 @@ class TestSubscription:
             ws.receive_json()  # ack
 
             _run(_publish(
-                MARK_PRICE_CHANNEL,
+                mark_price_channel(),
                 {"exchange": "gateio", "symbol": SYMBOL, "mark_price": "64000", "ts": "now"},
             ))
 
@@ -92,14 +92,14 @@ class TestSubscription:
             ws.receive_json()
 
             _run(_publish(
-                MARK_PRICE_CHANNEL,
+                mark_price_channel(),
                 {"exchange": "gateio", "symbol": "ETH/USDT:USDT", "mark_price": "3000",
                  "ts": "now"},
             ))
             # 再发一条订阅中的,作为"连接仍然活着"的探针 —— 若上面那条被误收,
             # 这里收到的就会是 ETH 的payload 而不是 BTC 的。
             _run(_publish(
-                MARK_PRICE_CHANNEL,
+                mark_price_channel(),
                 {"exchange": "gateio", "symbol": SYMBOL, "mark_price": "64000", "ts": "now"},
             ))
 
@@ -116,11 +116,11 @@ class TestSubscription:
             ws.receive_json()
 
             _run(_publish(
-                MARK_PRICE_CHANNEL,
+                mark_price_channel(),
                 {"exchange": "binance", "symbol": SYMBOL, "mark_price": "64100", "ts": "now"},
             ))
             _run(_publish(
-                MARK_PRICE_CHANNEL,
+                mark_price_channel(),
                 {"exchange": "gateio", "symbol": SYMBOL, "mark_price": "64000", "ts": "now"},
             ))
 
@@ -142,7 +142,7 @@ class TestSubscription:
             ws.receive_json()  # unsubscribe 的 ack
 
             _run(_publish(
-                TRADE_CHANNEL,
+                trade_channel(),
                 {"exchange": "gateio", "symbol": SYMBOL, "price": "64000", "qty": "0.1",
                  "ts": "now"},
             ))
@@ -154,7 +154,7 @@ class TestSubscription:
             )
             ws.receive_json()
             _run(_publish(
-                MARK_PRICE_CHANNEL,
+                mark_price_channel(),
                 {"exchange": "gateio", "symbol": SYMBOL, "mark_price": "1", "ts": "now"},
             ))
             msg = ws.receive_json()
@@ -171,7 +171,7 @@ class TestSubscription:
                 ws.receive_json()
 
             _run(_publish(
-                KLINE_CHANNEL,
+                kline_channel(),
                 {"exchange": "binance", "symbol": SYMBOL, "interval": "1m",
                  "open_time": "now", "close": "64200"},
             ))
@@ -179,7 +179,7 @@ class TestSubscription:
             assert msg["exchange"] == "binance"
 
             _run(_publish(
-                KLINE_CHANNEL,
+                kline_channel(),
                 {"exchange": "gateio", "symbol": SYMBOL, "interval": "1m",
                  "open_time": "now", "close": "64100"},
             ))

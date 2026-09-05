@@ -492,6 +492,7 @@ async def _sweep_liquidations(
     instrument_repo = InstrumentRepository(session)
     checked_accounts = 0
     liquidated_positions = 0
+    skipped_accounts = 0
 
     account_ids = await trading_repo.list_accounts_with_open_positions()
     for account_id in account_ids:
@@ -502,15 +503,37 @@ async def _sweep_liquidations(
         except ValueError:
             continue  # 账户在扫描过程中被删了,跳过
 
+        held = {symbol for symbol, p in engine.account.positions.items() if not p.is_flat}
         marks: dict[str, Decimal] = {}
-        for symbol, position in engine.account.positions.items():
-            if position.is_flat:
-                continue
+        for symbol in held:
             price = await engine.current_mark_price(symbol)
             if price is not None:
                 marks[symbol] = price
-        if not marks:
-            continue  # 一个合约的行情都拿不到,这一轮没法判定,跳过
+
+        # **缺任何一个持仓合约的标记价,这一轮就整个跳过这个账户。**
+        # 原先的守卫是"一个都拿不到才跳过",于是持 3 个仓只拿到 1 个价时,
+        # 会拿着**不完整**的标记价集合去跑全仓强平判定——而
+        # `PaperTradingEngine.refresh_marks` 的文档字符串正好写明了后果:
+        # `_marks` 缺哪个合约,`account.py` 的风险计算就会**静默跳过**那个
+        # 仓位对 equity/维持保证金的贡献。少算了抵押物或少算了风险,判定
+        # 结果都可能反过来。
+        #
+        # **方向选"跳过"而不是"按现有的判"**:强平不可逆,而这个 cron 每分钟
+        # 跑一次——该被强平的仓位晚一轮,代价是有限的;按错误的 equity 误杀
+        # 一个其实健康的账户,代价是不可逆的。
+        #
+        # 但**停下来必须出声**:`skipped_accounts` 持续不为 0 意味着行情
+        # 有缺口(采集器某条流死了、某个合约没在采集范围内),那是要人去看的,
+        # 不是可以一直安静跳过的常态。
+        missing = held - set(marks)
+        if missing:
+            logger.warning(
+                "账户 %d 缺 %d/%d 个持仓合约的标记价(%s),本轮跳过强平判定",
+                account_id, len(missing), len(held), ", ".join(sorted(missing)),
+                extra={"account_id": account_id, "event": "liquidation_sweep_incomplete_marks"},
+            )
+            skipped_accounts += 1
+            continue
 
         before = {s for s, p in engine.account.positions.items() if not p.is_flat}
         await engine.refresh_marks(marks, resolved_now)
@@ -519,9 +542,14 @@ async def _sweep_liquidations(
         checked_accounts += 1
 
     logger.info(
-        "强平扫描完成: checked_accounts=%d liquidated_positions=%d", checked_accounts, liquidated_positions
+        "强平扫描完成: checked_accounts=%d liquidated_positions=%d skipped_accounts=%d",
+        checked_accounts, liquidated_positions, skipped_accounts,
     )
-    return {"checked_accounts": checked_accounts, "liquidated_positions": liquidated_positions}
+    return {
+        "checked_accounts": checked_accounts,
+        "liquidated_positions": liquidated_positions,
+        "skipped_accounts": skipped_accounts,
+    }
 
 
 async def sweep_live_reconciliation(ctx: dict[str, Any]) -> dict[str, int]:
@@ -595,8 +623,15 @@ async def _sweep_live_reconciliation(
         credentials = await trading_repo.get_credentials(account.id)
         if credentials is None:
             continue  # 防御性:上面的查询已经内连接过 exchange_credentials,理论上不会发生
-        adapter = make_adapter(account, credentials)
+        # **构造适配器也必须在 try 里面。** 它要解密凭据,而解密会失败——
+        # 密钥是占位符、密文是用另一把密钥加密的、凭据行损坏,都会抛。放在
+        # try 外面时这个异常直接冲出整个循环,**排在这个账户后面的实盘账户
+        # 这一轮全都不会被对账**,而单个账户失败本来是设计好要"跳过、下一轮
+        # 再试"的。实测:一个占位密钥就让 `sweep_live_reconciliation` 每 30 秒
+        # 抛一次未捕获异常,对账对所有账户整体停摆。
+        adapter = None
         try:
+            adapter = make_adapter(account, credentials)
             await adapter.fetch_instruments()
             refreshed, recorded = await _reconcile_account(
                 trading_repo, instrument_repo, account.id, adapter, resolved_now
@@ -622,7 +657,8 @@ async def _sweep_live_reconciliation(
             accounts_failed += 1
             metrics.live_reconciliation_runs.labels(outcome="failed").inc()
         finally:
-            await adapter.close()
+            if adapter is not None:
+                await adapter.close()
 
     logger.info(
         "实盘对账扫描完成: orders_refreshed=%d fills_recorded=%d accounts_failed=%d",
@@ -1175,6 +1211,9 @@ async def _run_auto_trading(
                 await auto_repo.record_run(
                     account_id, ts=resolved_now, target_weights={}, achieved_weights={},
                     skipped=[], scaled_down=None, order_count=0, error=str(exc),
+                    # 跳过时这个值最要紧:数据陈旧本身就是跳过的原因,
+                    # 而审计行需要那个能被后来的人重新验算的数字。
+                    data_as_of=exc.data_as_of,
                 )
                 await session.commit()
                 skipped += 1
@@ -1219,6 +1258,7 @@ async def _run_auto_trading(
                 skipped=result.skipped, scaled_down=result.scaled_down,
                 order_count=result.order_count, error=None,
                 scores=result.scores, model_id=result.model_id,
+                data_as_of=result.data_as_of,
             )
             await auto_repo.update_last_run_at(account_id, resolved_now)
             await session.commit()
@@ -1600,6 +1640,24 @@ async def sweep_stale_jobs(ctx: dict[str, Any]) -> None:
 
 class WorkerSettings:
     functions = (run_backtest, train_model)
+
+    health_check_interval = 30
+    """arq 写"我还活着"那个键的周期(秒)。**必须显式设,默认值撑不起我们的
+    健康检查。**
+
+    arq 的默认是 **3600 秒**,键的 TTL 是 `interval + 1` —— 也就是每小时刷新
+    一次、只留一秒余量。而 `docker-compose.yml` 里 worker 的健康检查是
+    **每 30 秒轮询、retries 3**,键一旦缺失 90 秒就判定容器不健康。
+    **刷新周期是轮询周期的 120 倍**,任何一次写入延迟都会换来最长一小时的
+    假死报告。实测遇到过:worker 明明每 30 秒在正常跑对账 cron,容器却报
+    unhealthy,而 `arq:queue:health-check` 这个键根本不存在。
+
+    30 秒让键的刷新比轮询更密,"键不在"从此真的等于"worker 不在"。
+    见 `app/services/worker_health.py` —— 那个模块存在的理由就是镜像里那条
+    HTTP 健康检查对 worker 从构造上永远失败;换来的替代品如果自己也报不准,
+    等于没换。
+    """
+
     cron_jobs: ClassVar[list[CronJob]] = [
         cron(settle_paper_funding, minute=set(range(0, 60, 5))),
         cron(sweep_liquidations),

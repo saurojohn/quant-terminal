@@ -28,17 +28,64 @@ from datetime import UTC, datetime, timedelta
 
 import redis.asyncio as aioredis
 
+from app.config import get_settings
 from app.domain.market_data import Kline, MarkPrice
 from app.exchanges.base import ExchangeAdapter
-from app.exchanges.retention import INTERVAL_SECONDS
+from app.exchanges.retention import INTERVAL_SECONDS, closed_bars_only
 from app.exchanges.retry import RetryPolicy, compute_delay
 from app.repositories.market_data import MarketDataRepository
 
 MARK_PRICE_KEY = "mark_price:{exchange}:{symbol}"
 LAST_TRADE_KEY = "last_trade:{exchange}:{symbol}"
-MARK_PRICE_CHANNEL = "quant:mark_price"
-TRADE_CHANNEL = "quant:trade"
-KLINE_CHANNEL = "quant:kline"
+_MARK_PRICE_CHANNEL_BASE = "quant:mark_price"
+_TRADE_CHANNEL_BASE = "quant:trade"
+_KLINE_CHANNEL_BASE = "quant:kline"
+
+
+MAX_STREAM_SILENCE = timedelta(minutes=3)
+"""一条订阅流最多可以多久不来任何消息,超过就当作它已经死了。
+
+**`collector_health.MAX_FEED_AGE` 从这里引用,不各写一份。** 依赖方向是
+`collector_health` → `realtime`(它要用 `LAST_TRADE_KEY`),所以定义放在这边。
+
+误判的代价是一次多余的重连(外加一次缺口回补),漏判的代价是数小时的数据
+空洞——实测见过 16.7 小时。
+"""
+
+
+def _channel(base: str) -> str:
+    """给频道名加上和 key 一样的隔离前缀。
+
+    **Redis 的 pub/sub 是全实例的,`SELECT` 对它没有任何作用。**
+    key 靠 `REDIS_DB` 天然隔离(测试用 15 号库,常驻服务用 0 号),而
+    `PUBLISH`/`SUBSCRIBE` 完全无视库号——两边用同一个频道名就是同一个频道。
+
+    实测:`redis-cli -n 15 subscribe quant:mark_price` 收到的是采集器发往
+    0 号库的真实行情,于是 `test_market_ws.py` 里"订阅 BTC 后断言收到的第一条
+    是我刚发的那条"整条被真实流冲掉——表现为一条时有时无的失败,而且长得
+    像功能缺陷。这正是上一次隔离失效时浪费掉时间的形态,区别只在于上次坏的
+    是 key、这次是频道。
+
+    0 号库保持原样(生产不改行为、不需要迁移),其余库带上库号。
+
+    **这三个频道名一律通过这里取,不要再暴露裸常量**:留一个不带命名空间的
+    常量在模块里,任何一处忘了包一层就会静默把隔离打穿,而症状还是那副
+    "偶尔 flaky"的样子。
+    """
+    db = get_settings().redis_db
+    return base if db == 0 else f"{base}:db{db}"
+
+
+def mark_price_channel() -> str:
+    return _channel(_MARK_PRICE_CHANNEL_BASE)
+
+
+def trade_channel() -> str:
+    return _channel(_TRADE_CHANNEL_BASE)
+
+
+def kline_channel() -> str:
+    return _channel(_KLINE_CHANNEL_BASE)
 
 
 @dataclass
@@ -144,11 +191,39 @@ class RealtimeCollector:
         """
         attempt = 0
         while not stop.is_set():
+            # **每取一条消息都要设超时,不能裸 `async for`。**
+            # 底层 WebSocket 会**静默**死亡:不抛异常、不关闭迭代器,只是
+            # 再也不来消息。裸 `async for` 在这种情况下永远挂在那一次
+            # `__anext__` 上——这个"永不放弃"的循环因此永远不知道出了事,
+            # 流永久死亡而进程完全健康。
+            #
+            # 这与 `CcxtAdapter._fan_in` 修掉的那个是同一种症状、不同机制:
+            # 那边是订阅任务死了没人看,这边是 await 挂住了没人管。实测:
+            # 修好 `_fan_in` 之后 K 线流(走 `_fan_in`)活了 17 小时,而成交流
+            # 与标记价流(走 `while True: await watch_*`,没有超时)在重启
+            # 24 分钟后一起死了 16.7 小时——同一个采集进程、同一次重启。
+            #
+            # 放在这一层而不是每个 `watch_*` 里:一处覆盖全部三条流,也覆盖
+            # 将来新增的流。超时算"故障"落进下面同一个重连分支,`stats.last_error`
+            # 会记下 `TimeoutError`,`reconnects` 会涨——半死不活的状态因此
+            # 可见,而不是无声地卡住。
+            iterator = consume().__aiter__()
             try:
-                async for _ in consume():
+                while True:
+                    await asyncio.wait_for(
+                        iterator.__anext__(), timeout=MAX_STREAM_SILENCE.total_seconds()
+                    )
                     attempt = 0  # 收到数据即认为连接健康,重置退避
                     if stop.is_set():
                         return
+            except StopAsyncIteration:
+                # 订阅正常结束(生产里 `watch_*` 是死循环,不会走到这里),
+                # 当作一次断开去重连,而不是安静地退出监督循环。
+                stats.last_error = "StopAsyncIteration: 订阅流结束"
+                stats.reconnects += 1
+                attempt += 1
+                await self._sleep(compute_delay(attempt, self.retry_policy, None))
+                await self._backfill_gap_after_reconnect()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — 任何故障都应重连而非终止采集
@@ -157,6 +232,10 @@ class RealtimeCollector:
                 attempt += 1
                 await self._sleep(compute_delay(attempt, self.retry_policy, None))
                 await self._backfill_gap_after_reconnect()
+            finally:
+                # 超时是靠取消那次 `__anext__` 实现的,生成器停在半路上;
+                # 不显式关掉,底层 WebSocket 连接会随着每次重连累积泄漏。
+                await iterator.aclose()  # type: ignore[attr-defined]
 
     # ------------------------------------------------------------------
     # 三条流
@@ -170,12 +249,19 @@ class RealtimeCollector:
                 "price": str(trade.price),
                 "qty": str(trade.qty),
                 "ts": trade.ts.isoformat(),
+                # **和标记价那条记录保持一致地带上本地收到时刻。**
+                # 少了它,消费方就只能拿交易所时钟 `ts` 去判新鲜度,而
+                # `is_stale()` 明确以 `received_at` 为准(两边时钟可能有偏差,
+                # 真正关心的是"我方多久没收到新数据了")。这个字段缺失的直接
+                # 后果是 `paper_engine._current_price` 没法判断这笔成交有多旧,
+                # 于是成交流死掉之后它会一直拿冻结的价格当"当前价"。
+                "received_at": self._now().isoformat(),
             }
             await self.redis.hset(  # type: ignore[misc]
                 LAST_TRADE_KEY.format(exchange=self.adapter.name, symbol=symbol),
                 mapping=payload,
             )
-            await self.redis.publish(TRADE_CHANNEL, json.dumps(payload))
+            await self.redis.publish(trade_channel(), json.dumps(payload))
             self._record(self.stats.trades)
             yield None
 
@@ -200,12 +286,12 @@ class RealtimeCollector:
             MARK_PRICE_KEY.format(exchange=self.adapter.name, symbol=symbol),
             mapping=payload,
         )
-        await self.redis.publish(MARK_PRICE_CHANNEL, json.dumps(payload))
+        await self.redis.publish(mark_price_channel(), json.dumps(payload))
 
     async def _consume_klines(self) -> AsyncIterator[None]:
         async for symbol, kline in self.adapter.watch_klines(self.symbols, self.interval):
             await self.redis.publish(
-                KLINE_CHANNEL,
+                kline_channel(),
                 json.dumps(
                     {
                         "exchange": self.adapter.name,
@@ -238,6 +324,15 @@ class RealtimeCollector:
             return  # 尚未收盘
 
         await self.market_data.upsert_klines(instrument_id, self.interval, [kline])
+        # **必须在这里提交,采集器就是这条写入路径的调用方。** 本项目的约定是
+        # 仓储层不提交、由调用方提交(`app/repositories` 里 0 处 commit),而
+        # 采集器的调用方 `app/cli.py::_run_collect` 把一个 session 开着跑到进程
+        # 结束,中间没有任何提交点——`async with session_factory()` 退出时是
+        # 关闭并回滚,不是提交。少了这一行,`--store` 从来没有真正落过一根
+        # K 线:实测连续采集 9 小时后 `klines` 里该周期仍是 0 行,而进程一切
+        # 正常、健康检查全绿(健康检查看的是 Redis 里的成交新鲜度,而
+        # `_store_mark_price` 只写 Redis——唯一进 Postgres 的就是这里)。
+        await self.market_data.session.commit()
         self._last_stored_bar[symbol] = max(
             self._last_stored_bar.get(symbol, kline.open_time), kline.open_time
         )
@@ -277,11 +372,20 @@ class RealtimeCollector:
                     f"{symbol}: {type(exc).__name__}: {exc}"
                 )
                 continue
+            # **这里同样只收已收盘的线。** 交易所的 REST 会把当前正在形成的
+            # 那根一起返回,而 `upsert_klines` 是 `ON CONFLICT DO NOTHING`——
+            # 半成品写进去就永久冻结。这条路径此前漏了这道规矩,而它下面
+            # 40 行的 `_store_if_closed` 把违反它称为"最隐蔽的未来函数之一"。
+            # 规矩收口在 `retention.closed_bars_only`,三条写入路径共用一份。
+            klines = closed_bars_only(list(klines), self.interval, self._now())
             if not klines:
                 continue
             inserted = await self.market_data.upsert_klines(
                 instrument_id, self.interval, klines
             )
+            # 同 `_store_if_closed`:不提交等于没补。缺口回补尤其不能漏——
+            # 它的整个存在意义就是"断线期间的洞不能留在历史数据里"。
+            await self.market_data.session.commit()
             self.stats.gap_bars_backfilled += inserted
             self._last_stored_bar[symbol] = klines[-1].open_time
 

@@ -33,3 +33,35 @@ class TestWorkerHealth:
         await worker_is_alive(redis)  # type: ignore[arg-type]
         assert redis.asked == ["arq:queue:health-check"]
         assert WORKER_HEALTH_KEY == "arq:queue:health-check"
+
+
+class TestTheLivenessSignalOutpacesTheHealthcheck:
+    """arq 写存活键的周期必须**明显快于** compose 轮询它的周期。
+
+    **这一条钉的是一个数量级关系,不是一个具体数字。** arq 的
+    `health_check_interval` 默认 3600 秒、键 TTL 只有 `interval + 1`,而
+    `docker-compose.yml` 里 worker 的健康检查是每 30 秒轮询、retries 3 ——
+    刷新周期是轮询周期的 120 倍,任何一次写入延迟都会换来最长一小时的假死
+    报告。实测遇到过:worker 每 30 秒在正常跑 cron,容器却报 unhealthy,
+    而那个键根本不存在。
+
+    `worker_health.py` 这个模块存在的理由,就是镜像里那条 HTTP 健康检查对
+    worker 从构造上永远失败。**换来的替代品如果自己也报不准,等于没换** ——
+    所以这个关系值得被钉住,而不是靠一句注释。
+    """
+
+    def test_arq_refreshes_faster_than_compose_polls(self) -> None:
+        from app.worker import WorkerSettings
+
+        compose_poll_seconds = 30  # docker-compose.yml: worker.healthcheck.interval
+        assert WorkerSettings.health_check_interval <= compose_poll_seconds, (
+            "存活键的刷新周期不能慢于健康检查的轮询周期,否则「键不在」不再等于"
+            f"「worker 不在」;当前 {WorkerSettings.health_check_interval}s "
+            f"vs 轮询 {compose_poll_seconds}s"
+        )
+
+    def test_it_is_not_left_at_the_arq_default(self) -> None:
+        """默认值(3600)本身就是这个 bug —— 显式钉住"没有回退到默认"。"""
+        from app.worker import WorkerSettings
+
+        assert WorkerSettings.health_check_interval != 3600

@@ -12,6 +12,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
+from typing import Protocol
 
 
 class DataKind(str, Enum):
@@ -77,3 +78,43 @@ def points_limited_window(interval: str, max_points: int, reason: str) -> Retent
     if seconds is None:
         return NO_LIMIT
     return RetentionWindow(limit=timedelta(seconds=seconds * max_points), reason=reason)
+
+class _HasOpenTime(Protocol):
+    """`closed_bars_only` 只需要 `open_time` 这一个字段——用协议而不是直接
+    依赖 `domain.market_data.Kline`,免得让这个纯粹的时间工具模块反向依赖
+    领域层。"""
+
+    @property
+    def open_time(self) -> datetime: ...
+
+
+def closed_bars_only[K: "_HasOpenTime"](
+    bars: list[K], interval: str | None, now: datetime | None = None
+) -> list[K]:
+    """丢掉**尚未收盘**的那根 K 线,只留已收盘的。
+
+    **这条规矩必须只有一份实现,因为写同一张表的路径有三条:**
+
+    * `RealtimeCollector._store_if_closed`  —— WebSocket 推送
+    * `BackfillService._store`              —— 手动回填
+    * `RealtimeCollector._backfill_gap_after_reconnect` —— 断线缺口回补
+
+    三条各写各的判断时,实测结果是前两条守规矩、第三条不守:交易所的 REST
+    会把当前正在形成的那根一起返回,而 `upsert_klines` 用的是
+    `ON CONFLICT DO NOTHING`——半成品一旦写进去就**永久冻结,以后任何一次
+    回填都不会再纠正它**。逐根比对 34,384 根 1h 线,发现 454 根实质性错误
+    (1.3%),最严重的几根成交量只有真实值的万分之几(库里 325 / 实际
+    517,137),而且日期集中在最近几次重连之后。
+
+    `RealtimeCollector._store_if_closed` 的文档字符串把这类错误称为"最隐蔽的
+    未来函数之一":一根会随时间变化的**历史** K 线,回测照样跑得出曲线,
+    只是那条曲线描述的是一个不存在的市场。
+
+    `interval` 解析不出来时保守放行——不认识周期就无从判断收盘时刻,宁可
+    写进去也不要静默丢数据。
+    """
+    seconds = INTERVAL_SECONDS.get(interval or "1h")
+    if seconds is None:
+        return bars
+    cutoff = (now or datetime.now(UTC)) - timedelta(seconds=seconds)
+    return [b for b in bars if b.open_time <= cutoff]

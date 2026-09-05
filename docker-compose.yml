@@ -53,6 +53,17 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
       POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
     command: ["uv", "run", "alembic", "upgrade", "head"]
+    # **必须挂载,否则新增的迁移这个服务根本看不见。** 迁移脚本原本只烤进
+    # 镜像里,而 `backend` 挂了 `./backend/alembic`、`migrate` 没挂——于是
+    # "写一个新迁移然后 `docker compose run --rm migrate`"是一次**静默空操作**:
+    # alembic 认为已经在 head,退出码 0、日志一切正常,什么也没做,而库里
+    # 那一列始终不存在。实测踩到过(0026 加了列,迁移"成功"跑完,
+    # `alembic_version` 仍是 0025)。
+    # `app` 也一起挂:`alembic/env.py` 要 import `app.models` 才能看到表定义,
+    # 两边的版本必须是同一份。
+    volumes:
+      - ./backend/alembic:/app/alembic
+      - ./backend/app:/app/app
     depends_on:
       postgres:
         condition: service_healthy
@@ -89,6 +100,13 @@ services:
     volumes:
       - ./backend/app:/app/app
       - ./backend/alembic:/app/alembic
+      # 训练产物(`data/ml_models/<id>.joblib`)必须落在宿主机上、并且 backend 与
+      # worker 都看得见:worker 训练完往这里写文件(`app/worker.py`),而自动调仓
+      # 打分(`app/services/ml_registry.py`)和因子查询(`app/services/factor_lookup.py`)
+      # 要把它读回来。少了这一行,容器里训练出的模型会随容器一起消失,宿主机上
+      # 训练的模型容器又读不到——两边都拿不到文件,自动调仓每轮都以"模型文件
+      # 读取失败"跳过,而且只有翻 `auto_trade_runs.error` 才看得见。
+      - ./backend/data:/app/data
     restart: unless-stopped
 
   # 异步执行回测(arq)——没有它,`POST /api/backtests` 提交的任务会一直
@@ -132,6 +150,13 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./backend/app:/app/app
+      # 训练产物(`data/ml_models/<id>.joblib`)必须落在宿主机上、并且 backend 与
+      # worker 都看得见:worker 训练完往这里写文件(`app/worker.py`),而自动调仓
+      # 打分(`app/services/ml_registry.py`)和因子查询(`app/services/factor_lookup.py`)
+      # 要把它读回来。少了这一行,容器里训练出的模型会随容器一起消失,宿主机上
+      # 训练的模型容器又读不到——两边都拿不到文件,自动调仓每轮都以"模型文件
+      # 读取失败"跳过,而且只有翻 `auto_trade_runs.error` 才看得见。
+      - ./backend/data:/app/data
     restart: unless-stopped
 
   # 实盘 Phase 3——常驻 WebSocket 成交监听(`app/live_fill_listener.py`)。
@@ -220,8 +245,16 @@ services:
       # 直接存**带 `-s` 的完整参数串**,而不是裸符号列表:CLI 要的是重复的
       # `-s`,在 compose 里用 shell 循环去拼那几个 flag 需要一层 `$$` 转义,
       # 而那正是上面踩过的坑。改标的池就照着这个格式改一行 .env。
-      COLLECT_FLAGS: ${COLLECT_FLAGS:--s BTC/USDT:USDT -s ETH/USDT:USDT -s SOL/USDT:USDT -s XRP/USDT:USDT -s DOGE/USDT:USDT -s BNB/USDT:USDT}
-      COLLECT_INTERVAL: ${COLLECT_INTERVAL:-1m}
+      COLLECT_FLAGS: ${COLLECT_FLAGS:--s BTC/USDT:USDT -s ETH/USDT:USDT -s SOL/USDT:USDT -s XRP/USDT:USDT -s DOGE/USDT:USDT -s BNB/USDT:USDT -s ACE/USDT:USDT -s BEAT/USDT:USDT -s BTW/USDT:USDT -s AKE/USDT:USDT -s HYPE/USDT:USDT -s LINK/USDT:USDT -s WLD/USDT:USDT -s H/USDT:USDT -s ADA/USDT:USDT -s WLFI/USDT:USDT}
+      # **周期要和自动调仓用的周期一致。** 采集器只落它这一个周期的 K 线,
+      # 而 `run_auto_trading_tick` 是按 `auto_trade_configs.interval` 打分的——
+      # 两边对不上,那张表就没有任何东西让它前进,只能靠人手跑 `app.cli
+      # backfill`。实测形态:采集器 healthy、行情页最新价正常(那两样只走
+      # Redis),而 1h K 线停在 1.5 天前,自动调仓每轮拿冻结的快照下单。
+      # 现在 `app/services/auto_trading.py::MAX_SCORE_BAR_AGE_INTERVALS` 会在
+      # 数据陈旧时拒绝下单,所以这里配错的后果是"不交易"而不是"乱交易",
+      # 但仍然要配对。
+      COLLECT_INTERVAL: ${COLLECT_INTERVAL:-1h}
     healthcheck:
       test: ["CMD-SHELL", "uv run python -m app.cli collect --exchange $$COLLECT_EXCHANGE $$COLLECT_FLAGS --health-check"]
       # start_period 要盖住"建立 WebSocket 订阅 + 等到第一笔成交"这段时间。

@@ -39,6 +39,7 @@ from app.services.live_engine import (
     LiveExchangeUnavailableError,
     LiveTradingEngine,
 )
+from tests.conftest import seed_last_trade
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 SYMBOL = "BTC/USDT:USDT"
@@ -861,7 +862,7 @@ class TestCurrentMarkPrice:
         adapter = FakeLiveAdapter()
         engine = await _make_engine(db_session, account_id, adapter, redis=real_redis)
         key = LAST_TRADE_KEY.format(exchange="gateio", symbol=SYMBOL)
-        await real_redis.hset(key, "price", "61000")
+        await seed_last_trade(real_redis, "gateio", SYMBOL, "61000")
         try:
             price = await engine.current_mark_price(SYMBOL)
         finally:

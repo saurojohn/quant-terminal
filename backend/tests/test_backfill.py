@@ -1012,3 +1012,58 @@ class TestDelistingIsRecorded:
             ["BTC/USDT:USDT"], SINCE, intervals=["1h"]
         )
         assert again.delistings == [], "同一个合约被标了两次"
+
+
+class TestUnclosedBarIsNeverStored:
+    """回填**不能**把正在形成的那根 K 线写进历史表。
+
+    交易所的 REST 会把当前这根半成品一起返回,而 `upsert_klines` 用的是
+    `ON CONFLICT DO NOTHING`——一旦写进去,它就**永久冻结在半成品状态**,
+    以后任何一次回填都不会再纠正。
+
+    实测(2026-09-02):08:25 回填 BTC/USDT:USDT,08:00 那根存成
+    `close=77287.00 / volume=696.18`;十分钟后交易所对同一根给出
+    `close=77108.70 / volume=1190.58`,而重跑回填的报告是"拉取 33 / 新增 0",
+    库里一字未变。`app/services/realtime.py::_store_if_closed` 一直守着这条
+    不变量并称之为"最隐蔽的未来函数之一"——两条写同一张表的路径,规矩必须
+    一样。
+    """
+
+    async def test_the_forming_bar_is_dropped_but_the_closed_ones_are_kept(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(klines_per_page=5)  # SINCE 起 5 根 1h 线:00:00…04:00
+        service = BackfillService(adapter, db_session)
+
+        # 04:00 那根要到 05:00 才收盘,此刻仍在形成中。
+        now = SINCE + timedelta(hours=4, minutes=30)
+        await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"], now=now)
+
+        rows = (
+            await db_session.execute(
+                KlineRow.__table__.select().order_by(KlineRow.open_time)
+            )
+        ).all()
+        stored = [r.open_time for r in rows if r.interval == "1h"]
+        assert stored == [SINCE + timedelta(hours=i) for i in range(4)], (
+            "04:00 那根尚未收盘,不该落库;实际落库的是 "
+            f"{[t.isoformat() for t in stored]}"
+        )
+
+    async def test_it_is_kept_once_it_has_actually_closed(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**反向那一半:不能把"丢掉未收盘"做成"永远少最后一根"。**
+
+        同一批数据,`now` 推到 05:00 之后,那根就该正常入库——否则这个过滤
+        会变成一个静默的数据缺口,比它要修的问题更难发现。
+        """
+        adapter = FakeAdapter(klines_per_page=5)
+        service = BackfillService(adapter, db_session)
+
+        now = SINCE + timedelta(hours=5, minutes=1)
+        await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"], now=now)
+
+        rows = (await db_session.execute(KlineRow.__table__.select())).all()
+        stored = sorted(r.open_time for r in rows if r.interval == "1h")
+        assert stored == [SINCE + timedelta(hours=i) for i in range(5)]

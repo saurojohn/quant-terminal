@@ -14,7 +14,9 @@
 import os
 import subprocess
 from collections.abc import AsyncGenerator, Generator
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -136,3 +138,48 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
             yield session
         await conn.rollback()
     await engine.dispose()
+
+
+async def seed_last_trade(
+    redis: Any, exchange: str, symbol: str, price: str, *, qty: str = "1"
+) -> None:
+    """往 Redis 里播一条**鲜活的**成交记录,形状与采集器写的完全一致。
+
+    **存在的理由是"假件必须忠于生产"。** 各测试文件原本各写各的,普遍只
+    `hset(key, "price", p)` 一个字段——而生产里 `RealtimeCollector._consume_trades`
+    写的是 exchange/symbol/price/qty/ts/**received_at** 六个字段,
+    `paper_engine._current_price` 正是靠 `received_at` 判断这条行情有多旧、
+    旧了就改用标记价(见 `test_paper_engine.py::TestStalePriceIsNotUsed`)。
+    少了它,测的就是一条生产中不存在的路径:一条永远"没有时间戳"的行情。
+
+    这轮里同一个毛病已经咬过两次(假仓储没有 `session`,采集器漏掉的提交
+    因此永远看不见),所以这次把形状收口到一个地方,而不是在每个调用点
+    各补一句。
+
+    `received_at` 一律是**当下**:生产里它就是本地收到的那一刻,测试要表达的
+    也正是"行情流是活的"。需要构造陈旧数据的用例自己写(那是被测行为本身)。
+    """
+    from app.services.realtime import LAST_TRADE_KEY
+
+    now = datetime.now(UTC)
+    await redis.hset(
+        LAST_TRADE_KEY.format(exchange=exchange, symbol=symbol),
+        mapping={
+            "exchange": exchange, "symbol": symbol, "price": str(price), "qty": qty,
+            "ts": now.isoformat(), "received_at": now.isoformat(),
+        },
+    )
+
+
+async def seed_mark_price(redis: Any, exchange: str, symbol: str, price: str) -> None:
+    """标记价版本的 `seed_last_trade`,理由同上。"""
+    from app.services.realtime import MARK_PRICE_KEY
+
+    now = datetime.now(UTC)
+    await redis.hset(
+        MARK_PRICE_KEY.format(exchange=exchange, symbol=symbol),
+        mapping={
+            "exchange": exchange, "symbol": symbol, "mark_price": str(price),
+            "index_price": "", "ts": now.isoformat(), "received_at": now.isoformat(),
+        },
+    )

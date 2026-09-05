@@ -35,6 +35,7 @@ from app.repositories.ml_model import MLModelRunRepository
 from app.repositories.universe import UniverseRepository
 from app.scripts.seed import seed_default_user
 from app.services.realtime import LAST_TRADE_KEY
+from tests.conftest import seed_last_trade
 
 EXCHANGE = "gateio"
 BTC = "BTC/USDT:USDT"
@@ -104,13 +105,7 @@ async def _seed_instrument(session: AsyncSession) -> None:
 
 
 async def _seed_price(redis: Redis, price: str = "60000") -> None:
-    await redis.hset(
-        LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=BTC),
-        mapping={
-            "exchange": EXCHANGE, "symbol": BTC, "price": price, "qty": "1",
-            "ts": T0.isoformat(),
-        },
-    )
+    await seed_last_trade(redis, EXCHANGE, BTC, price)
 
 
 async def _account(client: AsyncClient) -> int:

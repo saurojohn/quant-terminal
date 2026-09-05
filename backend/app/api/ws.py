@@ -29,7 +29,7 @@ from app.db import get_session
 from app.redis_client import get_redis
 from app.repositories.trading import TradingRepository
 from app.services.paper_engine import PAPER_ACCOUNT_CHANNEL
-from app.services.realtime import KLINE_CHANNEL, MARK_PRICE_CHANNEL, TRADE_CHANNEL
+from app.services.realtime import kline_channel, mark_price_channel, trade_channel
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -51,13 +51,28 @@ WS_TRY_AGAIN_LATER = 1013
 数已满)。与鉴权失败的 4401 区分开:前者重试有意义,后者重试没有意义,
 客户端应当据此决定要不要退避重连。"""
 
-CHANNELS = (MARK_PRICE_CHANNEL, TRADE_CHANNEL, KLINE_CHANNEL)
-CHANNEL_LABELS = {
-    MARK_PRICE_CHANNEL: "mark_price",
-    TRADE_CHANNEL: "trade",
-    KLINE_CHANNEL: "kline",
-}
-VALID_CHANNEL_LABELS = frozenset(CHANNEL_LABELS.values())
+def channel_labels() -> dict[str, str]:
+    """频道名 → 对外的短标签。
+
+    **必须是函数,不能是模块级常量。** 频道名带上了 `REDIS_DB` 派生的命名
+    空间(见 `app/services/realtime.py::_channel`),而模块级 dict 在 import
+    时就固化了——测试夹具改 `REDIS_DB` 是在 import 之后,固化下来的就是没有
+    命名空间的那一套,隔离照样打穿。
+    """
+    return {
+        mark_price_channel(): "mark_price",
+        trade_channel(): "trade",
+        kline_channel(): "kline",
+    }
+
+
+def channels() -> tuple[str, ...]:
+    return tuple(channel_labels())
+
+
+VALID_CHANNEL_LABELS = frozenset({"mark_price", "trade", "kline"})
+"""对外的短标签集合——这一组**不带**命名空间,是客户端在订阅消息里写的值,
+和 Redis 频道名是两回事,所以可以保持模块级常量。"""
 
 MAX_SUBSCRIPTIONS_PER_CONNECTION = 1000
 """单条连接最多能维持多少个订阅。
@@ -164,7 +179,7 @@ async def market_stream(
         subscriptions: set[tuple[str, str, str]] = set()
         redis = get_redis()
         pubsub: PubSub = redis.pubsub()
-        await pubsub.subscribe(*CHANNELS)
+        await pubsub.subscribe(*channels())
 
         forward_task = asyncio.create_task(_forward_broadcasts(websocket, pubsub, subscriptions))
         try:
@@ -244,7 +259,7 @@ async def _forward_broadcasts(
     async for message in pubsub.listen():
         if message["type"] != "message":
             continue
-        channel_label = CHANNEL_LABELS.get(message["channel"])
+        channel_label = channel_labels().get(message["channel"])
         if channel_label is None:
             continue
         try:

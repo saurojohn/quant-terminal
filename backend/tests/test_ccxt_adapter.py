@@ -9,6 +9,7 @@ tests/fixtures/gate_markets.json —— 那是从 Gate.io 实际拉取后录制�
 横跨 7 个数量级,funding_interval 含 8h / 4h / 1h 三种。
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -565,3 +566,69 @@ class TestPositionMarginRatio:
             self._row(maintenanceMargin=300, collateral=0)
         )
         assert position.margin_ratio is None
+
+
+class TestFanInSurfacesADeadSubscription:
+    """`_fan_in`:所有订阅任务死掉时必须**立刻**上抛,不能挂在队列上。
+
+    **这是本项目实测中所有"行情流永久死亡"的根因。** 早先的写法是
+
+        while True:
+            done = [t for t in tasks if t.done()]   # 只在这里检查
+            if done:
+                await done[0]
+            yield await queue.get()                 # 阻塞在这里
+
+    那道检查只有在**取到一个元素之后**才会再跑一次。而各合约的订阅共用一条
+    WebSocket,超时会让它们一起炸——队列从此再无新元素,`queue.get()` 永久
+    阻塞,检查到不了,异常抛不上去,`RealtimeCollector._supervise` 那个
+    "永不放弃"的重连循环压根不知道出了事。
+
+    实测形态:采集进程 Up 数十小时、容器健康检查绿(它看的是另一条还活着的
+    流),而 K 线流已经死了 35 小时,日志里只留下一句
+    `Future exception was never retrieved`——那正是 pump 的异常没有任何人
+    取走的证据。这个会话里发生了四次。
+
+    **这条用例必须带超时**:修复前它的失败形态不是断言不成立,是永远挂住。
+    """
+
+    async def test_all_pumps_dying_raises_instead_of_hanging(self) -> None:
+        adapter = CcxtAdapter("gate", exchange=FakeExchange())
+
+        async def dies_before_producing_anything() -> list[int]:
+            # 先让出控制权:消费者因此已经阻塞在 `queue.get()` 上,之后才死。
+            # 这正是生产里的顺序,也是旧写法唯一漏掉的那条路径。
+            await asyncio.sleep(0)
+            raise ConnectionError("订阅断开")
+
+        async def drain() -> None:
+            async for _ in adapter._fan_in([dies_before_producing_anything] * 3):
+                pass
+
+        with pytest.raises(ConnectionError, match="订阅断开"):
+            await asyncio.wait_for(drain(), timeout=2.0)
+
+    async def test_a_healthy_stream_still_yields(self) -> None:
+        """**反向那一半:不能把"检测死亡"做成"什么都收不到"。**
+
+        修复动的是取元素这条主路径,必须证明正常情况下它照样出数据。
+        """
+        adapter = CcxtAdapter("gate", exchange=FakeExchange())
+        produced = [1, 2, 3]
+
+        async def produce_then_idle() -> list[int]:
+            if produced:
+                return [produced.pop(0)]
+            await asyncio.sleep(3600)  # 之后安静地挂着,不死也不产出
+            return []
+
+        received: list[int] = []
+
+        async def take_three() -> None:
+            async for item in adapter._fan_in([produce_then_idle]):
+                received.append(item)
+                if len(received) == 3:
+                    return
+
+        await asyncio.wait_for(take_three(), timeout=2.0)
+        assert received == [1, 2, 3]

@@ -117,7 +117,15 @@ async def real_redis():
 async def _seed_price(real_redis: Redis, price: str = "60000") -> None:
     await real_redis.hset(
         LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=BTC),
-        mapping={"exchange": EXCHANGE, "symbol": BTC, "price": price, "qty": "1", "ts": T0.isoformat()},
+        mapping={
+            "exchange": EXCHANGE, "symbol": BTC, "price": price, "qty": "1",
+            "ts": T0.isoformat(),
+            # **必须带上 `received_at`,而且必须是"刚刚"。** 生产里采集器每笔
+            # 成交都写这个字段,`paper_engine._current_price` 靠它判断这笔成交
+            # 有多旧、旧了就改用标记价。假件不带它(或带一个固定的过去时刻),
+            # 测出来的就是一条生产中不存在的路径。
+            "received_at": datetime.now(UTC).isoformat(),
+        },
     )
 
 

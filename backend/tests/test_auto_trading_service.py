@@ -41,8 +41,8 @@ from app.services.auto_trading import (
     rank_targets,
     run_auto_trading_tick,
 )
-from app.services.realtime import LAST_TRADE_KEY
 from app.worker import _execute_training
+from tests.conftest import seed_last_trade
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 HOUR = timedelta(hours=1)
@@ -267,7 +267,7 @@ class TestRunAutoTradingTick:
         account_id = await _make_account(db_session, user.id)
 
         for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
-            await real_redis.hset(LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=symbol), "price", price)
+            await seed_last_trade(real_redis, EXCHANGE, symbol, price)
 
         config = await AutoTradeRepository(db_session).upsert_config(
             account_id, model_id=model_id, universe_id=universe.id, enabled=True,
@@ -312,7 +312,7 @@ class TestRunAutoTradingTick:
         account_id = await _make_account(db_session, user.id)
 
         for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
-            await real_redis.hset(LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=symbol), "price", price)
+            await seed_last_trade(real_redis, EXCHANGE, symbol, price)
 
         config = await AutoTradeRepository(db_session).upsert_config(
             account_id, model_id=model_id, universe_id=universe.id, enabled=True,
@@ -354,7 +354,7 @@ class TestRunAutoTradingTick:
         account_id = await _make_account(db_session, user.id)
 
         for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
-            await real_redis.hset(LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=symbol), "price", price)
+            await seed_last_trade(real_redis, EXCHANGE, symbol, price)
 
         config = await AutoTradeRepository(db_session).upsert_config(
             account_id, model_id=model_id, universe_id=universe.id, enabled=True,
@@ -513,3 +513,91 @@ class TestCancelOwnRestingOrders:
         # 中间那笔失败,前后两笔照样撤掉了。
         assert engine.attempts == [1, 2, 3]
         assert canceled == 2
+
+
+class TestScoringDataAlignment:
+    """打分前的两道数据前提:横截面要对齐,数据不能陈旧。
+
+    两条都不是理论风险,是这套自动调仓在真实数据上跑第一轮时实际发生的:
+    标的池 16 个标的,只有 BTC 因为上一次回填多落了一根 1h 线,结果模型只
+    对 BTC 一个打出了分,`top_n=3` 退化成 100% 全仓 BTC——而按共同时刻重新
+    对齐后 BTC 在池子里排第 7。同一轮里那批 K 线还已经陈旧了 1.5 天,系统
+    照样下了单。
+    """
+
+    async def test_one_symbol_being_a_bar_ahead_does_not_wipe_out_the_rest(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """**这一条盯的是一笔看起来完全正常、方向却相反的交易。**
+
+        `build_panel` 按各标的自己的时间轴外连接,因子取面板最后一行。BTC 多
+        一根线,最后一行就只有 BTC 有值,其余全是 NaN,被 `MLFactor.compute`
+        正确地整行剔除——于是全池只剩 BTC 能打分。没有任何异常、没有 skip,
+        审计行里是一笔权重 1.0 的正常调仓。
+        """
+        user = await seed_default_user(db_session)
+        ids = await _seed_three_symbols(db_session)
+        # 只给 BTC 多落一根线,完全复刻实测里的形态。
+        await MarketDataRepository(db_session).upsert_klines(ids[BTC], "1h", [bar(120, 220.0)])
+        universe = await UniverseRepository(db_session, user.id).get_or_create_adhoc(
+            list(ids.values()), T0 + 10 * HOUR
+        )
+        model_id = await _train_a_real_model(db_session, user.id, ids, universe.id)
+        account_id = await _make_account(db_session, user.id)
+        for symbol, price in [(BTC, "220"), (ETH, "80"), (SOL, "8")]:
+            await seed_last_trade(real_redis, EXCHANGE, symbol, price)
+
+        config = await AutoTradeRepository(db_session).upsert_config(
+            account_id, model_id=model_id, universe_id=universe.id, enabled=True,
+            top_n=1, allow_short=False, leverage_cap=Decimal(1), interval="1h",
+            min_rebalance_interval_minutes=60, margin_buffer=Decimal("0.10"),
+            min_weight_change=Decimal("0.005"),
+        )
+        await db_session.commit()
+
+        result = await run_auto_trading_tick(
+            db_session, config, account_id=account_id, user_id=user.id,
+            ts=T0 + 120 * HOUR, redis=real_redis,
+        )
+
+        assert set(result.scores) == {BTC, ETH, SOL}, (
+            "全池三个标的都该有分;只剩 BTC 说明面板尾行没有对齐到共同时刻,"
+            f"实际打出分的是 {sorted(result.scores)}"
+        )
+
+    async def test_stale_klines_skip_the_tick_instead_of_trading_on_them(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """K 线表停止更新时,打分照样算得出来、单照样下得出去。
+
+        `load_klines` 取的是"截止 ts 的最后 N 根",对这些线有多旧一无所知。
+        实测见过 1h K 线停在 1.5 天前而自动调仓每小时照常下单。
+        """
+        user = await seed_default_user(db_session)
+        ids = await _seed_three_symbols(db_session)
+        universe = await UniverseRepository(db_session, user.id).get_or_create_adhoc(
+            list(ids.values()), T0 + 10 * HOUR
+        )
+        model_id = await _train_a_real_model(db_session, user.id, ids, universe.id)
+        account_id = await _make_account(db_session, user.id)
+        for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
+            await seed_last_trade(real_redis, EXCHANGE, symbol, price)
+
+        config = await AutoTradeRepository(db_session).upsert_config(
+            account_id, model_id=model_id, universe_id=universe.id, enabled=True,
+            top_n=1, allow_short=False, leverage_cap=Decimal(1), interval="1h",
+            min_rebalance_interval_minutes=60, margin_buffer=Decimal("0.10"),
+            min_weight_change=Decimal("0.005"),
+        )
+        await db_session.commit()
+
+        # 最后一根线在 T0+119h,本轮时间比它晚 36 小时(远超 3 个周期的余量)。
+        with pytest.raises(AutoTradingSkipped, match="行情数据陈旧"):
+            await run_auto_trading_tick(
+                db_session, config, account_id=account_id, user_id=user.id,
+                ts=T0 + 155 * HOUR, redis=real_redis,
+            )
+
+        assert not await TradingRepository(db_session).list_orders(account_id), (
+            "跳过这一轮就不该留下任何订单"
+        )

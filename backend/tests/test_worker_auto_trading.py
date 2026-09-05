@@ -35,9 +35,9 @@ from app.repositories.universe import UniverseRepository
 from app.scripts.seed import seed_default_user
 from app.services.auto_trading import AutoTradingPartiallyExecuted, AutoTradingTickResult
 from app.services.live_health import clear_ws_subscription, mark_ws_subscription_alive
-from app.services.realtime import LAST_TRADE_KEY
 from app.services.tick_lock import acquire_tick_lock, release_tick_lock
 from app.worker import _execute_training, _run_auto_trading
+from tests.conftest import seed_last_trade
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 HOUR = timedelta(hours=1)
@@ -157,7 +157,7 @@ async def _setup(session: AsyncSession, real_redis: Any, *, name: str = "acct") 
     account_id = await _make_account(session, user.id, name)
 
     for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
-        await real_redis.hset(LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=symbol), "price", price)
+        await seed_last_trade(real_redis, EXCHANGE, symbol, price)
 
     return {"user_id": user.id, "universe_id": universe.id, "model_id": model_id, "account_id": account_id}
 
@@ -800,3 +800,68 @@ class TestDrawdownCircuitBreaker:
         assert runs
         assert runs[0].order_count == 0
         assert "回撤" in (runs[0].error or "")
+
+
+class TestAuditRowRecordsTheDataTimestamp:
+    """审计行必须记下**这一轮看到的行情停在什么时候**(`data_as_of`)。
+
+    **这一列是被一次查不下去的调查逼出来的。** 实测中 K 线表冻结在 07:00
+    不再更新,陈旧检查把大多数轮次正确拦下,却有三轮通过并走完了完整打分
+    (四轮 `scores` 逐字节相同,证明用的是同一份冻结数据)。事后无法判定
+    那几轮当时看到的 `as_of` 是什么 —— 审计行里根本没记,只能靠推理。
+
+    `ts` 是"这一轮什么时候跑的",`data_as_of` 是"它看到的世界停在什么时候",
+    **两者之差就是决策依据有多旧**。而这个数字过了就没了:`model_id` 至少
+    还能从配置里事后推断,行情时刻不能。
+
+    成功与跳过都要写 —— 跳过时它恰恰就是跳过的原因本身。
+    """
+
+    async def test_a_successful_run_records_it(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        state = await _setup(db_session, real_redis)
+        await _enable(
+            db_session, state["account_id"],
+            model_id=state["model_id"], universe_id=state["universe_id"],
+        )
+
+        now = T0 + 90 * HOUR
+        await _run_auto_trading(db_session, redis=real_redis, now=now)
+
+        runs = await AutoTradeRepository(db_session).list_runs(state["account_id"])
+        assert len(runs) == 1 and runs[0].error is None
+        assert runs[0].data_as_of is not None, (
+            "成功的轮次也要记下它用的行情时刻 —— 只在跳过时记,就答不出"
+            "'那笔成交是基于实时行情还是一份冻结快照'"
+        )
+        # 这批测试数据的 K 线一直铺到 tick 时刻,所以 as_of 就是那一刻。
+        assert runs[0].data_as_of == now
+
+    async def test_a_stale_data_skip_records_the_frozen_timestamp(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """跳过那条路径最需要它:陈旧本身就是跳过的原因。
+
+        少了这一列,审计行只留下一句人写的理由,留不下那个能被后来的人
+        重新验算的数字。
+        """
+        state = await _setup(db_session, real_redis)
+        await _enable(
+            db_session, state["account_id"],
+            model_id=state["model_id"], universe_id=state["universe_id"],
+        )
+
+        # K 线铺到 T0+119h;把 tick 时刻推到远超 3 个周期之后。
+        stats = await _run_auto_trading(
+            db_session, redis=real_redis, now=T0 + 200 * HOUR
+        )
+
+        assert stats["skipped"] == 1
+        runs = await AutoTradeRepository(db_session).list_runs(state["account_id"])
+        assert len(runs) == 1
+        assert runs[0].error is not None and "行情数据陈旧" in runs[0].error
+        assert runs[0].data_as_of is not None, (
+            "陈旧跳过的那一行没有记下 as_of —— 这正是当初查不下去的原因"
+        )
+        assert runs[0].data_as_of < T0 + 200 * HOUR

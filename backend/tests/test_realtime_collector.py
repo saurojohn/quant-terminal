@@ -8,6 +8,7 @@ Redis 用内存替身。`sleep` 注入为记录用的假函数,测试不真实�
 """
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -691,3 +692,89 @@ class TestGapBackfillAlsoRefusesUnclosedBars:
             f"实际落库的是 {sorted(t.strftime('%H:%M') for t in stored)}"
         )
         assert (NOW + timedelta(hours=3)) in stored, "已收盘的那几根必须照常补上"
+
+
+@contextlib.contextmanager
+def caplog_at_warning():
+    """收集 WARNING 及以上的日志记录。
+
+    不用 pytest 的 `caplog` fixture:这一组用例是 async 的,而被测代码在
+    另一个 task 里打日志,直接挂 handler 更直接也更好读。
+    """
+    import logging
+
+    records: list[logging.LogRecord] = []
+
+    class _Collect(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _Collect(level=logging.WARNING)
+    root = logging.getLogger("app.services.realtime")
+    root.addHandler(handler)
+    previous = root.level
+    root.setLevel(logging.WARNING)
+    try:
+        yield records
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(previous)
+
+
+
+class TestReconnectsAreVisibleFromOutsideTheProcess:
+    """每一次重连都要打日志,不能只记在内存的 `stats` 里。
+
+    **`stats.reconnects` 只在 `app/cli.py::_run_collect` 退出时打印一次,
+    而生产里这个进程是 `--seconds 0` 永不退出的。** 也就是说在这条日志之前,
+    一条流反复重连、反复失败,从进程外面**完全看不见**。
+
+    实测吃过这个亏:K 线与标记价流双双停了 5 小时,采集器日志 30 分钟一行
+    没有 —— 分不清是"看门狗在反复重连但修不好"还是"看门狗压根没触发"。
+    没有这条日志,这两种情况在外部观察下长得一模一样,而它们要采取的行动
+    完全相反。
+
+    与"停下来是对的,但无声地停下来不对"是同一条:**重连是对的,但无声地
+    重连不对。**
+    """
+
+    async def test_a_reconnect_names_the_stream_and_the_reason(self) -> None:
+
+        redis = FakeRedis()
+        adapter = StreamingAdapter(
+            mark_script=[ConnectionError("坏了")],
+            trade_script=[trade("64800")],
+        )
+        collector = RealtimeCollector(
+            adapter, redis, [SYMBOL],  # type: ignore[arg-type]
+            retry_policy=NO_JITTER, now=FROZEN_CLOCK,
+        )
+
+        with caplog_at_warning() as records:
+            await run_briefly(collector, seconds=0.1)
+
+        reconnect_lines = [r for r in records if "流断开" in r.getMessage()]
+        assert reconnect_lines, "重连必须打日志,否则从进程外面看不见"
+        message = reconnect_lines[0].getMessage()
+        assert "标记价" in message, (
+            f"日志要点名是哪条流断了,否则三条流混在一起分不清;实际是 {message!r}"
+        )
+        assert "ConnectionError" in message, "要带上断开的原因"
+
+    async def test_a_healthy_stream_logs_nothing(self) -> None:
+        """**反向那一半:正常的流不该产生噪声。**
+
+        这轮刚花力气把实盘对账的重复 traceback 压下去,不能在这里再造一个
+        每 3 分钟一行的新噪声源。
+        """
+        redis = FakeRedis()
+        adapter = StreamingAdapter(trade_script=[trade("64800"), trade("64810")])
+        collector = RealtimeCollector(
+            adapter, redis, [SYMBOL],  # type: ignore[arg-type]
+            retry_policy=NO_JITTER, now=FROZEN_CLOCK,
+        )
+
+        with caplog_at_warning() as records:
+            await run_briefly(collector, seconds=0.1)
+
+        assert not [r for r in records if "流断开" in r.getMessage()]

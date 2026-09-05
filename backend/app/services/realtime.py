@@ -22,6 +22,7 @@ K 线同时落库,断线重连后**自动回补断线期间的缺口**。
 import asyncio
 import contextlib
 import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,8 @@ from app.exchanges.base import ExchangeAdapter
 from app.exchanges.retention import INTERVAL_SECONDS, closed_bars_only
 from app.exchanges.retry import RetryPolicy, compute_delay
 from app.repositories.market_data import MarketDataRepository
+
+logger = logging.getLogger(__name__)
 
 MARK_PRICE_KEY = "mark_price:{exchange}:{symbol}"
 LAST_TRADE_KEY = "last_trade:{exchange}:{symbol}"
@@ -161,12 +164,12 @@ class RealtimeCollector:
         """并发跑三条订阅流,任一断开只影响它自己。"""
         stop_event = stop or asyncio.Event()
         tasks = [
-            asyncio.create_task(self._supervise(self._consume_trades, self.stats.trades, stop_event)),
+            asyncio.create_task(self._supervise(self._consume_trades, self.stats.trades, stop_event, "成交")),
             asyncio.create_task(
-                self._supervise(self._consume_mark_prices, self.stats.mark_prices, stop_event)
+                self._supervise(self._consume_mark_prices, self.stats.mark_prices, stop_event, "标记价")
             ),
             asyncio.create_task(
-                self._supervise(self._consume_klines, self.stats.klines, stop_event)
+                self._supervise(self._consume_klines, self.stats.klines, stop_event, "K线")
             ),
         ]
         try:
@@ -182,6 +185,7 @@ class RealtimeCollector:
         consume: Callable[[], AsyncIterator[None]],
         stats: StreamStats,
         stop: asyncio.Event,
+        stream_name: str = "?",
     ) -> None:
         """把一条订阅流跑成"永不放弃"的循环。
 
@@ -222,6 +226,10 @@ class RealtimeCollector:
                 stats.last_error = "StopAsyncIteration: 订阅流结束"
                 stats.reconnects += 1
                 attempt += 1
+                logger.warning(
+                    "%s 流意外结束,重连(第 %d 次连续失败)",
+                    stream_name, attempt, extra={"stream": stream_name},
+                )
                 await self._sleep(compute_delay(attempt, self.retry_policy, None))
                 await self._backfill_gap_after_reconnect()
             except asyncio.CancelledError:
@@ -230,7 +238,24 @@ class RealtimeCollector:
                 stats.last_error = f"{type(exc).__name__}: {exc}"
                 stats.reconnects += 1
                 attempt += 1
-                await self._sleep(compute_delay(attempt, self.retry_policy, None))
+                # **重连必须出声。** `stats.reconnects` 只在 `_run_collect` 退出时
+                # 打印一次,而生产里这个进程是 `--seconds 0` 永不退出的——也就是
+                # 说在此之前,一条流反复重连、反复失败,从进程外面**完全看不见**。
+                #
+                # 实测就吃了这个亏:K 线与标记价流双双停了 5 小时,采集器日志
+                # 30 分钟一行没有,分不清"看门狗在反复重连但修不好"还是"看门狗
+                # 压根没触发"。这与"停下来是对的,但无声地停下来不对"是同一条:
+                # **重连是对的,但无声地重连不对。**
+                #
+                # 用 warning 而不是 info:一次重连是正常的,而这一行的价值在于
+                # 连续多次时能在日志里连成一片,一眼看出"这条流在半死不活"。
+                logger.warning(
+                    "%s 流断开,%.1fs 后重连(第 %d 次连续失败):%s",
+                    stream_name, delay := compute_delay(attempt, self.retry_policy, None),
+                    attempt, stats.last_error,
+                    extra={"stream": stream_name, "reconnects": stats.reconnects},
+                )
+                await self._sleep(delay)
                 await self._backfill_gap_after_reconnect()
             finally:
                 # 超时是靠取消那次 `__anext__` 实现的,生成器停在半路上;

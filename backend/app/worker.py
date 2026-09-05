@@ -570,6 +570,29 @@ def _default_make_live_adapter(
     return build_authenticated_adapter(account, credentials)
 
 
+_reconciliation_failure_signatures: dict[int, str] = {}
+"""每个实盘账户上一次对账失败的"长相"(异常类型 + 消息)。
+
+**只用来决定"这次要不要再打一份完整堆栈",不参与任何业务判断。**
+进程重启即清空——那时重新打印一次是对的,新进程的日志里应该能看到当前
+正在发生什么,而不是靠读者去翻上一个进程的日志。
+"""
+
+
+def _note_reconciliation_failure(account_id: int, exc: BaseException) -> bool:
+    """记下这次失败,返回它是不是"新情况"(值得打完整堆栈)。
+
+    新情况 = 这个账户第一次失败,或者失败的**方式变了**(异常类型或消息不同)。
+    方式变了必须重新打印:"凭据解不开"变成"连接超时"是两回事,压掉后者会让
+    一个真正的新故障藏在旧故障的影子里。
+    """
+    signature = f"{type(exc).__name__}: {exc}"
+    if _reconciliation_failure_signatures.get(account_id) == signature:
+        return False
+    _reconciliation_failure_signatures[account_id] = signature
+    return True
+
+
 async def _sweep_live_reconciliation(
     session: AsyncSession,
     *,
@@ -618,6 +641,7 @@ async def _sweep_live_reconciliation(
     orders_refreshed = 0
     fills_recorded = 0
     accounts_failed = 0
+    suppressed = 0
 
     for account in accounts:
         credentials = await trading_repo.get_credentials(account.id)
@@ -647,12 +671,26 @@ async def _sweep_live_reconciliation(
                 metrics.live_fills_recorded.labels(
                     account_id=str(account.id), source="reconciliation"
                 ).inc(recorded)
-        except Exception:
-            logger.exception(
-                "账户 %d 对账失败,这一轮跳过,下一轮再试",
-                account.id,
-                extra={"account_id": account.id},
-            )
+        except Exception as exc:
+            # **同一个账户反复以同一种方式失败时,只打第一次的完整堆栈。**
+            # 这个 cron 每 30 秒跑一轮,而"凭据解不开"这类配置错误在配置改掉
+            # 之前**永远**不会成功——每轮每账户一份完整 traceback,实测 5 分钟
+            # 刷出 280 条,把日志淹到无法用于排查(查另一个 bug 时就是因为
+            # 这个噪声而找不到关键那一行,只能绕道去查数据库)。
+            #
+            # **但绝不能改成静默。** 下面 `_note_reconciliation_failure` 返回
+            # 是否是"新情况":新情况(第一次,或错误类型/消息变了)照常打完整
+            # 堆栈;重复的只累加计数,由这一轮结束时的汇总行统一报出来。
+            # `accounts_failed` 与 `live_reconciliation_runs` 指标不受影响,
+            # 一直如实计数——降的是重复日志的量,不是可见性。
+            if _note_reconciliation_failure(account.id, exc):
+                logger.exception(
+                    "账户 %d 对账失败,这一轮跳过,下一轮再试",
+                    account.id,
+                    extra={"account_id": account.id},
+                )
+            else:
+                suppressed += 1
             await session.rollback()
             accounts_failed += 1
             metrics.live_reconciliation_runs.labels(outcome="failed").inc()
@@ -660,6 +698,14 @@ async def _sweep_live_reconciliation(
             if adapter is not None:
                 await adapter.close()
 
+    if suppressed:
+        # **这一行是"被压掉的那些"唯一的出口,不能省。** 没有它,重复失败就
+        # 真的变成静默了——而这个 cron 恰恰是实盘自动调仓判定"连接健康"所
+        # 依赖的两条判据之一。
+        logger.warning(
+            "实盘对账:另有 %d 个账户以与上次相同的方式失败(完整堆栈只在第一次打印)",
+            suppressed,
+        )
     logger.info(
         "实盘对账扫描完成: orders_refreshed=%d fills_recorded=%d accounts_failed=%d",
         orders_refreshed, fills_recorded, accounts_failed,

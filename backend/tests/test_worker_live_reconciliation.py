@@ -14,6 +14,7 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -974,3 +975,88 @@ class TestOneBrokenAccountDoesNotStopTheSweep:
         refreshed = await db_session.get(OrderRow, order_id)
         assert refreshed is not None
         assert refreshed.exchange_order_id == "ex-1"
+
+
+class TestRepeatedFailuresAreNotLoggedEveryRound:
+    """同一个账户反复以**同一种方式**失败时,只打第一次的完整堆栈。
+
+    **这个 cron 每 30 秒跑一轮,而"凭据解不开"这类配置错误在配置改掉之前
+    永远不会成功。** 每轮每账户一份 traceback,实测 5 分钟刷出 280 条,
+    把日志淹到无法用于排查 —— 查另一个 bug 时就是因为这个噪声找不到关键
+    那一行,只能绕道去查数据库。
+
+    **但压的只能是重复的日志,不能是可见性:**
+    `accounts_failed` 与指标一直如实计数,被压掉的那些由每轮末尾一行汇总
+    报出来。这个 cron 是实盘自动调仓判定"连接健康"所依赖的两条判据之一,
+    让它无声地失败比日志吵闹危险得多。
+    """
+
+    async def test_the_same_failure_twice_logs_the_traceback_once(
+        self, db_session: AsyncSession, caplog: Any
+    ) -> None:
+        import logging
+
+        from app.worker import _reconciliation_failure_signatures
+
+        account = await _seed_live_account(db_session, name="always-broken")
+        _reconciliation_failure_signatures.pop(account.id, None)
+
+        def factory(row: AccountRow, credentials: object) -> LiveExchangeAdapter:
+            raise ValueError("CREDENTIAL_ENCRYPTION_KEY 是占位符")
+
+        def count_tracebacks() -> int:
+            return sum(
+                1 for r in caplog.records
+                if r.levelno >= logging.ERROR and r.exc_info is not None
+            )
+
+        with caplog.at_level(logging.DEBUG):
+            first = await _sweep_live_reconciliation(
+                db_session, make_adapter=factory  # type: ignore[arg-type]
+            )
+            after_first = count_tracebacks()
+            second = await _sweep_live_reconciliation(
+                db_session, make_adapter=factory  # type: ignore[arg-type]
+            )
+            after_second = count_tracebacks()
+
+        assert first["accounts_failed"] == 1
+        assert second["accounts_failed"] == 1, (
+            "失败计数必须每轮如实上报 —— 压的是日志,不是可见性"
+        )
+        assert after_first == 1, "第一次失败要打完整堆栈"
+        assert after_second == 1, (
+            "第二轮同样的失败不该再打一份堆栈;"
+            f"实际打了 {after_second} 份"
+        )
+
+    async def test_a_different_failure_is_logged_again(
+        self, db_session: AsyncSession, caplog: Any
+    ) -> None:
+        """**失败方式变了必须重新打印。**
+
+        "凭据解不开"变成"连接超时"是两回事,压掉后者会让一个真正的新故障
+        藏在旧故障的影子里 —— 那正是这次降噪最容易引入的副作用。
+        """
+        import logging
+
+        from app.worker import _reconciliation_failure_signatures
+
+        account = await _seed_live_account(db_session, name="changing-failure")
+        _reconciliation_failure_signatures.pop(account.id, None)
+        errors = [ValueError("凭据解不开"), RuntimeError("连接超时")]
+
+        def factory(row: AccountRow, credentials: object) -> LiveExchangeAdapter:
+            raise errors.pop(0)
+
+        with caplog.at_level(logging.DEBUG):
+            await _sweep_live_reconciliation(db_session, make_adapter=factory)  # type: ignore[arg-type]
+            await _sweep_live_reconciliation(db_session, make_adapter=factory)  # type: ignore[arg-type]
+
+        tracebacks = sum(
+            1 for r in caplog.records
+            if r.levelno >= logging.ERROR and r.exc_info is not None
+        )
+        assert tracebacks == 2, (
+            f"失败方式变了要重新打完整堆栈,实际只打了 {tracebacks} 份"
+        )

@@ -22,6 +22,7 @@ from app.exchanges.retry import RetryPolicy
 from app.services.realtime import (
     MARK_PRICE_KEY,
     CollectorStats,
+    KlineStorageStalledError,
     RealtimeCollector,
     StreamStats,
     is_stale,
@@ -778,3 +779,91 @@ class TestReconnectsAreVisibleFromOutsideTheProcess:
             await run_briefly(collector, seconds=0.1)
 
         assert not [r for r in records if "流断开" in r.getMessage()]
+
+
+class TestAStreamThatTalksButStoresNothingIsAlsoDead:
+    """流在持续推送、却一根 K 线都不落库 —— 同样要当作断线。
+
+    **`_supervise` 的看门狗只能发现"流不说话了",发现不了"流在说话但说的
+    全是没用的"。** 实测形态:K 线流持续推送当前**未收盘**的那根,
+    `_store_if_closed` 正确地拒绝它,于是消息源源不断而库里一根新线都没有——
+    停了 5.5 小时,看门狗一次没响,采集进程与容器健康检查全程正常,
+    只有观察盘的审计行(`data_as_of` 显示数据龄一小时一小时往上涨)记下了它。
+
+    这是本会话所有健康信号的同一个毛病:**量的东西不对**。采集器健康检查量
+    成交流的新鲜度,漏掉 K 线流的死亡;看门狗量消息到达,漏掉存储停滞。
+
+    判据用 2 个周期而不是几分钟:K 线本来就每周期才收盘一次,1h 周期下
+    "三分钟没落库"完全正常;2 个周期意味着整整错过了一次收盘。
+    """
+
+    async def test_the_stall_check_fires_after_two_intervals_without_a_store(self) -> None:
+        """直接测决策点 `_raise_if_storage_stalled`。
+
+        **不走完整的流水线是刻意的:** 生产里推送的是"随时间前进的当前那根",
+        它永远不收盘;而在测试里如果让时钟走过两个周期,那根固定的线就会
+        收盘并被正常存下来 —— 想同时满足"时间走过 2 小时"和"这根线始终
+        不收盘",只能让推送内容跟着时钟动,那样构造出来的用例读起来比它
+        要守的规则还难懂。决策逻辑本身在这个方法里,直接钉它。
+        """
+        clock = {"now": NOW}
+        collector = RealtimeCollector(
+            StreamingAdapter(), FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=RecordingRepository(),  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            now=lambda: clock["now"],
+        )
+
+        collector._raise_if_storage_stalled()  # 第一次:建立基线,不该抛
+        clock["now"] = NOW + timedelta(hours=1, minutes=30)
+        collector._raise_if_storage_stalled()  # 1.5 个周期:还在容忍范围内
+
+        clock["now"] = NOW + timedelta(hours=2, minutes=30)
+        with pytest.raises(KlineStorageStalledError, match="没有任何一根落库"):
+            collector._raise_if_storage_stalled()
+
+    async def test_a_store_resets_the_stall_clock(self) -> None:
+        """落库成功要把计时重置 —— 否则一条正常的流跑满两个周期后会自炸。"""
+        clock = {"now": NOW}
+        repository = RecordingRepository()
+        collector = RealtimeCollector(
+            StreamingAdapter(), FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            now=lambda: clock["now"],
+        )
+        collector._raise_if_storage_stalled()
+
+        # 一个半小时后正常存下一根(那根线早已收盘)
+        clock["now"] = NOW + timedelta(hours=1, minutes=30)
+        await collector._store_if_closed(SYMBOL, make_klines(NOW - timedelta(hours=3), 1)[0])
+        assert repository.all_klines, "前提:这根应当被存下来"
+
+        # 再过一个半小时 —— 距上次落库只有 1.5 个周期,不该抛
+        clock["now"] = NOW + timedelta(hours=3)
+        collector._raise_if_storage_stalled()
+
+    async def test_a_stream_that_actually_stores_is_left_alone(self) -> None:
+        """**反向那一半:正常落库的流不能被这道检查打断。**
+
+        1h 周期下两次落库之间本来就隔一个小时,判据要是设成"几分钟没落库
+        就重连",正常的流会被打成半死不活 —— 那比原来的问题更糟。
+        """
+        repository = RecordingRepository()
+        bars = make_klines(NOW - timedelta(hours=5), 5)
+        adapter = StreamingAdapter(kline_script=[(SYMBOL, b) for b in bars])
+        collector = RealtimeCollector(
+            adapter, FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            retry_policy=NO_JITTER,
+            now=lambda: NOW,
+        )
+
+        await run_briefly(collector, seconds=0.15)
+
+        assert repository.all_klines, "这几根都已收盘,应当正常落库"
+        assert collector.stats.klines.reconnects == 0, "正常落库的流不该被打断"

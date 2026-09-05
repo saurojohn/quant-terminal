@@ -36,6 +36,15 @@ from app.exchanges.retention import INTERVAL_SECONDS, closed_bars_only
 from app.exchanges.retry import RetryPolicy, compute_delay
 from app.repositories.market_data import MarketDataRepository
 
+
+class KlineStorageStalledError(RuntimeError):
+    """K 线流还在吐消息,但长时间没有任何一根真的落库。
+
+    单独一个类型而不是复用 `ConnectionError`:它在日志里要能一眼与真正的
+    网络断开区分开 —— 两者的排查方向完全不同。
+    """
+
+
 logger = logging.getLogger(__name__)
 
 MARK_PRICE_KEY = "mark_price:{exchange}:{symbol}"
@@ -155,6 +164,17 @@ class RealtimeCollector:
         self.stats = CollectorStats()
         # 每个合约最后一根**已落库**的 K 线时间,重连后据此确定回补区间。
         self._last_stored_bar: dict[str, datetime] = {}
+        self._last_store_at: datetime | None = None
+        """最后一次**真的把一根 K 线写进库**的时刻(不是"最后收到一条消息")。
+
+        **这两者不是一回事,而它们的差别正是一次 5.5 小时故障的成因。**
+        `_consume_klines` 每收到一条消息就 yield,不管 `_store_if_closed` 有没有
+        存下来;`_supervise` 的看门狗量的是 yield,于是流"在吐消息但一根线都
+        不落库"时它完全不响 —— 实测中 K 线停更 5.5 小时,看门狗一次都没触发,
+        采集进程与容器健康检查全程正常。
+
+        与采集器健康检查那个毛病同源:**量的东西不对**。那个量成交流的新鲜度,
+        漏掉了 K 线流的死亡;这个量消息到达,漏掉了存储停滞。"""
 
     # ------------------------------------------------------------------
     # 主循环
@@ -329,7 +349,43 @@ class RealtimeCollector:
             )
             await self._store_if_closed(symbol, kline)
             self._record(self.stats.klines)
+            self._raise_if_storage_stalled()
             yield None
+
+    def _raise_if_storage_stalled(self) -> None:
+        """流还在吐消息、却长时间一根线都没落库时,当作断线抛出去。
+
+        **`_supervise` 的看门狗只能发现"流不说话了",发现不了"流在说话但
+        说的全是没用的"。** 实测形态:K 线流持续推送当前**未收盘**的那根
+        (`_store_if_closed` 正确地拒绝它),消息因此源源不断,而库里一根新线
+        都没有 —— 停了 5.5 小时,看门狗一次没响,容器健康检查全程绿。
+
+        判据用 2 个周期而不是几分钟:K 线**本来就**每个周期才收盘一次,
+        1h 周期下"三分钟没落库"是完全正常的。2 个周期意味着"整整错过了一次
+        收盘",那才是异常。代价是 1h 周期下最长 2 小时才发现 —— 比无上限地
+        卡死好,而且这期间自动调仓那边的陈旧兜底(3 个周期)仍然拦着,
+        不会拿旧数据下单。
+
+        没配置落库(`market_data is None`)时不判:那种模式下本来就不该有
+        落库,拿它当故障是误报。
+        """
+        if self.market_data is None:
+            return
+        seconds = INTERVAL_SECONDS.get(self.interval)
+        if seconds is None:
+            return
+        if self._last_store_at is None:
+            # 还没存过任何一根:进程刚起来,给它一个周期的宽限,否则每次启动
+            # 都会先自炸一次重连。
+            self._last_store_at = self._now()
+            return
+        stalled_for = self._now() - self._last_store_at
+        if stalled_for > timedelta(seconds=seconds) * 2:
+            self._last_store_at = self._now()  # 重连后重新计时,避免连环触发
+            raise KlineStorageStalledError(
+                f"K 线流仍在推送消息,但已 {stalled_for} 没有任何一根落库"
+                f"(周期 {self.interval},上限 2 个周期)"
+            )
 
     async def _store_if_closed(self, symbol: str, kline: Kline) -> None:
         """只落库**已收盘**的 K 线。
@@ -349,6 +405,7 @@ class RealtimeCollector:
             return  # 尚未收盘
 
         await self.market_data.upsert_klines(instrument_id, self.interval, [kline])
+        self._last_store_at = self._now()
         # **必须在这里提交,采集器就是这条写入路径的调用方。** 本项目的约定是
         # 仓储层不提交、由调用方提交(`app/repositories` 里 0 处 commit),而
         # 采集器的调用方 `app/cli.py::_run_collect` 把一个 session 开着跑到进程

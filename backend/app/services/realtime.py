@@ -404,8 +404,22 @@ class RealtimeCollector:
         if self._now() < kline.open_time + step:
             return  # 尚未收盘
 
-        await self.market_data.upsert_klines(instrument_id, self.interval, [kline])
-        self._last_store_at = self._now()
+        # **只有真的新增了行才算"存储在推进"。** `upsert_klines` 用的是
+        # `ON CONFLICT DO NOTHING`,返回值是**实际新增行数**(它的文档字符串
+        # 明写了"不含被 DO NOTHING 跳过的")。流反复推送**同一根已经存过**的线
+        # 时,收盘检查会通过、upsert 会被调用、而写入 0 行 —— 把这种情况当成
+        # 推进,停滞检查就永远不会响。
+        #
+        # 实测:上一版把返回值丢掉了,于是 K 线停更 9.5 小时而
+        # `_raise_if_storage_stalled` 一次没触发。这是本会话第四次栽在
+        # 「量的东西不对」上(容器健康检查量成交流、`_supervise` 看门狗量消息
+        # 到达、上一版停滞检查量「调用了 upsert」),而且是在我刚把前三次
+        # 总结成一张表之后。
+        inserted = await self.market_data.upsert_klines(
+            instrument_id, self.interval, [kline]
+        )
+        if inserted:
+            self._last_store_at = self._now()
         # **必须在这里提交,采集器就是这条写入路径的调用方。** 本项目的约定是
         # 仓储层不提交、由调用方提交(`app/repositories` 里 0 处 commit),而
         # 采集器的调用方 `app/cli.py::_run_collect` 把一个 session 开着跑到进程

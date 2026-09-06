@@ -141,12 +141,18 @@ class RecordingRepository:
     def __init__(self) -> None:
         self.stored: list[tuple[int, str, list[Kline]]] = []
         self.session = RecordingSession()
+        self.next_inserted: int | None = None
+        """下一次 `upsert_klines` 要报告新增几行。
+
+        `None` = 照常返回批次大小。设成 0 用来模拟 `ON CONFLICT DO NOTHING`
+        跳过全部重复行 —— **真实的 `upsert_klines` 返回的正是实际新增行数**,
+        假仓储不能只会报告「我被调用了」。"""
 
     async def upsert_klines(
         self, instrument_id: int, interval: str, klines: list[Kline]
     ) -> int:
         self.stored.append((instrument_id, interval, list(klines)))
-        return len(klines)
+        return len(klines) if self.next_inserted is None else self.next_inserted
 
     @property
     def all_klines(self) -> list[Kline]:
@@ -867,3 +873,69 @@ class TestAStreamThatTalksButStoresNothingIsAlsoDead:
 
         assert repository.all_klines, "这几根都已收盘,应当正常落库"
         assert collector.stats.klines.reconnects == 0, "正常落库的流不该被打断"
+
+
+class TestReStoringTheSameBarIsNotProgress:
+    """反复写同一根**已经存过**的线,不算"存储在推进"。
+
+    **这是本会话第四次栽在「量的东西不对」上,前三次是:**
+    容器健康检查量成交流的新鲜度(漏掉 K 线流死亡)、`_supervise` 看门狗量
+    消息有没有到达(漏掉存储停滞)、上一版停滞检查量「调用了 upsert」
+    (漏掉这一条)。
+
+    `upsert_klines` 用的是 `ON CONFLICT DO NOTHING`,返回值是**实际新增行数**
+    —— 它的文档字符串明写了"不含被 DO NOTHING 跳过的"。上一版把这个返回值
+    丢掉了,于是流反复推送同一根已存过的线时:收盘检查通过、upsert 被调用、
+    写入 0 行,而计时被刷新 —— 停滞检查永远不响。
+
+    实测代价:K 线停更 **9.5 小时**,`_raise_if_storage_stalled` 一次没触发,
+    容器全程 healthy。
+    """
+
+    async def test_a_duplicate_bar_does_not_reset_the_stall_clock(self) -> None:
+        clock = {"now": NOW}
+        repository = RecordingRepository()
+        collector = RealtimeCollector(
+            StreamingAdapter(), FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            now=lambda: clock["now"],
+        )
+        collector._raise_if_storage_stalled()  # 建立基线
+
+        bar = make_klines(NOW - timedelta(hours=3), 1)[0]
+        await collector._store_if_closed(SYMBOL, bar)  # 第一次:真的写进去了
+        assert repository.all_klines == [bar]
+
+        # 之后反复推同一根 —— 生产里流恢复后重放缓存就是这个形状。
+        repository.next_inserted = 0  # ON CONFLICT DO NOTHING:写入 0 行
+        clock["now"] = NOW + timedelta(hours=1)
+        await collector._store_if_closed(SYMBOL, bar)
+        clock["now"] = NOW + timedelta(hours=2, minutes=30)
+        await collector._store_if_closed(SYMBOL, bar)
+
+        with pytest.raises(KlineStorageStalledError):
+            collector._raise_if_storage_stalled()
+
+    async def test_a_genuinely_new_bar_does_reset_it(self) -> None:
+        """**反向那一半:真的新增了行,就必须重置计时。**
+
+        否则一条完全正常的流跑满两个周期后会自炸重连。
+        """
+        clock = {"now": NOW}
+        repository = RecordingRepository()
+        collector = RealtimeCollector(
+            StreamingAdapter(), FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            now=lambda: clock["now"],
+        )
+        collector._raise_if_storage_stalled()
+
+        clock["now"] = NOW + timedelta(hours=1, minutes=30)
+        await collector._store_if_closed(SYMBOL, make_klines(NOW - timedelta(hours=3), 1)[0])
+
+        clock["now"] = NOW + timedelta(hours=3)
+        collector._raise_if_storage_stalled()  # 距上次真实写入仅 1.5 周期,不该抛

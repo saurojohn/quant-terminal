@@ -128,12 +128,29 @@ function App() {
     if (selected !== null) navigate({ symbol: formatSymbolKey(selected) });
   }, [route.symbol, selected, selectInstrument, navigate]);
 
+  // **URL↔store 的同步必须是双向的。**
+  //
+  // 早先的写法是「URL 上有 accountId 就只做 URL→store,然后 return」——
+  // 而 URL 上那个值是首屏加载时应用自己写进去的,于是从第二次交互起,
+  // 顶栏账户下拉框就**永久失效**:用户选 200 → store 变 200 → 这个 effect
+  // 发现 URL 还是 51 → 立刻把 store 改回 51 → return,URL 永远没机会更新。
+  // 实测中只能靠直接改 localStorage 才切得动账户,而普通用户没有这个选项。
+  //
+  // 用一个 ref 记住「上一次我们看到的 URL 值」来分辨两个方向:
+  // URL 变了(前进后退、手改地址栏、别人发来的链接)→ 跟随 URL;
+  // URL 没变而 store 变了(用户在界面上选的)→ 把它写回 URL。
+  // 这样 `useRoute` 文档字符串里「URL 是唯一事实来源」那条依然成立——
+  // 用户操作最终也落到 URL 上,只是多了一条通往它的路。
+  const lastSeenRouteAccountId = useRef(route.accountId);
   useEffect(() => {
-    if (route.accountId !== null) {
+    const urlChanged = route.accountId !== lastSeenRouteAccountId.current;
+    lastSeenRouteAccountId.current = route.accountId;
+
+    if (urlChanged && route.accountId !== null) {
       if (route.accountId !== accountId) selectAccount(route.accountId);
       return;
     }
-    if (accountId !== null) navigate({ accountId });
+    if (accountId !== null && accountId !== route.accountId) navigate({ accountId });
   }, [route.accountId, accountId, selectAccount, navigate]);
 
   const token = useAuthStore((s) => s.token);

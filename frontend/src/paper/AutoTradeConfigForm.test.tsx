@@ -220,7 +220,7 @@ describe("<AutoTradeConfigForm />", () => {
       await waitFor(() => expect(screen.getByText("自动调仓")).toBeInTheDocument());
       expect(screen.getByText(/这是实盘账户/)).toBeInTheDocument();
       expect(screen.queryByText(/即便是模拟盘/)).not.toBeInTheDocument();
-      expect(screen.getByLabelText("单次调仓名义价值上限(实盘必填)")).toBeInTheDocument();
+      expect(screen.getByLabelText("单次调仓下单成交额上限(实盘必填)")).toBeInTheDocument();
     });
 
     it("does not show the notional cap field for a paper account", async () => {
@@ -230,7 +230,7 @@ describe("<AutoTradeConfigForm />", () => {
       renderForm(51, false);
 
       await waitFor(() => expect(screen.getByText("自动调仓")).toBeInTheDocument());
-      expect(screen.queryByLabelText("单次调仓名义价值上限(实盘必填)")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("单次调仓下单成交额上限(实盘必填)")).not.toBeInTheDocument();
     });
 
     it("blocks enabling until all three live safety valves are filled in", async () => {
@@ -249,7 +249,7 @@ describe("<AutoTradeConfigForm />", () => {
       // 勾了"启用"但三条安全阀都还没填——不该能提交。
       expect(screen.getByRole("button", { name: "创建配置" })).toBeDisabled();
 
-      await userEvent.type(screen.getByLabelText("单次调仓名义价值上限(实盘必填)"), "10000");
+      await userEvent.type(screen.getByLabelText("单次调仓下单成交额上限(实盘必填)"), "10000");
       // **只填名义价值上限还不够。** 它约束的是"单次调仓能做多大动作",
       // 不会因为账户在亏钱而停手——回撤/日亏那两条才会。
       expect(screen.getByRole("button", { name: "创建配置" })).toBeDisabled();

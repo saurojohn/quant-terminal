@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import * as apiClient from "./api/client";
 import { useAuthStore } from "./auth/authStore";
+import { usePaperAccountStore } from "./paper/accountStore";
 
 function renderWithQueryClient() {
   const queryClient = new QueryClient({
@@ -126,5 +127,51 @@ describe("App", () => {
       expect(screen.getByRole("tab", { name: "行情" })).toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: "退出登录" })).toBeInTheDocument();
+  });
+});
+
+describe("账户切换器与 URL 的同步", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useAuthStore.setState({ token: null });
+    usePaperAccountStore.setState({ accountId: null });
+    window.location.hash = "";
+  });
+
+  /** **URL 是唯一事实来源,但那必须是双向的。**
+   *
+   * `App.tsx` 里 URL↔store 的同步只实现了 URL→store 那一半:URL 上带了
+   * accountId 时直接 `return`,永远不把用户在 UI 里的选择写回 URL。于是
+   * 用户在顶栏下拉框选新账户时:
+   *
+   *   1. `select(200)` 把 store 改成 200
+   *   2. effect 触发,此时 URL 里还是旧的 51
+   *   3. `51 !== 200` → `selectAccount(51)`,**把它改回去**
+   *   4. `return` —— URL 永远没机会更新
+   *
+   * 而 URL 上那个 accountId 是首次加载时应用自己写进去的,所以**从第二次
+   * 交互起这个下拉框就永久失效**。实测:界面上选了没有任何反应,最后只能
+   * 直接改 localStorage 才切得动账户 —— 而普通用户没有这个选项。
+   */
+  it("在下拉框里选另一个账户,选择要生效并写回 URL", async () => {
+    mockSingleUserMode();
+    vi.spyOn(apiClient, "fetchHealth").mockResolvedValue({ status: "ok", db: true, redis: true });
+    vi.spyOn(apiClient, "fetchPaperAccounts").mockResolvedValue([
+      { id: 51, name: "老账户" },
+      { id: 200, name: "新账户" },
+    ] as never);
+
+    // 先让应用进入"URL 上已经有 accountId"的状态 —— 这正是首屏加载之后的常态。
+    usePaperAccountStore.setState({ accountId: 51 });
+    renderWithQueryClient();
+    await waitFor(() => expect(window.location.hash).toContain("account=51"));
+
+    const switcher = await screen.findByLabelText("模拟盘账户");
+    await userEvent.selectOptions(switcher, "200");
+
+    await waitFor(() => {
+      expect(usePaperAccountStore.getState().accountId).toBe(200);
+    });
+    expect(window.location.hash).toContain("account=200");
   });
 });

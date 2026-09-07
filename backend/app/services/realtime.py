@@ -32,7 +32,11 @@ import redis.asyncio as aioredis
 from app.config import get_settings
 from app.domain.market_data import Kline, MarkPrice
 from app.exchanges.base import ExchangeAdapter
-from app.exchanges.retention import INTERVAL_SECONDS, closed_bars_only
+from app.exchanges.retention import (
+    INTERVAL_SECONDS,
+    closed_bars_only,
+    drop_page_placeholder,
+)
 from app.exchanges.retry import RetryPolicy, compute_delay
 from app.repositories.market_data import MarketDataRepository
 
@@ -473,7 +477,13 @@ class RealtimeCollector:
             # 半成品写进去就永久冻结。这条路径此前漏了这道规矩,而它下面
             # 40 行的 `_store_if_closed` 把违反它称为"最隐蔽的未来函数之一"。
             # 规矩收口在 `retention.closed_bars_only`,三条写入路径共用一份。
-            klines = closed_bars_only(list(klines), self.interval, self._now())
+            # 页末那根是交易所给的占位(四价=上一根收盘、volume=0),
+            # 和"未收盘"是两回事,`closed_bars_only` 拦不住它。规矩同样
+            # 收口在 `retention`,三条写入路径共用一份。丢掉它不会留洞:
+            # `_last_stored_bar` 停在已入库的那根上,下一次回补会从它
+            # 之后重新取,那时它不在末位。
+            klines = drop_page_placeholder(list(klines))
+            klines = closed_bars_only(klines, self.interval, self._now())
             if not klines:
                 continue
             inserted = await self.market_data.upsert_klines(

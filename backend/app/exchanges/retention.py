@@ -9,6 +9,7 @@
 而且失败一次才知道边界在哪,浪费一轮请求。
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -118,3 +119,34 @@ def closed_bars_only[K: "_HasOpenTime"](
         return bars
     cutoff = (now or datetime.now(UTC)) - timedelta(seconds=seconds)
     return [b for b in bars if b.open_time <= cutoff]
+
+
+def drop_page_placeholder[T](page: Sequence[T]) -> list[T]:
+    """丢掉交易所分页响应里的**末位占位**,只留真数据。
+
+    **这条规矩和 `closed_bars_only` 一样,必须只有一份实现**,因为写
+    `klines` 的路径有三条(`BackfillService._fetch_backfill_pages`、
+    `RealtimeCollector._backfill_gap_after_reconnect`、
+    `QualityCheckService` 的缺口回填),三条都会踩到它。
+
+    实测 Gate.io(2026-09-07),同一根 XRP/USDT:USDT 2025-09-18 02:00:
+
+        排在第 1000 位(页末) → o=h=l=c=3.0917  volume=0
+        排在第  999 位        → o=3.0918 h=3.0949 l=3.0789 c=3.0938
+                                volume=5557130
+        页只有 10 根、排第 10  → 又变回 o=h=l=c=3.0917  volume=0
+
+    页多大都一样:末位放的是"下一根的空壳",不在末位取回来就是真值。
+
+    **这不是 `closed_bars_only` 管的那根。** 那根是"尚未收盘的当前线",
+    这根是一根早就收盘的历史线,只是被放在末位时被换成了空壳——两条规矩
+    互不覆盖,都得有。
+
+    后果被 `upsert_klines` 的 `ON CONFLICT DO NOTHING` 放大成永久性的:假线
+    一旦落库就赢了,之后再怎么回填都改不回来。全量分页审计在 1h 表里找到
+    65 根这样的线,横跨 2025-09 到 2026-09。
+
+    调用方丢掉末位之后要**把游标退回到它身上**(而不是它之后),让下一页
+    把它当页内元素重取;否则"不存假线"会变成"每页缺一根",比假线更难发现。
+    """
+    return list(page[:-1])

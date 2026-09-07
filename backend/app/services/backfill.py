@@ -28,7 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.instruments import Instrument
 from app.domain.market_data import FundingRate, Kline, OpenInterestPoint
 from app.exchanges.base import ExchangeAdapter
-from app.exchanges.retention import INTERVAL_SECONDS, DataKind, closed_bars_only
+from app.exchanges.retention import (
+    INTERVAL_SECONDS,
+    DataKind,
+    closed_bars_only,
+    drop_page_placeholder,
+)
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.services.delisting import StoredInstrument, detect_delistings
@@ -548,8 +553,34 @@ class BackfillService:
                 )
                 continue  # 丢弃这一批重取:它对应的不是当前游标处的区间
 
-            total_fetched += len(batch)
-            total_inserted += await self._store(kind, instrument_id, interval, batch, now)
+            # **每一页的最后一根都不能信。**
+            #
+            # 实测 Gate.io:分页响应的末位放的是"下一根的占位"——开高低收
+            # 四个价全等于上一根的收盘、成交量 0。页多大都一样(1000 根和
+            # 10 根的末位都是这个形状),而同一根 K 线只要不在末位取回来
+            # 就是完整的真值。
+            #
+            # 这不是"未收盘的那一根",`closed_bars_only` 拦不住它:它是一根
+            # 早已收盘的历史线,只是被放在末位时给了个空壳。照单全收的后果
+            # 是**每翻一页就在库里留一根假线**,而 `upsert_klines` 用的是
+            # `ON CONFLICT DO NOTHING`——假线一旦落库就赢了,之后再怎么回填
+            # 都改不回来。库里 78 根 `o=h=l=c`、`volume=0` 的线就是这么来的。
+            #
+            # 处理办法是丢掉末位、把游标退回到它身上,让下一页从它开始取
+            # ——那时它不在末位,拿回来的就是真值。代价是每页多取一根,
+            # 换来的是"页边界"这个概念根本不会在数据里留下痕迹。
+            #
+            # 只对 K 线这么做。同样实测过资金费率:它的末条无论在页末还是
+            # 页中取回来都一模一样,没有占位这回事。没有证据就不顺手一起改
+            # ——多丢一条资金费率是真的丢数据,不是保守。
+            drops_placeholder = kind in (DataKind.KLINE, DataKind.MARK_PRICE_KLINE)
+            usable = drop_page_placeholder(batch) if drops_placeholder else batch
+
+            total_fetched += len(usable)
+            if usable:
+                total_inserted += await self._store(
+                    kind, instrument_id, interval, usable, now
+                )
 
             last_timestamp = self._timestamp_of(batch[-1])
             # 游标不推进说明交易所在重复返回同一批,继续循环只会空转。
@@ -559,6 +590,10 @@ class BackfillService:
                 if window is None:
                     return total_fetched, total_inserted, False
                 cursor += window
+            elif drops_placeholder:
+                # 停在被丢掉的那一根上(不是它之后),下一页把它当页内元素
+                # 重取——那一次拿到的才是真值。
+                cursor = last_timestamp
             else:
                 cursor = last_timestamp + step
 

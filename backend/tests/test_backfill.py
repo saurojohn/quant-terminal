@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from typing import ClassVar
 
 from sqlalchemy import func, select
@@ -75,6 +76,30 @@ def make_klines(start: datetime, count: int, step_hours: int = 1) -> list[Kline]
     ]
 
 
+def with_page_placeholder(bars: list[Kline], step_hours: int = 1) -> list[Kline]:
+    """在一页 K 线末尾补上交易所真实会给的那根占位。
+
+    实测 Gate.io:分页响应的最后一位不是数据,是"下一根的空壳"——开高低收
+    四价全等于上一根收盘、成交量 0,页多大都一样。这个假适配器过去只给
+    干净的数据,于是"把页末当真数据存下来"这个缺陷在测试里完全看不见,
+    库里因此攒了 78 根假线。假的要像真的,否则测试只是在自我确认。
+    """
+    if not bars:
+        return []
+    last = bars[-1]
+    return [
+        *bars,
+        Kline(
+            open_time=last.open_time + timedelta(hours=step_hours),
+            open=last.close,
+            high=last.close,
+            low=last.close,
+            close=last.close,
+            volume=Decimal(0),
+        ),
+    ]
+
+
 class FakeAdapter:
     """假交易所适配器。
 
@@ -119,10 +144,12 @@ class FakeAdapter:
             return []
         if self._never_advance:
             # 交易所始终返回同一批 —— 游标不推进,回填必须察觉并停止。
-            return make_klines(since, self._klines_per_page)
+            return with_page_placeholder(make_klines(since, self._klines_per_page))
         if seen >= self._pages:
             return []
-        return make_klines(since, self._klines_per_page)
+        # `klines_per_page` 是**真数据**的条数;占位那根是额外附加的,和真实
+        # 交易所一样。回填丢掉它之后落库的条数正好还是 `klines_per_page`。
+        return with_page_placeholder(make_klines(since, self._klines_per_page))
 
     async def fetch_klines(
         self,
@@ -1067,3 +1094,88 @@ class TestUnclosedBarIsNeverStored:
         rows = (await db_session.execute(KlineRow.__table__.select())).all()
         stored = sorted(r.open_time for r in rows if r.interval == "1h")
         assert stored == [SINCE + timedelta(hours=i) for i in range(5)]
+
+
+class TestPageBoundaryPlaceholderIsNeverStored:
+    """分页响应的**最后一根**是交易所给的占位,不是数据,不能落库。
+
+    实测 Gate.io(2026-09-07),同一根 XRP/USDT:USDT 2025-09-18 02:00:
+
+        取回来时排在第 1000 位(页末) → o=h=l=c=3.0917, volume=0
+        取回来时排在第  999 位         → o=3.0918 h=3.0949 l=3.0789
+                                         c=3.0938, volume=5557130
+        页只有 10 根、它排在第 10 位   → 又变回 o=h=l=c=3.0917, volume=0
+
+    页多大都一样:末位永远是"下一根的空壳"。
+
+    **`closed_bars_only` 拦不住它** —— 它不是正在形成的那一根,而是一根
+    早就收盘的历史线,只是被放在末位时被交易所换成了空壳。两个缺陷长得像,
+    根因完全不同。
+
+    后果被 `upsert_klines` 的 `ON CONFLICT DO NOTHING` 放大成永久性的:假线
+    一旦落库就赢了,之后再怎么回填都改不回来。全量分页审计在库里找到 **78**
+    根这样的线,横跨 2025-09 到 2026-09,分布在多条互相错开的 1000 小时格
+    子上——每条格子对应一次历史回填,每翻一页留一根。
+    """
+
+    async def test_the_placeholder_bar_is_stored_with_its_real_values(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(klines_per_page=5, pages=3)
+        service = BackfillService(adapter, db_session)
+        # `now` 推到所有数据之后,免得"未收盘过滤"顺手挡掉末尾那根,
+        # 那样这个测试就分不清是哪条规则在起作用了。
+        await service.run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"], now=SINCE + timedelta(days=30)
+        )
+
+        rows = [
+            r
+            for r in (
+                await db_session.execute(
+                    KlineRow.__table__.select().order_by(KlineRow.open_time)
+                )
+            ).all()
+            if r.interval == "1h"
+        ]
+        assert rows, "一根都没落库,这个测试就什么也没验证"
+
+        empty = [
+            r
+            for r in rows
+            if r.volume == 0 and r.open == r.high == r.low == r.close
+        ]
+        assert not empty, (
+            "库里出现了四价相同、成交量为 0 的线,说明页末的占位被当成数据存了:"
+            f"{[r.open_time.isoformat() for r in empty]}"
+        )
+
+    async def test_the_boundary_bar_is_not_silently_skipped_either(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**反向那一半。**
+
+        "丢掉页末"最容易做错的方向是做成"每页少一根"——数据不再是假的,
+        而是有洞,比假线更难发现。页边界那根必须被下一页重取回来并入库,
+        时间轴上不能缺任何一根。
+        """
+        adapter = FakeAdapter(klines_per_page=5, pages=3)
+        service = BackfillService(adapter, db_session)
+        await service.run(
+            ["BTC/USDT:USDT"], SINCE, intervals=["1h"], now=SINCE + timedelta(days=30)
+        )
+
+        stored = sorted(
+            r.open_time
+            for r in (await db_session.execute(KlineRow.__table__.select())).all()
+            if r.interval == "1h"
+        )
+        gaps = [
+            (a, b)
+            for a, b in pairwise(stored)
+            if b - a != timedelta(hours=1)
+        ]
+        assert not gaps, (
+            "页边界处出现了空洞,说明末位被丢掉之后没有重新取回来:"
+            f"{[(a.isoformat(), b.isoformat()) for a, b in gaps]}"
+        )

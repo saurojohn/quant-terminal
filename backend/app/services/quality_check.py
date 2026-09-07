@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.market_data import Kline
 from app.exchanges.base import ExchangeAdapter
+from app.exchanges.retention import drop_page_placeholder
 from app.models.instrument import Instrument as InstrumentRow
 from app.repositories.market_data import MarketDataRepository
 from app.services.data_quality import (
@@ -222,6 +223,10 @@ class QualityCheckService:
             fetched = await adapter.fetch_klines(
                 symbol, interval, since=gap.start, limit=gap.missing_bars + 2
             )
+            # 末位是交易所给的占位而不是数据(见 `drop_page_placeholder`)。
+            # 这里多取了 2 根做余量,占位那根通常会被下面的区间过滤挡掉——
+            # 但"通常"不是不变量:缺口正好顶到窗口右端时它就落在区间内了。
+            fetched = drop_page_placeholder(list(fetched))
             in_range = [k for k in fetched if gap.start <= k.open_time <= gap.end]
             await self.market_data.upsert_klines(instrument_id, interval, in_range)
         await self.session.commit()

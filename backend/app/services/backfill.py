@@ -162,6 +162,21 @@ class BackfillReport:
             if d.fetched_nothing_over(self.started_at - d.effective_since)
         ]
 
+    @property
+    def symbols_without_tiers(self) -> list[str]:
+        """档位拉取**成功但返回空**的合约。
+
+        理由和 `empty_datasets`、`tier_errors` 完全一样:它不抛异常,`tiers_written`
+        里记的是 0,汇总行上只体现为"档数少了一点",没有人会看见。但零档位和
+        拉取失败的后果是**同一个**——内核在档位缺失时拒绝计算强平,任何碰到这个
+        合约的回测直接抛 `MissingMarginTiersError`。
+
+        实测(2026-09-07):CXMT/USDT:USDT 在库里躺了近两个月零档位,直到一次
+        回测撞上去才暴露;而交易所当时问一下就给 17 档。**报告里少一行字,
+        代价是两个月后才发现。**
+        """
+        return sorted(sym for sym, n in self.tiers_written.items() if n == 0)
+
     def render(self) -> str:
         """人类可读的汇总报告。
 
@@ -184,6 +199,14 @@ class BackfillReport:
                 "⚠️ 以下合约的保证金档位拉取失败 —— 行情数据有,但**回测中不可用**",
                 "   (内核在档位缺失时会拒绝计算强平,而不是当作 0):",
                 *(f"      ✗ {err}" for err in self.tier_errors),
+                "",
+            ]
+
+        if self.symbols_without_tiers:
+            lines += [
+                "⚠️ 以下合约的保证金档位**取回来是空的** —— 后果与上面拉取失败相同",
+                "   (没抛异常,所以不在上一段里;但零档位一样让回测拒绝计算强平):",
+                *(f"      ∅ {sym}" for sym in self.symbols_without_tiers),
                 "",
             ]
 

@@ -1179,3 +1179,62 @@ class TestPageBoundaryPlaceholderIsNeverStored:
             "页边界处出现了空洞,说明末位被丢掉之后没有重新取回来:"
             f"{[(a.isoformat(), b.isoformat()) for a, b in gaps]}"
         )
+
+
+class TestZeroTiersAreCalledOutNotJustFailures:
+    """档位"取回来是空的"必须和"拉取失败"一样被报出来。
+
+    两者后果**完全相同**:内核在档位缺失时拒绝计算强平(`MissingMarginTiersError`),
+    任何碰到这个合约的回测直接失败。但只有抛异常的那条路进了 `tier_errors`,
+    返回空列表的那条路只在 `tiers_written` 里记个 0,汇总行上体现为"档数少了
+    一点",没有人会看见。
+
+    实测(2026-09-07):CXMT/USDT:USDT 在库里躺了近两个月零档位,直到 2026-08-31
+    一次回测撞上去才暴露 —— 而交易所当时问一下就给 17 档。报告里少一行字,
+    代价是两个月后才发现。
+    """
+
+    async def test_a_symbol_with_zero_tiers_is_named_in_the_report(
+        self, db_session: AsyncSession
+    ) -> None:
+        adapter = FakeAdapter(symbols=("BTC/USDT:USDT",))  # 假适配器的档位就是空列表
+        service = BackfillService(adapter, db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        assert report.symbols_without_tiers == ["BTC/USDT:USDT"], (
+            "档位为空的合约没有被单独列出来;它会安静地待在库里,直到某次回测"
+            f"撞上去才暴露。tiers_written={report.tiers_written}"
+        )
+        rendered = report.render()
+        assert "BTC/USDT:USDT" in rendered and "取回来是空的" in rendered, (
+            f"报告正文里没有提到零档位这件事:\n{rendered}"
+        )
+
+    async def test_a_symbol_with_real_tiers_is_not_flagged(
+        self, db_session: AsyncSession
+    ) -> None:
+        """**反向那一半**:别把这个警告做成"永远都在响"。
+
+        一个警告如果对每个合约都成立,它就等于不存在——这正是本会话反复
+        踩到的"信号测的不是要测的东西"。
+        """
+
+        class _AdapterWithTiers(FakeAdapter):
+            async def fetch_margin_tiers(self, symbol: str) -> list[MarginTier]:
+                return [
+                    MarginTier(
+                        notional_floor=Decimal(0),
+                        notional_cap=Decimal(5000),
+                        maintenance_margin_rate=Decimal("0.01"),
+                        maintenance_amount=Decimal(0),
+                        max_leverage=50,
+                    )
+                ]
+
+        adapter = _AdapterWithTiers(symbols=("BTC/USDT:USDT",))
+        service = BackfillService(adapter, db_session)
+        report = await service.run(["BTC/USDT:USDT"], SINCE, intervals=["1h"])
+
+        assert report.tiers_written == {"BTC/USDT:USDT": 1}
+        assert report.symbols_without_tiers == []
+        assert "取回来是空的" not in report.render()

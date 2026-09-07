@@ -251,8 +251,9 @@ class BinanceAdapter(CcxtAdapter):
         if not getattr(self._exchange, "apiKey", None):
             raise MissingCredentialsError(
                 "Binance 保证金档位来自签名端点 /fapi/v1/leverageBracket,需要 API 凭据。"
-                "本项目当前不接实盘,Binance 的职责是价格数据交叉验证;"
-                "若确需 Binance 档位,请配置只读权限的 API key。"
+                "本项目里 Binance 目前只承担价格数据交叉验证,采集侧不配凭据;"
+                "要让 Binance 合约能参与带强平判定的回测,请为采集配置一把"
+                "**只读权限**的 API key(和实盘下单用的那把分开)。"
             )
 
         raw_symbol = self.to_raw_symbol(symbol)

@@ -41,6 +41,16 @@ from app.exchanges.retry import RetryPolicy, compute_delay
 from app.repositories.market_data import MarketDataRepository
 
 
+class StreamWatchdogTrippedError(RuntimeError):
+    """一条流长时间没有任何进展,进程主动退出,把重启交给容器。
+
+    和 `KlineStorageStalledError` 分开:那个说的是"流在说话但没落库",
+    由流自己抛出、由重连逻辑接住;这个说的是"流已经不说话了,而且重连
+    也没救回来",**没有任何一条流能自己抛出它** —— 挂住的任务连日志都
+    打不出来,只能由外面的看门狗代它宣布死亡。
+    """
+
+
 class KlineStorageStalledError(RuntimeError):
     """K 线流还在吐消息,但长时间没有任何一根真的落库。
 
@@ -57,6 +67,41 @@ _MARK_PRICE_CHANNEL_BASE = "quant:mark_price"
 _TRADE_CHANNEL_BASE = "quant:trade"
 _KLINE_CHANNEL_BASE = "quant:kline"
 
+
+WATCHDOG_INTERVAL = timedelta(seconds=30)
+"""外部看门狗多久检查一次各条流的进展。"""
+
+FATAL_STREAM_SILENCE = timedelta(minutes=12)
+"""一条流多久没有任何进展就判定"重连也救不回来",进程退出交给容器重启。
+
+取 `MAX_STREAM_SILENCE` 的 4 倍:先让那个 3 分钟的看门狗有几次重连机会,
+反复重连都不成功才升级成退出进程。
+
+**为什么必须退出进程,而不是继续重连。** 容器健康检查本来就能正确发现这件事
+(判据同样是 3 分钟没有成交),2026-09-08 那次它在 07:30 前后就已经报
+unhealthy —— 然后报了两个半小时,什么也没发生。**Docker 的 `restart` 策略
+只对进程退出生效,不会因为 unhealthy 重启容器。** 报警是对的,缺的是执行机构。
+
+进程退出后 `restart: unless-stopped` 会拉起一个全新的事件循环和全新的连接,
+这正是当时手动 `docker compose restart collector` 做的事——只不过它等了我
+两个半小时。
+"""
+
+SHUTDOWN_TIMEOUT = timedelta(seconds=15)
+"""停止时最多等各条流收尾多久,超过就不等了。
+
+看门狗要对付的就是"任务卡住",而卡住的任务往往连 `cancel()` 都不响应。
+无界地等它们收尾,等于把卡死从"跑的时候"挪到"停的时候"。
+"""
+
+STREAM_CLOSE_TIMEOUT = timedelta(seconds=10)
+"""关闭一条已经出问题的订阅流最多等多久。
+
+`_supervise` 的全部要点就是"任何一次等待都不能无界"。取消息那次包了
+`wait_for`,善后那次 `aclose()` 起初没包 —— 而底层 WebSocket 已死时,
+`aclose()` 恰恰是最容易回不来的那个 await。关不掉就放手:泄漏一条连接,
+比整条流永久卡死轻得多。
+"""
 
 MAX_STREAM_SILENCE = timedelta(minutes=3)
 """一条订阅流最多可以多久不来任何消息,超过就当作它已经死了。
@@ -185,24 +230,102 @@ class RealtimeCollector:
     # ------------------------------------------------------------------
 
     async def run(self, stop: asyncio.Event | None = None) -> None:
-        """并发跑三条订阅流,任一断开只影响它自己。"""
+        """并发跑三条订阅流,任一断开只影响它自己。
+
+        另外起一条**外部看门狗**。它必须在流之外,因为挂住的任务连日志都打
+        不出来 —— 2026-09-08 实测:成交流与 K 线流卡死 2 小时 16 分,期间没有
+        任何一行日志、没有任何一次重连尝试,而进程健康、事件循环正常空转。
+        **能自己喊救命的故障不需要看门狗,需要看门狗的故障喊不出来。**
+        """
         stop_event = stop or asyncio.Event()
+        tripped: list[str] = []
+        named_stats = (
+            ("成交", self.stats.trades),
+            ("标记价", self.stats.mark_prices),
+            ("K线", self.stats.klines),
+        )
         tasks = [
             asyncio.create_task(self._supervise(self._consume_trades, self.stats.trades, stop_event, "成交")),
             asyncio.create_task(
                 self._supervise(self._consume_mark_prices, self.stats.mark_prices, stop_event, "标记价")
             ),
             asyncio.create_task(
-                self._supervise(self._consume_klines, self.stats.klines, stop_event, "K线")
+                self._supervise(
+                    self._consume_klines,
+                    self.stats.klines,
+                    stop_event,
+                    "K线",
+                    on_reconnect=self._backfill_gap_after_reconnect,
+                )
             ),
         ]
+        tasks.append(
+            asyncio.create_task(self._watchdog(stop_event, named_stats, tripped))
+        )
         try:
             await stop_event.wait()
         finally:
             for task in tasks:
                 task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.gather(*tasks, return_exceptions=True)
+            # **收尾也必须有上界,否则看门狗形同虚设。**
+            #
+            # 看门狗要处理的正是"任务卡住了"这件事,而卡住的任务很可能连
+            # `cancel()` 都不响应(协程吞掉 CancelledError 继续 await 就会
+            # 这样)。此处若无界地 `gather` 它们,看门狗喊了停、进程却停在
+            # 收尾上——报警照样没有执行机构,只是卡住的位置换了一处。
+            # **用 `asyncio.wait` 而不是 `wait_for(gather(...))`。**
+            #
+            # `wait_for` 超时后会再取消一次、并**等待取消完成**——对一个赖掉
+            # 取消的任务来说,这和无界等待没有区别。实测:换成 `wait_for` 之后
+            # 用例仍然要跑满外层 6 秒超时才结束。
+            #
+            # `asyncio.wait` 到点就返回,不追着任务再取消一次。没死透的任务
+            # 留在事件循环里,由进程退出一并带走——那是它们唯一的死法。
+            #
+            # **这一行没有回归测试,是有意的。** 要测它得造一个赖掉取消的假
+            # 任务,而那种任务会把 pytest 进程本身一起挂住(试过,整个用例
+            # 文件从 5 秒变成跑不完)。**一条可能挂住测试套件的用例,比没有
+            # 这条用例更糟。** 这里靠的是"收尾不能无界"这条不变量本身,以及
+            # `asyncio.wait` 与 `wait_for` 的语义差别——后者超时后会再取消一次
+            # 并等待取消完成,对赖掉取消的任务等于无界等待。
+            await asyncio.wait(tasks, timeout=SHUTDOWN_TIMEOUT.total_seconds())
+        if tripped:
+            # 抛出去而不是安静返回:调用方(CLI)据此非零退出,容器才会重启。
+            # 进程退出会把那些取消不掉的任务一并带走——这是它们唯一的死法。
+            raise StreamWatchdogTrippedError(tripped[0])
+
+    async def _watchdog(
+        self,
+        stop: asyncio.Event,
+        named_stats: tuple[tuple[str, StreamStats], ...],
+        tripped: list[str],
+    ) -> None:
+        """在所有流之外盯着它们的进展;谁长时间没动静就让整个进程退出。
+
+        判据用 `stats.last_message_at`(`_record` 每收到一条消息就更新),
+        不另造一套状态 —— 两份"最后活跃时间"迟早会有一份没人更新,那正是
+        本会话反复栽的那类问题。
+
+        起点用采集开始的时刻:进程刚起来时三条流都还没消息,不能当成故障。
+        """
+        started_at = self._now()
+        while not stop.is_set():
+            await self._sleep(WATCHDOG_INTERVAL.total_seconds())
+            if stop.is_set():
+                return
+            now = self._now()
+            for name, stats in named_stats:
+                idle = now - (stats.last_message_at or started_at)
+                if idle <= FATAL_STREAM_SILENCE:
+                    continue
+                reason = (
+                    f"{name} 流已 {idle} 没有任何消息(上限 {FATAL_STREAM_SILENCE}),"
+                    f"重连没能救回来;进程主动退出,交给容器重启"
+                )
+                logger.critical(reason, extra={"stream": name})
+                tripped.append(reason)
+                stop.set()
+                return
 
     async def _supervise(
         self,
@@ -210,12 +333,23 @@ class RealtimeCollector:
         stats: StreamStats,
         stop: asyncio.Event,
         stream_name: str = "?",
+        on_reconnect: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """把一条订阅流跑成"永不放弃"的循环。
 
-        **断线不是异常路径**:断开后退避重连,重连成功先回补缺口再继续。
-        重连次数记进 stats,便于发现"一直在重连"这种半死不活的状态——
-        那比彻底断开更难察觉。
+        **断线不是异常路径**:断开后退避重连,重连成功先跑 `on_reconnect`
+        (K 线流用它回补缺口)再继续。重连次数记进 stats,便于发现"一直在
+        重连"这种半死不活的状态——那比彻底断开更难察觉。
+
+        **`on_reconnect` 只有 K 线流传。** 它原先是三条流各调一次
+        `_backfill_gap_after_reconnect()`,而那个方法用的是 `self.market_data`
+        里那一个 `AsyncSession` —— 三条流是三个 `asyncio.create_task`,断线时
+        会同时进到这里,**并发使用同一个 AsyncSession,而 SQLAlchemy 明确不
+        支持这么用**。何况成交流和标记价流去回补 **K 线**的缺口本身就没有意义。
+
+        修法不是加锁,是**取消共享**:让数据库会话只被 K 线流这一个任务碰。
+        锁是"多个任务安全地共用一个资源",而这里正确的语义是"这个资源只属于
+        一个任务"——后者不需要锁,也不会因为将来有人忘了加锁而回退。
         """
         attempt = 0
         while not stop.is_set():
@@ -255,7 +389,8 @@ class RealtimeCollector:
                     stream_name, attempt, extra={"stream": stream_name},
                 )
                 await self._sleep(compute_delay(attempt, self.retry_policy, None))
-                await self._backfill_gap_after_reconnect()
+                if on_reconnect is not None:
+                    await on_reconnect()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — 任何故障都应重连而非终止采集
@@ -280,11 +415,29 @@ class RealtimeCollector:
                     extra={"stream": stream_name, "reconnects": stats.reconnects},
                 )
                 await self._sleep(delay)
-                await self._backfill_gap_after_reconnect()
+                if on_reconnect is not None:
+                    await on_reconnect()
             finally:
                 # 超时是靠取消那次 `__anext__` 实现的,生成器停在半路上;
                 # 不显式关掉,底层 WebSocket 连接会随着每次重连累积泄漏。
-                await iterator.aclose()  # type: ignore[attr-defined]
+                #
+                # **但关闭本身同样必须有上界。** `aclose()` 要把 GeneratorExit
+                # 抛进停在 `watch_*` 上的生成器,底层 WS 已经死掉时那个协程
+                # 可能永远回不来 —— 于是这个循环卡死在"善后"里,既不重连也
+                # 不报错,从外面看和"流很安静"一模一样。
+                #
+                # 2026-09-08 实测:三条流同时被 Gate.io 的 ping-pong 超时打断,
+                # 成交流与 K 线流此后 2 小时 16 分**一行日志都没有**,进程健康、
+                # 事件循环空转、到交易所的 socket 只剩标记价那一条。
+                #
+                # 关不掉就放手:泄漏一条连接,比整条流永久卡死轻得多。
+                # `CancelledError` 是 BaseException,不会被这里吞掉——
+                # 进程真要退出时仍然退得干净。
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        iterator.aclose(),  # type: ignore[attr-defined]
+                        timeout=STREAM_CLOSE_TIMEOUT.total_seconds(),
+                    )
 
     # ------------------------------------------------------------------
     # 三条流

@@ -230,8 +230,9 @@ async def _run_collect(
     from app.db import get_sessionmaker
     from app.repositories.instrument import InstrumentRepository
     from app.repositories.market_data import MarketDataRepository
-    from app.services.realtime import RealtimeCollector
+    from app.services.realtime import RealtimeCollector, StreamWatchdogTrippedError
 
+    watchdog_tripped = False
     adapter = _make_adapter(exchange)
     # redis-py 的 from_url 未标注类型;显式收窄一次,避免污染调用方。
     redis: aioredis.Redis = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
@@ -263,7 +264,15 @@ async def _run_collect(
             if seconds > 0:
                 await asyncio.sleep(seconds)
                 stop.set()
-            await task
+            try:
+                await task
+            except StreamWatchdogTrippedError as exc:
+                # **非零退出是这条路径的全部意义。** 容器的 `restart` 策略只对
+                # 进程退出生效,不会因为 unhealthy 重启;看门狗判定一条流已经
+                # 救不回来时,必须让进程真的死掉,重启才会发生。
+                # 统计照常打印——它是这次故障的现场。
+                typer.echo(f"\n❌ {exc}", err=True)
+                watchdog_tripped = True
 
         stats = collector.stats
         typer.echo("")
@@ -273,6 +282,8 @@ async def _run_collect(
         typer.echo(f"缺口回补: {stats.gap_bars_backfilled} 根")
         for error in stats.gap_backfill_errors:
             typer.echo(f"  ⚠️ 回补失败: {error}")
+        if watchdog_tripped:
+            raise typer.Exit(1)
     finally:
         await adapter.close()
         await redis.aclose()

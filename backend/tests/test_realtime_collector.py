@@ -25,6 +25,7 @@ from app.services.realtime import (
     KlineStorageStalledError,
     RealtimeCollector,
     StreamStats,
+    StreamWatchdogTrippedError,
     is_stale,
     mark_price_channel,
     read_mark_price,
@@ -939,3 +940,151 @@ class TestReStoringTheSameBarIsNotProgress:
 
         clock["now"] = NOW + timedelta(hours=3)
         collector._raise_if_storage_stalled()  # 距上次真实写入仅 1.5 周期,不该抛
+
+
+class TestOnlyTheKlineStreamTouchesTheDatabaseOnReconnect:
+    """断线回补只能由 K 线流来做,其它两条流不许碰数据库。
+
+    `_backfill_gap_after_reconnect` 用的是 `self.market_data` 里那**一个**
+    `AsyncSession`,而三条流是三个 `asyncio.create_task`。断线往往是三条一起
+    (同一个 WebSocket 端点),原先三条都会去调它——**并发使用同一个
+    AsyncSession,而 SQLAlchemy 明确不支持**。何况成交流和标记价流去回补
+    **K 线**的缺口本身就没有意义。
+
+    修法不是加锁,是取消共享:数据库会话只属于 K 线流这一个任务。锁的语义是
+    "多个任务安全地共用一个资源",而这里正确的语义是"这个资源只属于一个任务"
+    ——后者不需要锁,也不会因为将来有人忘了加锁而回退。
+    """
+
+    async def test_a_trade_stream_reconnect_does_not_backfill(self) -> None:
+        # **必须配上 market_data**,否则"没有回补"可能只是因为压根没接数据库,
+        # 这条用例就什么也没验证。
+        adapter = StreamingAdapter(
+            trade_script=[trade("64800"), ConnectionError("成交流断了")],
+            rest_klines=make_klines(NOW - timedelta(hours=5), 5),
+        )
+        collector = RealtimeCollector(
+            adapter,
+            FakeRedis(),  # type: ignore[arg-type]
+            [SYMBOL],
+            market_data=RecordingRepository(),  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            retry_policy=NO_JITTER,
+            now=FROZEN_CLOCK,
+        )
+
+        await run_briefly(collector, seconds=0.15)
+
+        assert collector.stats.trades.reconnects >= 1, "前提没成立:成交流没有重连过"
+        assert adapter.rest_calls == [], (
+            "成交流重连时去回补了 K 线缺口:它和 K 线流共用同一个 AsyncSession,"
+            f"并发调用会踩到一起。实际发生了 {len(adapter.rest_calls)} 次 REST 回补"
+        )
+
+    async def test_the_kline_stream_still_backfills(self) -> None:
+        """**反向那一半**:别把"限制成一条流"做成"谁也不补了"。
+
+        缺口回补是重连逻辑的重点而不是附属品——没有它,每次断线都在历史数据
+        里留一个永久的洞。
+        """
+        adapter = StreamingAdapter(
+            kline_script=[
+                (SYMBOL, make_klines(NOW - timedelta(hours=6), 1)[0]),
+                ConnectionError("K线流断了"),
+            ],
+            rest_klines=make_klines(NOW - timedelta(hours=5), 5),
+        )
+        collector = RealtimeCollector(
+            adapter,
+            FakeRedis(),  # type: ignore[arg-type]
+            [SYMBOL],
+            market_data=RecordingRepository(),  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            retry_policy=NO_JITTER,
+            now=FROZEN_CLOCK,
+        )
+
+        await run_briefly(collector, seconds=0.15)
+
+        assert collector.stats.klines.reconnects >= 1, "前提没成立:K 线流没有重连过"
+        assert adapter.rest_calls, "K 线流重连之后没有回补缺口,洞就永久留下了"
+
+
+class _DeadSilentAdapter(StreamingAdapter):
+    """连上了,然后一条消息都不来,也不断开、不报错。
+
+    这正是最难发现的形态:进程健康、事件循环正常、没有任何异常可以捕获。
+    """
+
+    async def _replay(self, script: list[Any]) -> AsyncIterator[Any]:
+        await asyncio.sleep(3600)
+        yield  # pragma: no cover — 永远走不到,只是让它成为异步生成器
+
+
+class TestAStreamThatNeverRecoversKillsTheProcess:
+    """重连救不回来时,进程必须**主动退出**,而不是无限重连下去。
+
+    这一条修的不是"报警没响",是"报警响了没人听":
+
+    容器健康检查本来就能正确发现这件事(判据是 3 分钟内没有成交)。
+    2026-09-08 那次它在 07:30 前后就已经报 unhealthy——然后**报了两个半小时,
+    什么也没发生**,直到有人手动 `docker compose restart collector`。
+    原因是 **Docker 的 `restart` 策略只对进程退出生效,不会因为 unhealthy
+    重启容器**。信号是对的,缺的是执行机构。
+
+    看门狗必须在所有流**之外**:挂住的任务连日志都打不出来,更不可能自己
+    宣布自己死了。能自己喊救命的故障不需要看门狗,需要看门狗的故障喊不出来。
+    """
+
+    async def test_it_raises_so_the_process_exits_nonzero(self) -> None:
+        from app.services import realtime as realtime_module
+
+        redis = FakeRedis()
+        collector = RealtimeCollector(
+            _DeadSilentAdapter(), redis, [SYMBOL],  # type: ignore[arg-type]
+            retry_policy=NO_JITTER, now=FROZEN_CLOCK,
+        )
+
+        interval = realtime_module.WATCHDOG_INTERVAL
+        fatal = realtime_module.FATAL_STREAM_SILENCE
+        silence = realtime_module.MAX_STREAM_SILENCE
+        realtime_module.WATCHDOG_INTERVAL = timedelta(milliseconds=10)
+        realtime_module.FATAL_STREAM_SILENCE = timedelta(milliseconds=-1)
+        realtime_module.MAX_STREAM_SILENCE = timedelta(seconds=30)  # 别让重连抢戏
+        try:
+            with pytest.raises(StreamWatchdogTrippedError) as caught:
+                await asyncio.wait_for(collector.run(asyncio.Event()), timeout=5.0)
+        finally:
+            realtime_module.WATCHDOG_INTERVAL = interval
+            realtime_module.FATAL_STREAM_SILENCE = fatal
+            realtime_module.MAX_STREAM_SILENCE = silence
+
+        assert "没有任何消息" in str(caught.value), (
+            f"报错里要说清是哪条流、停了多久,实际是:{caught.value}"
+        )
+
+    async def test_a_healthy_collector_is_never_killed(self) -> None:
+        """**反向那一半:这是个会杀进程的开关,误触的代价是反复重启。**
+
+        正常出数据的采集器绝不能被它打断。一个动不动就触发的自杀开关比没有
+        更糟——它会把"偶尔断线"变成"永远在重启"。
+        """
+        from app.services import realtime as realtime_module
+
+        redis = FakeRedis()
+        adapter = StreamingAdapter(
+            trade_script=[trade("64800")],
+            mark_script=[mark("64800")],
+            kline_script=[(SYMBOL, make_klines(NOW - timedelta(hours=6), 1)[0])],
+        )
+        collector = RealtimeCollector(
+            adapter, redis, [SYMBOL],  # type: ignore[arg-type]
+            retry_policy=NO_JITTER, now=FROZEN_CLOCK,
+        )
+
+        interval = realtime_module.WATCHDOG_INTERVAL
+        realtime_module.WATCHDOG_INTERVAL = timedelta(milliseconds=10)
+        try:
+            await run_briefly(collector, seconds=0.3)   # 不抛就是通过
+        finally:
+            realtime_module.WATCHDOG_INTERVAL = interval

@@ -645,6 +645,20 @@ class RealtimeCollector:
             # 同 `_store_if_closed`:不提交等于没补。缺口回补尤其不能漏——
             # 它的整个存在意义就是"断线期间的洞不能留在历史数据里"。
             await self.market_data.session.commit()
+            if inserted:
+                # **回补也是"存储在推进"。** 停滞检查问的是"有没有行真的进到
+                # 表里",不是"是哪条代码路径放进去的"——写这张表的路径有两条。
+                #
+                # 2026-09-08 实测的误报形态:交易所侧一小时内抖了 20 多次,
+                # 每次重连的缺口回补先把那几根插进去;WS 流随后推同样的已收盘
+                # 线,`upsert_klines` 因 `ON CONFLICT DO NOTHING` 返回 0,
+                # `_store_if_closed` 于是不推进时钟。两个周期之后停滞检查开火,
+                # 报"已 2:47:26 没有任何一根落库"——**而那段时间的线一根不少,
+                # 缺口 0 处**。
+                #
+                # 这是缺陷 19 那个修复("只有真的插入才算进展")与缺口回补
+                # 撞出来的:那条规矩是对的,漏的是"另一条路径也会真的插入"。
+                self._last_store_at = self._now()
             self.stats.gap_bars_backfilled += inserted
             self._last_stored_bar[symbol] = klines[-1].open_time
 

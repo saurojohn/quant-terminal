@@ -1088,3 +1088,74 @@ class TestAStreamThatNeverRecoversKillsTheProcess:
             await run_briefly(collector, seconds=0.3)   # 不抛就是通过
         finally:
             realtime_module.WATCHDOG_INTERVAL = interval
+
+
+class TestBackfillCountsAsStorageProgress:
+    """缺口回补插进去的行,同样算"存储在推进"。
+
+    写 `klines` 的路径有两条:WS 的 `_store_if_closed`,和重连后的
+    `_backfill_gap_after_reconnect`。停滞检查问的是"有没有行真的进到表里",
+    不是"是哪条代码路径放进去的"。
+
+    **2026-09-08 实测的误报形态**(该检查上线以来第一次开火,而它报错了):
+    交易所侧一小时内抖了二十多次,每次重连的缺口回补先把那几根插进去;WS 流
+    随后推同样的已收盘线,`upsert_klines` 因 `ON CONFLICT DO NOTHING` 返回 0,
+    于是 `_store_if_closed` 不推进时钟。两个周期后停滞检查开火,报
+    "已 2:47:26 没有任何一根落库" —— **而那段时间的线一根不少,缺口 0 处。**
+
+    这是缺陷 19 的修复("只有真的插入才算进展")与缺口回补撞出来的:那条
+    规矩本身是对的,漏掉的是"另一条路径也会真的插入"。
+
+    **代价不只是多一次重连。** 一个会在正常情况下开火的告警,等于把
+    "存储停滞"这个信号本身作废了 —— 下次它真响的时候没人会当回事。
+    """
+
+    async def test_bars_written_by_the_gap_backfill_reset_the_stall_clock(self) -> None:
+        clock = {"now": NOW}
+        repository = RecordingRepository()
+        adapter = StreamingAdapter(rest_klines=make_klines(NOW - timedelta(hours=5), 3))
+        collector = RealtimeCollector(
+            adapter, FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            now=lambda: clock["now"],
+        )
+        collector._raise_if_storage_stalled()          # 建立基线
+        collector._last_stored_bar[SYMBOL] = NOW - timedelta(hours=6)
+
+        # WS 那条路径一根都没能真的写进去(推的全是已经存过的线)
+        clock["now"] = NOW + timedelta(hours=2, minutes=30)
+        await collector._backfill_gap_after_reconnect()
+
+        assert collector.stats.gap_bars_backfilled > 0, (
+            "前提没成立:这一轮回补根本没插进任何行,后面的断言就什么也没验证"
+        )
+        collector._raise_if_storage_stalled()  # 不该抛:行确实进表了
+
+    async def test_a_backfill_that_inserted_nothing_is_still_not_progress(self) -> None:
+        """**反向那一半:回补跑过但一行没插,不算进展。**
+
+        否则只要重连够频繁,这道检查就永远不会响 —— 而"永远不响的检查"
+        正是它当初要修的那个问题。
+        """
+        clock = {"now": NOW}
+        repository = RecordingRepository()
+        repository.next_inserted = 0                    # ON CONFLICT DO NOTHING
+        adapter = StreamingAdapter(rest_klines=make_klines(NOW - timedelta(hours=5), 3))
+        collector = RealtimeCollector(
+            adapter, FakeRedis(), [SYMBOL],  # type: ignore[arg-type]
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            now=lambda: clock["now"],
+        )
+        collector._raise_if_storage_stalled()
+        collector._last_stored_bar[SYMBOL] = NOW - timedelta(hours=6)
+
+        clock["now"] = NOW + timedelta(hours=2, minutes=30)
+        await collector._backfill_gap_after_reconnect()
+
+        assert collector.stats.gap_bars_backfilled == 0, "前提没成立:这一轮不该插进任何行"
+        with pytest.raises(KlineStorageStalledError):
+            collector._raise_if_storage_stalled()

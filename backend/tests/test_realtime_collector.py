@@ -1159,3 +1159,71 @@ class TestBackfillCountsAsStorageProgress:
         assert collector.stats.gap_bars_backfilled == 0, "前提没成立:这一轮不该插进任何行"
         with pytest.raises(KlineStorageStalledError):
             collector._raise_if_storage_stalled()
+
+
+class TestARestartDoesNotLeaveTheHoleItWokeUpIn:
+    """新进程必须补上**它启动之前**的洞,不能只补自己活着时开的。
+
+    `_backfill_gap_after_reconnect` 用 `_last_stored_bar` 定回补区间,而那是
+    进程内状态。它空着起步时,每个 symbol 都拿到 `since=None` 而被直接跳过
+    —— 于是重启等于宣布"停机期间的数据不要了"。
+
+    **2026-09-09 实测,而且正是新装的看门狗把这个问题顶到台面上的:**
+    成交流 07:53 UTC 死掉,看门狗 08:05:45 判定救不回来、进程退出,容器
+    08:05:49 拉起新进程 —— 一次 2.5 小时的故障被压到 12 分半,看门狗按设计
+    工作了。但 07:00 UTC 那根仍然缺着:它 08:00 UTC 才收盘,那时流已经死了,
+    而新进程醒来时既没见过它,也不知道自己该去找它。
+
+    **看门狗让重启变成常态,重启就不能再是丢数据的时刻。** 一个让故障更频繁
+    地"恢复"、每次恢复都掉一根线的系统,并不比原来那个卡死两个半小时的好。
+    """
+
+    async def test_it_backfills_from_the_last_bar_in_the_database(self) -> None:
+        repository = RecordingRepository()
+        adapter = StreamingAdapter(rest_klines=make_klines(NOW - timedelta(hours=5), 4))
+        collector = RealtimeCollector(
+            adapter,
+            FakeRedis(),  # type: ignore[arg-type]
+            [SYMBOL],
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            retry_policy=NO_JITTER,
+            now=FROZEN_CLOCK,
+            last_stored_bars={SYMBOL: NOW - timedelta(hours=6)},
+        )
+
+        await run_briefly(collector, seconds=0.1)
+
+        assert adapter.rest_calls, (
+            "启动时没有回补:新进程会带着停机期间的洞一直跑下去"
+        )
+        assert adapter.rest_calls[0] == NOW - timedelta(hours=6), (
+            f"回补起点应当是库里最后一根,实际是 {adapter.rest_calls[0]}"
+        )
+        assert collector.stats.gap_bars_backfilled > 0, "回补跑了但一根都没落库"
+
+    async def test_a_fresh_database_does_not_trigger_a_backfill(self) -> None:
+        """**反向那一半:库里什么都没有时,别去凭空回补。**
+
+        全新部署没有"停机期间"可言,起点也无从谈起。这时候发起 REST 拉取
+        只是白花请求,还会把"启动即回补"这个信号变成噪音。
+        """
+        repository = RecordingRepository()
+        adapter = StreamingAdapter(rest_klines=make_klines(NOW - timedelta(hours=5), 4))
+        collector = RealtimeCollector(
+            adapter,
+            FakeRedis(),  # type: ignore[arg-type]
+            [SYMBOL],
+            interval="1h",
+            market_data=repository,  # type: ignore[arg-type]
+            instrument_ids={SYMBOL: 1},
+            retry_policy=NO_JITTER,
+            now=FROZEN_CLOCK,
+        )
+
+        await run_briefly(collector, seconds=0.1)
+
+        assert adapter.rest_calls == [], (
+            f"库里没有任何线却发起了回补:{adapter.rest_calls}"
+        )

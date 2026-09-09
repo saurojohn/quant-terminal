@@ -198,6 +198,7 @@ class RealtimeCollector:
         retry_policy: RetryPolicy | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        last_stored_bars: dict[str, datetime] | None = None,
     ) -> None:
         self.adapter = adapter
         self.redis = redis
@@ -212,7 +213,17 @@ class RealtimeCollector:
         self._now = now
         self.stats = CollectorStats()
         # 每个合约最后一根**已落库**的 K 线时间,重连后据此确定回补区间。
-        self._last_stored_bar: dict[str, datetime] = {}
+        #
+        # **由调用方从库里读出来传进来,不是从空的开始。** 空着起步时,
+        # `_backfill_gap_after_reconnect` 对每个 symbol 都拿到 `since=None`
+        # 而直接跳过 —— 也就是说**新进程补不上自己启动之前的洞**,它只补
+        # "本进程活着时开的洞"。
+        #
+        # 2026-09-09 实测:看门狗把一次故障从 2.5 小时压到 12 分半(它按设计
+        # 工作了),但重启之后 07:00 UTC 那根仍然缺着 —— 那根 08:00 UTC 才
+        # 收盘,而流在 07:53 就死了,新进程醒来时既没见过它,也不知道自己
+        # 该去找它。**看门狗让重启变频繁,重启就不能再是丢数据的时刻。**
+        self._last_stored_bar: dict[str, datetime] = dict(last_stored_bars or {})
         self._last_store_at: datetime | None = None
         """最后一次**真的把一根 K 线写进库**的时刻(不是"最后收到一条消息")。
 
@@ -238,6 +249,14 @@ class RealtimeCollector:
         **能自己喊救命的故障不需要看门狗,需要看门狗的故障喊不出来。**
         """
         stop_event = stop or asyncio.Event()
+        # **先补上启动之前的洞,再开始订阅。** 此刻还没有任何流在跑,数据库
+        # 会话只有这一个任务在用,不存在并发问题。
+        #
+        # 不需要"库里有没有起点"的前置判断:`_backfill_gap_after_reconnect`
+        # 本来就会跳过 `since is None` 的 symbol。加个 `if` 看着更谨慎,实际
+        # 一行都没多挡住 —— 变异测试当场证明了它是空的(去掉它,反向用例
+        # 照样绿)。
+        await self._backfill_gap_after_reconnect()
         tripped: list[str] = []
         named_stats = (
             ("成交", self.stats.trades),

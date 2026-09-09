@@ -246,8 +246,22 @@ async def _run_collect(
             raise typer.BadParameter(f"{exchange} 上不存在这些合约: {', '.join(sorted(missing))}")
 
         async with session_factory() as session:
-            ids = await InstrumentRepository(session).upsert_many(wanted)
+            instrument_repo = InstrumentRepository(session)
+            ids = await instrument_repo.upsert_many(wanted)
             await session.commit()
+            # **从库里读出每个合约最后一根已落库的线,传给采集器当起点。**
+            # 不传的话新进程从零开始,补不上自己启动之前的洞——而看门狗
+            # 上线之后,重启会变成常态而不是意外。
+            last_bars: dict[str, datetime] = {}
+            if store:
+                by_instrument = await instrument_repo.last_bar_times(
+                    list(ids.values()), interval
+                )
+                last_bars = {
+                    symbol: by_instrument[instrument_id]
+                    for symbol, instrument_id in ids.items()
+                    if instrument_id in by_instrument
+                }
 
         async with session_factory() as session:
             collector = RealtimeCollector(
@@ -257,6 +271,7 @@ async def _run_collect(
                 interval=interval,
                 market_data=MarketDataRepository(session) if store else None,
                 instrument_ids=ids,
+                last_stored_bars=last_bars,
             )
             stop = asyncio.Event()
             task = asyncio.create_task(collector.run(stop))

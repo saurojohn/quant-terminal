@@ -26,7 +26,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.backtest.rebalancer import RebalancePlan, SkippedAdjustment, plan_rebalance
-from app.domain.enums import MarginMode, OrderSource
+from app.domain.enums import MarginMode, OrderSide, OrderSource
 from app.domain.market_data import Kline
 from app.engine.spec import InstrumentSpec
 from app.exchanges.retention import INTERVAL_SECONDS
@@ -540,12 +540,35 @@ async def run_auto_trading_tick(
             )
 
     order_count = 0
+    # **减仓没落地,就不能继续加仓。** 计划是"先减后加"排好的,而加仓单所用的
+    # 保证金是按"减仓单都成交了"算出来的。某笔减仓被拒(精度、最小名义价值、
+    # 限频)或提交结果未知时,后面的加仓照发,要么因保证金不足被拒,要么在全仓
+    # 下照样成交——总敞口超出计划;提交结果未知的减仓可能其实已经成交,结果
+    # 更无法预料。`place_order` 对这两种情况都只返回 `accepted=False`、不抛异常,
+    # 所以必须在这里显式检查。
+    held_qty = {symbol: position.qty for symbol, position in engine.account.positions.items()}
+    reduction_failed = False
     for order in plan.orders:
         exchange = exchange_by_symbol.get(order.symbol)
         if exchange is None:
             instrument = engine.instrument_for(order.symbol)
             exchange = instrument.exchange if instrument is not None else None
         if exchange is None:
+            continue
+        current_qty = held_qty.get(order.symbol, Decimal(0))
+        signed_qty = order.qty if order.side is OrderSide.BUY else -order.qty
+        is_reducing = current_qty != 0 and (signed_qty > 0) != (current_qty > 0)
+        target_weight = plan.target_weights.get(order.symbol, Decimal(0))
+        achieved_weight = plan.achieved_weights.get(order.symbol, Decimal(0))
+        if reduction_failed and not is_reducing:
+            plan.skipped.append(
+                SkippedAdjustment(
+                    symbol=order.symbol,
+                    reason="本轮有减仓单没有被接受,为避免敞口超出计划,跳过加仓",
+                    target_weight=target_weight,
+                    achieved_weight=achieved_weight,
+                )
+            )
             continue
         try:
             result = await engine.place_order(
@@ -565,6 +588,20 @@ async def run_auto_trading_tick(
             raise AutoTradingPartiallyExecuted(exc, order_count) from exc
         if result.accepted:
             order_count += 1
+        else:
+            # 被拒/结果未知同样要留痕:否则审计行只有一个偏小的 order_count,
+            # 看不出是哪一笔、为什么没下出去。
+            message = result.rejection.message if result.rejection is not None else "未知原因"
+            plan.skipped.append(
+                SkippedAdjustment(
+                    symbol=order.symbol,
+                    reason=f"下单未被接受:{message}",
+                    target_weight=target_weight,
+                    achieved_weight=achieved_weight,
+                )
+            )
+            if is_reducing:
+                reduction_failed = True
 
     return AutoTradingTickResult(
         target_weights=plan.target_weights,

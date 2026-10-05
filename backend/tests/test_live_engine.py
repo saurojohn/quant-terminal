@@ -31,6 +31,7 @@ from app.domain.enums import (
 from app.domain.instruments import Instrument
 from app.engine.orders import Order as DomainOrder
 from app.exchanges.base import ExchangeBalance, ExchangeOrderAck, ExchangePosition
+from app.models.account import Order as OrderRow
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.trading import TradingRepository
 from app.scripts.seed import seed_default_user
@@ -1081,3 +1082,69 @@ class TestLiquidationFeeReserveReachesTheSpec:
         row = await TradingRepository(db_session).get_account_row(account_id)
         assert row is not None
         assert row.liquidation_fee_rate == Decimal(0)
+
+
+class TestOrderStatusOnlyAdvances:
+    """同一行订单会被提交返回、WebSocket 推送、对账 cron、撤单几条路径写,
+    它们之间没有顺序保证。迟到/乱序的写入不能把订单拉回一个更早的状态。"""
+
+    async def _order(self, db_session: AsyncSession, status: OrderStatus) -> tuple[TradingRepository, int]:
+        account_id = await _seed_live_account(db_session)
+        instrument_id = await _seed_instrument(db_session)
+        repo = TradingRepository(db_session)
+        order_id = await repo.create_order(
+            account_id=account_id, instrument_id=instrument_id,
+            order=DomainOrder(
+                symbol=SYMBOL, side=OrderSide.BUY, order_type=OrderType.LIMIT,
+                qty=Decimal(1), price=Decimal(50000), stop_price=None, reduce_only=False,
+                time_in_force=TimeInForce.GTC, client_order_id="co-status",
+            ),
+            status=status, created_at_bar=T0,
+        )
+        await db_session.commit()
+        return repo, order_id
+
+    async def test_a_late_new_does_not_overwrite_filled(self, db_session: AsyncSession) -> None:
+        """限价单刚提交就成交:监听先写了 FILLED,`place_order` 随后才用提交
+        响应里的 NEW 来落库。"""
+        repo, order_id = await self._order(db_session, OrderStatus.SUBMITTING)
+
+        await repo.set_order_exchange_ack(order_id, exchange_order_id="ex-1", status=OrderStatus.FILLED)
+        await repo.set_order_exchange_ack(order_id, exchange_order_id="ex-1", status=OrderStatus.NEW)
+
+        row = await repo.session.get(OrderRow, order_id)
+        assert row.status is OrderStatus.FILLED
+        assert row.exchange_order_id == "ex-1"
+
+    async def test_cancel_does_not_overwrite_a_fill(self, db_session: AsyncSession) -> None:
+        repo, order_id = await self._order(db_session, OrderStatus.NEW)
+        await repo.update_order_status(order_id, OrderStatus.FILLED)
+
+        await repo.update_order_status(order_id, OrderStatus.CANCELED)
+
+        assert (await repo.session.get(OrderRow, order_id)).status is OrderStatus.FILLED
+
+    async def test_a_stale_new_does_not_regress_a_partial_fill(self, db_session: AsyncSession) -> None:
+        repo, order_id = await self._order(db_session, OrderStatus.PARTIALLY_FILLED)
+
+        await repo.update_order_status(order_id, OrderStatus.NEW)
+
+        assert (await repo.session.get(OrderRow, order_id)).status is OrderStatus.PARTIALLY_FILLED
+
+    async def test_a_partial_fill_can_still_be_canceled(self, db_session: AsyncSession) -> None:
+        repo, order_id = await self._order(db_session, OrderStatus.PARTIALLY_FILLED)
+
+        await repo.update_order_status(order_id, OrderStatus.CANCELED)
+
+        assert (await repo.session.get(OrderRow, order_id)).status is OrderStatus.CANCELED
+
+    @pytest.mark.parametrize("stuck", [OrderStatus.SUBMITTING, OrderStatus.SUBMISSION_UNKNOWN])
+    async def test_an_unconfirmed_submission_can_be_resolved(
+        self, db_session: AsyncSession, stuck: OrderStatus
+    ) -> None:
+        """对账/监听要能把"提交结果不确定"的订单改判成交易所给出的真实状态。"""
+        repo, order_id = await self._order(db_session, stuck)
+
+        await repo.set_order_exchange_ack(order_id, exchange_order_id="ex-2", status=OrderStatus.NEW)
+
+        assert (await repo.session.get(OrderRow, order_id)).status is OrderStatus.NEW

@@ -69,6 +69,38 @@ _CANCELLABLE_STATUSES = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
   系统对它不猜、不重试、不撤单,这条规矩不能因为多了个挂单调仓就破例。
 """
 
+_TERMINAL_ORDER_STATUSES = frozenset(
+    {OrderStatus.FILLED, OrderStatus.CANCELED, OrderStatus.REJECTED, OrderStatus.EXPIRED}
+)
+_ORDER_STATUS_RANK = {
+    OrderStatus.SUBMITTING: 0,
+    OrderStatus.SUBMISSION_UNKNOWN: 0,
+    OrderStatus.NEW: 1,
+    OrderStatus.PARTIALLY_FILLED: 2,
+    **{status: 3 for status in _TERMINAL_ORDER_STATUSES},
+}
+
+
+def order_status_may_advance(current: OrderStatus, new: OrderStatus) -> bool:
+    """订单状态只许前进,不许被迟到/乱序的写入拉回去。
+
+    同一行订单会被好几条路径写:提交返回、WebSocket 推送、对账 cron、撤单。
+    它们之间没有顺序保证——限价单刚提交就成交时,监听先写了 FILLED,随后
+    `place_order` 才用提交响应里的 NEW 覆盖回去;撤单请求发出时订单已经
+    部分成交,撤单路径又会无条件写 CANCELED 盖掉成交状态。本地因此卡在一个
+    过时的状态上,直到下一轮对账才被纠正,期间它会出现在挂单列表里、被自动
+    调仓拿去撤单。
+
+    规则:终态不再改变;非终态只能前进(NEW → PARTIALLY_FILLED → 终态)。
+    `SUBMITTING`/`SUBMISSION_UNKNOWN` 排在最前,所以"提交结果不确定"的订单
+    仍然可以被监听/对账改判成交易所给出的真实状态。
+    """
+    if new == current:
+        return True
+    if current in _TERMINAL_ORDER_STATUSES:
+        return False
+    return _ORDER_STATUS_RANK[new] >= _ORDER_STATUS_RANK[current]
+
 
 @dataclass(frozen=True)
 class PendingOrder:
@@ -589,7 +621,7 @@ class TradingRepository:
 
     async def update_order_status(self, order_id: int, status: OrderStatus) -> None:
         row = await self.session.get(OrderRow, order_id)
-        if row is not None:
+        if row is not None and order_status_may_advance(row.status, status):
             row.status = status
 
     async def set_order_exchange_ack(
@@ -604,7 +636,8 @@ class TradingRepository:
         row = await self.session.get(OrderRow, order_id)
         if row is not None:
             row.exchange_order_id = exchange_order_id
-            row.status = status
+            if order_status_may_advance(row.status, status):
+                row.status = status
 
     async def list_orders(self, account_id: int, *, limit: int = 200) -> list[OrderRow]:
         result = await self.session.execute(

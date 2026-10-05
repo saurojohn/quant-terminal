@@ -14,6 +14,9 @@ from typing import Any, ClassVar
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.services.auto_trading as auto_trading_module
+from app.backtest.engine import market_order
+from app.backtest.rebalancer import RebalancePlan
 from app.domain.enums import (
     ContractType,
     InstrumentStatus,
@@ -27,6 +30,7 @@ from app.domain.enums import (
 from app.domain.instruments import Instrument
 from app.domain.market_data import Kline
 from app.engine.orders import Order as DomainOrder
+from app.engine.orders import Rejection
 from app.models.ml import MLAlgorithm
 from app.repositories.auto_trade import AutoTradeRepository
 from app.repositories.instrument import InstrumentRepository
@@ -424,6 +428,101 @@ class TestRunAutoTradingTick:
                 db_session, config, account_id=account_id, user_id=user.id,
                 ts=T0 + 90 * HOUR, redis=real_redis,
             )
+
+
+class TestRejectedReductionStopsIncreases:
+    """**减仓没落地,就不能继续加仓。**
+
+    调仓计划是"先减后加"排好序的,加仓所用的保证金是按"减仓单都成交了"算的。
+    `place_order` 对被拒/结果未知只返回 `accepted=False`、不抛异常,循环以前
+    只是不计数,接着照发后面的加仓单。
+    """
+
+    async def _tick_with_crafted_plan(
+        self, db_session: AsyncSession, real_redis: Any, *, reject_sells: bool
+    ) -> tuple[Any, str, str, int]:
+        from unittest.mock import patch
+
+        from app.services.paper_engine import PaperTradingEngine, PlaceOrderResult
+
+        user = await seed_default_user(db_session)
+        ids = await _seed_three_symbols(db_session)
+        universe = await UniverseRepository(db_session, user.id).get_or_create_adhoc(
+            list(ids.values()), T0 + 10 * HOUR
+        )
+        model_id = await _train_a_real_model(db_session, user.id, ids, universe.id)
+        account_id = await _make_account(db_session, user.id)
+        for symbol, price in [(BTC, "190"), (ETH, "80"), (SOL, "8")]:
+            await seed_last_trade(real_redis, EXCHANGE, symbol, price)
+
+        config = await AutoTradeRepository(db_session).upsert_config(
+            account_id, model_id=model_id, universe_id=universe.id, enabled=True,
+            top_n=1, allow_short=False, leverage_cap=Decimal(1), interval="1h",
+            min_rebalance_interval_minutes=60, margin_buffer=Decimal("0.10"),
+            min_weight_change=Decimal("0.005"),
+        )
+        await db_session.commit()
+
+        # 第一轮正常调仓,让账户持有一个多头仓位 X。
+        first = await run_auto_trading_tick(
+            db_session, config, account_id=account_id, user_id=user.id,
+            ts=T0 + 90 * HOUR, redis=real_redis,
+        )
+        assert first.order_count >= 1
+        engine = await PaperTradingEngine.create(
+            account_id, InstrumentRepository(db_session), TradingRepository(db_session)
+        )
+        held = next(sym for sym, pos in engine.account.positions.items() if not pos.is_flat)
+        held_qty = engine.account.positions[held].qty
+        other = next(sym for sym in (BTC, ETH, SOL) if sym != held)
+
+        # 第二轮:计划被换成"平掉 X(减仓)+ 买入 Y(加仓)"。
+        crafted = RebalancePlan(
+            orders=[market_order(held, -held_qty), market_order(other, Decimal(1))],
+            target_weights={other: Decimal(1)},
+            achieved_weights={other: Decimal(1)},
+        )
+        real_place_order = PaperTradingEngine.place_order
+
+        async def place_order(self: Any, **kwargs: Any) -> Any:
+            if reject_sells and kwargs["side"] is OrderSide.SELL:
+                return PlaceOrderResult(
+                    accepted=False, rejection=Rejection("exchange_rejected", "min notional")
+                )
+            return await real_place_order(self, **kwargs)
+
+        with (
+            patch.object(auto_trading_module, "plan_rebalance", return_value=crafted),
+            patch.object(PaperTradingEngine, "place_order", place_order),
+        ):
+            result = await run_auto_trading_tick(
+                db_session, config, account_id=account_id, user_id=user.id,
+                ts=T0 + 91 * HOUR, redis=real_redis,
+            )
+        return result, held, other, user.id
+
+    async def test_an_increase_is_skipped_when_a_reduction_was_rejected(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        result, held, other, _ = await self._tick_with_crafted_plan(
+            db_session, real_redis, reject_sells=True
+        )
+
+        assert result.order_count == 0, "减仓被拒之后,加仓不该下出去"
+        reasons = {s["symbol"]: s["reason"] for s in result.skipped}
+        assert "min notional" in reasons[held], f"被拒的减仓必须留痕,实际 {result.skipped}"
+        assert "跳过加仓" in reasons[other], f"被跳过的加仓必须留痕,实际 {result.skipped}"
+
+    async def test_control_both_orders_go_out_when_the_reduction_is_accepted(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """对照组:证明上一条是因为减仓被拒才跳过,而不是这份计划本来就下不出去。"""
+        result, _, _, _ = await self._tick_with_crafted_plan(
+            db_session, real_redis, reject_sells=False
+        )
+
+        assert result.order_count == 2
+        assert result.skipped == []
 
 
 class TestCancelOwnRestingOrders:

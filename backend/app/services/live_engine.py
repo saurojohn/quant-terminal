@@ -223,7 +223,10 @@ class LiveTradingEngine:
         return [
             PositionView(
                 symbol=p.symbol,
-                qty=p.qty,
+                # `ExchangePosition.qty` 是无符号的(方向在 `side`),而
+                # `PositionView.qty` 与模拟盘一致:正=多、负=空。不在这里加
+                # 符号,空头会被下游(紧急平仓按符号选方向)当成多头。
+                qty=p.qty if p.side is PositionSide.LONG else -p.qty,
                 entry_price=p.entry_price,
                 mark_price=p.mark_price,
                 leverage=p.leverage,

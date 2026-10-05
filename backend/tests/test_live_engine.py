@@ -651,6 +651,27 @@ class TestReadOnlyQueries:
         assert views[0].symbol == SYMBOL
         assert views[0].liquidation_price == Decimal(54000)
         assert views[0].margin_ratio is None  # 诚实缺失,不编造
+        assert views[0].qty == Decimal(1)
+
+    async def test_positions_gives_short_positions_a_negative_qty(
+        self, db_session: AsyncSession
+    ) -> None:
+        """`ExchangePosition.qty` 无符号、方向在 `side`;`PositionView.qty` 要和
+        模拟盘一致(负=空)——紧急平仓按符号选平仓方向。"""
+        account_id = await _seed_live_account(db_session)
+        adapter = FakeLiveAdapter()
+        adapter._positions = [
+            ExchangePosition(
+                symbol=SYMBOL, side=PositionSide.SHORT,
+                qty=Decimal("0.5"), entry_price=Decimal(60000), leverage=10,
+                unrealized_pnl=Decimal(0), mark_price=Decimal(60000), liquidation_price=None,
+            )
+        ]
+        engine = await _make_engine(db_session, account_id, adapter)
+
+        views = await engine.positions()
+
+        assert views[0].qty == Decimal("-0.5")
 
     async def test_pending_orders_is_empty_when_nothing_is_resting(
         self, db_session: AsyncSession

@@ -257,6 +257,38 @@ class TradingRepository:
         )
         return list(result.scalars())
 
+    async def list_recent_equity_snapshots(
+        self, account_id: int, *, since: datetime, limit: int = 5000
+    ) -> list[AccountEquitySnapshotRow]:
+        """窗口内**最新**的 `limit` 条权益采样,仍按时间升序返回。
+
+        与 `list_equity_snapshots` 的区别在于超出 `limit` 时丢哪一端:那个方法
+        升序取前 N 条,丢掉的是最新的——对"当前权益取最后一条"的熔断判定是
+        致命的(采样每 5 分钟一条,约 17 天后就会读到陈旧权益)。这里取最新
+        的 N 条,再翻回升序。
+        """
+        result = await self.session.execute(
+            select(AccountEquitySnapshotRow)
+            .where(
+                AccountEquitySnapshotRow.account_id == account_id,
+                AccountEquitySnapshotRow.ts >= since,
+            )
+            .order_by(AccountEquitySnapshotRow.ts.desc())
+            .limit(limit)
+        )
+        return list(reversed(list(result.scalars())))
+
+    async def max_equity_since(self, account_id: int, since: datetime) -> Decimal | None:
+        """窗口内的最高权益,没有采样时为 `None`。回撤的峰值用它,不必把整个
+        窗口的采样都取回来。"""
+        result = await self.session.execute(
+            select(func.max(AccountEquitySnapshotRow.equity)).where(
+                AccountEquitySnapshotRow.account_id == account_id,
+                AccountEquitySnapshotRow.ts >= since,
+            )
+        )
+        return result.scalar_one_or_none()
+
     # ------------------------------------------------------------------
     # exchange_credentials —— 实盘账户的加密凭据,1:1(见 ExchangeCredential)
     # ------------------------------------------------------------------

@@ -93,7 +93,7 @@ async def close_all_positions(engine: Engine, *, ts: datetime) -> EmergencyClose
         side = OrderSide.SELL if position.qty > 0 else OrderSide.BUY
         qty = abs(position.qty)
         try:
-            await engine.place_order(
+            placed = await engine.place_order(
                 exchange=engine.account_row.exchange or "",
                 symbol=position.symbol,
                 side=side,
@@ -103,6 +103,18 @@ async def close_all_positions(engine: Engine, *, ts: datetime) -> EmergencyClose
                 time_in_force=TimeInForce.IOC,
                 ts=ts,
             )
+            # **`place_order` 被交易所拒单、或提交结果未知时不抛异常,而是返回
+            # `accepted=False`。** 只靠 try/except 判成败,会把这些都记成"已
+            # 平",而仓位其实还在——这个函数只在出事时才会被调用。
+            if not placed.accepted:
+                reason = placed.rejection.message if placed.rejection is not None else "未知原因"
+                result.failed.append({"symbol": position.symbol, "error": reason})
+                logger.error(
+                    "紧急平仓:%s 平仓单未被接受:%s",
+                    position.symbol, reason,
+                    extra={"symbol": position.symbol, "event": "emergency_close_rejected"},
+                )
+                continue
             result.closed.append({"symbol": position.symbol, "qty": str(qty), "side": side.value})
             logger.warning(
                 "紧急平仓:%s 下出 %s %s",

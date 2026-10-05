@@ -126,3 +126,32 @@ class TestReason:
         assert "100000" in breach.reason
         assert "85000" in breach.reason
         assert "15.00%" in breach.reason
+
+
+class TestHistoricalPeak:
+    """调用方只取最近一段采样时,更早的高点由 `historical_peak` 补上。"""
+
+    def test_peak_older_than_the_fetched_history_still_counts(self) -> None:
+        recent = series((20, "90"), (10, "88"))
+        # 取回来的采样里最高 90,单看这段跌幅只有 ~4.4%;但窗口里更早有过 100。
+        assert check(recent, "86", dd="0.1") is None
+        breach = evaluate(
+            recent,
+            current_equity=Decimal(86),
+            now=NOW,
+            max_drawdown_pct=Decimal("0.1"),
+            max_daily_loss_pct=None,
+            historical_peak=Decimal(100),
+        )
+        assert breach is not None and breach.kind == "drawdown"
+
+    def test_a_lower_historical_peak_changes_nothing(self) -> None:
+        recent = series((20, "100"), (10, "95"))
+        assert evaluate(
+            recent,
+            current_equity=Decimal(95),
+            now=NOW,
+            max_drawdown_pct=Decimal("0.1"),
+            max_daily_loss_pct=None,
+            historical_peak=Decimal(50),
+        ) is None

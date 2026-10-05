@@ -56,6 +56,7 @@ def evaluate(
     now: datetime,
     max_drawdown_pct: Decimal | None,
     max_daily_loss_pct: Decimal | None,
+    historical_peak: Decimal | None = None,
 ) -> GuardBreach | None:
     """两条阈值任一命中就返回,都没命中返回 None。
 
@@ -72,6 +73,11 @@ def evaluate(
 
     if max_drawdown_pct is not None and max_drawdown_pct > 0:
         peak = max(p.equity for p in history)
+        # `history` 只带最近一段采样(调用方不会把整个回看窗口都取回来),
+        # 更早的高点由调用方用聚合查询给出——没有它,采样多了之后峰值会
+        # 只剩最近这一段里的最高点,回撤被系统性低估。
+        if historical_peak is not None:
+            peak = max(peak, historical_peak)
         # 当前权益也算进峰值:两次采样之间账户可能创了新高又跌回来,
         # 只看历史采样会把那段涨幅算成回撤。
         peak = max(peak, current_equity)

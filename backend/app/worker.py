@@ -1035,9 +1035,14 @@ async def _check_drawdown_guard(
     # 只取判定用得着的那一段:回撤要看历史高点(取满窗口),日亏只看 24 小时。
     # 用一个统一的、明显够长的回看窗口,避免为两条阈值各查一次。
     since = now - DRAWDOWN_LOOKBACK
-    rows = await trading_repo.list_equity_snapshots(config.account_id, since=since)
+    # **必须取最新的一段,不能取最早的一段。** 采样每 5 分钟一条,`list_equity_
+    # snapshots` 升序取前 5000 条,账户跑过约 17 天后就只剩 90 天窗口里最老的
+    # 那批——`history[-1]` 成了十几天前的权益,日亏基线也退回到更早的一条,
+    # 熔断对近期亏损完全失明。峰值单独用聚合查询取,不依赖取回的行数。
+    rows = await trading_repo.list_recent_equity_snapshots(config.account_id, since=since)
     if not rows:
         return None
+    historical_peak = await trading_repo.max_equity_since(config.account_id, since)
 
     history = [EquityPoint(ts=r.ts, equity=r.equity) for r in rows]
     # 当前权益用最后一次采样,而不是再去交易所查一次:tick 前置检查要快,
@@ -1049,6 +1054,7 @@ async def _check_drawdown_guard(
         now=now,
         max_drawdown_pct=config.max_drawdown_pct,
         max_daily_loss_pct=config.max_daily_loss_pct,
+        historical_peak=historical_peak,
     )
 
 

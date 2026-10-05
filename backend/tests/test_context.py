@@ -293,7 +293,8 @@ class TestMemoryFootprint:
         ]
         panel = SymbolPanel.from_klines(bars)
 
-        # 每个字段是一个 float64 数组;5 个字段。
+        # 每个字段是一个 float64 数组;6 个字段(第 6 个是 `quote_volume`,
+        # 冲击成本模型要拿它当流动性分母)。
         per_symbol = sum(col.nbytes for col in panel.columns.values())
         total_mb = per_symbol * symbols / 1024 / 1024
 
@@ -301,8 +302,10 @@ class TestMemoryFootprint:
             f"{symbols} 标的 × {rows} 根的全量面板占 {total_mb:.1f} MB,"
             "超出 AD-3 '可常驻内存' 的假设,需要重新评估架构"
         )
-        # 实测约 6.7 MB —— 留出一个数量级的余量,AD-3 的假设成立。
-        assert total_mb == pytest.approx(6.68, abs=0.5)
+        # 实测约 8.0 MB —— 留出一个数量级的余量,AD-3 的假设成立。
+        # (加进 `quote_volume` 之前是 5 个字段、6.7 MB;这条断言把数字钉死
+        #  就是为了让"又多了一列"这种事必须被有意识地确认一次。)
+        assert total_mb == pytest.approx(8.02, abs=0.5)
 
     def test_history_slicing_does_not_copy_the_panel(self) -> None:
         """切片返回**视图**而非副本——否则每根 bar 都复制一次历史,

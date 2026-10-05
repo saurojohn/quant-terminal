@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from app.backtest.engine import market_order
+from app.backtest.engine import maker_limit_order, market_order
 from app.engine.account import Account, available_margin, equity
 from app.engine.orders import Order, round_qty
 from app.engine.position import Position, notional
@@ -122,6 +122,7 @@ def plan_rebalance(
     leverage: Decimal = Decimal(1),
     min_weight_change: Decimal = DEFAULT_MIN_WEIGHT_CHANGE,
     margin_buffer: Decimal = DEFAULT_MARGIN_BUFFER,
+    maker_offset_bps: Decimal | None = None,
 ) -> RebalancePlan:
     """把目标权重变成一串可执行的订单。
 
@@ -132,6 +133,17 @@ def plan_rebalance(
     未出现在 `targets` 里的**已有持仓会被平掉**——"目标权重"是一份完整的
     目标状态描述,不是增量指令。这一点容易误用,所以让它显式:想保留某个
     仓位就必须把它写进 targets。
+
+    `maker_offset_bps` 为 `None`(默认)时产出**市价单**,与这个参数加入
+    之前逐字节等价。给了数值则改为挂在标记价 ± 该基点数的 post-only 限价单
+    ——调仓的手续费差额是 taker 与 maker 的差(Gate.io 的 maker 是返佣,
+    两者差 0.00085),而手续费恰恰是盈亏归因里最常见的那个"最大拖累"。
+
+    **代价是订单可能不成交。** 不成交意味着这一轮没调到目标权重;下一轮
+    会从**实际持仓**重新算,所以偏差不会累积,但"目标权重"与"实际权重"
+    之间的差距会比市价调仓时大。`RebalancePlan.achieved_weights` 记的是
+    "如果这些单都成交了会达到什么",不是"一定会达到"——挂单模式下这两者
+    第一次有了实质区别。
     """
     plan = RebalancePlan(target_weights=dict(targets))
     account_equity = equity(account, specs, marks)
@@ -158,7 +170,18 @@ def plan_rebalance(
     )
 
     for adjustment in [*releasing, *increasing]:
-        plan.orders.append(market_order(adjustment.symbol, adjustment.delta))
+        if maker_offset_bps is None:
+            plan.orders.append(market_order(adjustment.symbol, adjustment.delta))
+        else:
+            plan.orders.append(
+                maker_limit_order(
+                    adjustment.symbol,
+                    adjustment.delta,
+                    marks[adjustment.symbol],
+                    maker_offset_bps,
+                    specs[adjustment.symbol].tick_size,
+                )
+            )
         plan.achieved_weights[adjustment.symbol] = _weight_of(
             adjustment.target_qty, marks[adjustment.symbol], budget
         )

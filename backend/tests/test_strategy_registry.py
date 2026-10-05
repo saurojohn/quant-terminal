@@ -133,9 +133,26 @@ class TestParamsSchema:
 
 
 class TestListStrategies:
-    def test_lists_all_three_built_ins(self) -> None:
+    def test_lists_all_built_ins(self) -> None:
         keys = {d.key for d in list_strategies()}
-        assert keys == {"momentum_rotation", "volatility_adjusted_momentum", "funding_carry"}
+        assert keys == {
+            "momentum_rotation",
+            "volatility_adjusted_momentum",
+            "funding_carry",
+            # 实盘 Phase 5 扩充:反向效应 + 朴素基准 + 形状而非幅度的动量。
+            "mean_reversion",
+            "low_volatility",
+            "breakout_momentum",
+            # 多周期视图上线后新增:小周期挑入场、大周期定方向。
+            "trend_filtered_momentum",
+        }
+
+    def test_every_registered_strategy_can_actually_be_built(self) -> None:
+        """注册表里的每一条都必须能真的实例化出来——描述符与类不匹配
+        (比如参数名写错)只有在真正 build 一次时才会暴露。"""
+        for descriptor in list_strategies():
+            strategy = build_strategy(descriptor.key, {})
+            assert strategy is not None
 
     def test_order_is_deterministic(self) -> None:
         assert [d.key for d in list_strategies()] == [d.key for d in list_strategies()]

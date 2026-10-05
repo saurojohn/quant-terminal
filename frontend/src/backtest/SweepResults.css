@@ -1,0 +1,170 @@
+.sweep-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  color: #e6e6e6;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.sweep-results h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.sweep-results-back {
+  align-self: flex-start;
+  background: none;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #bbb;
+  padding: 0.35rem 0.7rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.sweep-results-meta {
+  margin: 0;
+  color: #888;
+  font-size: 0.8rem;
+}
+
+.sweep-results-status {
+  padding: 1rem;
+  color: #888;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.sweep-results-status--error {
+  color: #f87171;
+}
+
+.sweep-results-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.sweep-results-sort label {
+  color: #888;
+  font-size: 0.8rem;
+}
+
+.sweep-results-sort select {
+  background: #111;
+  border: 1px solid #333;
+  border-radius: 4px;
+  color: #e6e6e6;
+  padding: 0.25rem 0.4rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+.sweep-results-hint {
+  color: #666;
+  font-size: 0.72rem;
+  max-width: 42rem;
+}
+
+/* 网格点多、参数列多时横向溢出的是这个容器,不是整个页面。 */
+.sweep-results-table-wrap {
+  overflow-x: auto;
+}
+
+.sweep-results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.sweep-results-table th,
+.sweep-results-table td {
+  text-align: right;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.sweep-results-table thead th {
+  color: #888;
+  font-weight: 500;
+}
+
+/* 被扫的参数是这张表的"行标签",左对齐与右对齐的数值区分开。 */
+.sweep-results-param {
+  text-align: left !important;
+  color: #bbb;
+}
+
+.sweep-results-best td {
+  color: #22c55e;
+  font-weight: 600;
+}
+
+.sweep-results-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.75rem;
+  font-size: 0.85rem;
+  color: #bbb;
+  cursor: pointer;
+}
+
+.sweep-results-neighbourhood {
+  white-space: nowrap;
+}
+
+.sweep-results-neighbour-count {
+  color: #888;
+  font-size: 0.78rem;
+}
+
+/* 样本外视图。逐窗口那几列用弱化的前景色,把视线留给「最差窗口」——
+   这张表唯一该被拿来做决定的一列。 */
+.sweep-results-window-col {
+  color: var(--text-dim);
+}
+
+.sweep-results-worst {
+  font-weight: 600;
+}
+
+.sweep-results-oos-hint {
+  margin: 0 0 0.75rem;
+}
+
+/* 窗口表头竖排:六段横着摆会把「最差窗口」这些真正要看的列挤出屏幕。 */
+.sweep-results-window-ordinal,
+.sweep-results-window-range {
+  display: block;
+  white-space: nowrap;
+}
+
+.sweep-results-window-range {
+  font-weight: 400;
+  font-size: 0.8em;
+  color: var(--text-dim);
+}
+
+/* 样本外视图的列说明。原先是一整段文字,随着三次研究结论一层层长成了
+   一堵墙;拆成 dt/dd 之后能扫读,而且和表头对得上。 */
+.sweep-results-oos-legend {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.sweep-results-oos-legend dt {
+  float: left;
+  clear: left;
+  width: 5.5rem;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sweep-results-oos-legend dd {
+  margin: 0 0 0.4rem 6rem;
+}

@@ -16,9 +16,11 @@ fixture,不经过 `run_backtest()` 那层——`run_backtest` 自己会用
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.backtests import _session
@@ -26,13 +28,14 @@ from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument, MarginTier
 from app.domain.market_data import Kline
 from app.main import app
-from app.models.strategy import BacktestStatus
+from app.models.strategy import BacktestRun, BacktestStatus
 from app.repositories.backtest import BacktestRunRepository
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.market_data import MarketDataRepository
 from app.repositories.strategy import StrategyRepository, seed_builtin_strategies
 from app.repositories.universe import UniverseRepository
 from app.scripts.seed import seed_default_user
+from app.services.sweep_grid import WINDOW_AXIS
 from app.worker import BacktestDataError, _execute
 
 #: 用于"这个资源不属于我"类测试的哨兵 id。真正的默认用户 id 由
@@ -201,11 +204,15 @@ def _valid_body(**overrides: object) -> dict:
 
 
 class TestListStrategies:
-    async def test_lists_the_three_built_ins(self, client: AsyncClient) -> None:
+    async def test_lists_the_built_ins(self, client: AsyncClient) -> None:
         response = await client.get("/api/strategies")
         assert response.status_code == 200
         keys = {s["key"] for s in response.json()}
-        assert keys == {"momentum_rotation", "volatility_adjusted_momentum", "funding_carry"}
+        assert keys == {
+            "momentum_rotation", "volatility_adjusted_momentum", "funding_carry",
+            "mean_reversion", "low_volatility", "breakout_momentum",
+            "trend_filtered_momentum",
+        }
 
     async def test_each_entry_has_a_params_schema(self, client: AsyncClient) -> None:
         response = await client.get("/api/strategies")
@@ -543,3 +550,493 @@ class TestUniverseRepository:
 
         stranger_repo = UniverseRepository(db_session, STRANGER_USER_ID)
         assert await stranger_repo.get_symbols_at(universe.id, T0) == []
+
+
+class TestCreateSweep:
+    """参数扫描(功能 #5)的提交阶段。
+
+    这一层只验证"展开成了几个 run、参数对不对、坏输入有没有被挡下"——
+    真正跑回测仍然是 worker 的事,和 `TestCreateBacktest*` 同一个分工。
+    """
+
+    def _sweep_body(self, **overrides: object) -> dict:
+        body = _valid_body(name="扫描 top_n × lookback", grid={"top_n": [1, 2]})
+        body.update(overrides)
+        return body
+
+    async def test_expands_into_one_run_per_grid_point(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtest-sweeps",
+            json=self._sweep_body(grid={"top_n": [1, 2], "lookback": [10, 20]}),
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["total_points"] == 4
+
+        detail = await client.get(f"/api/backtest-sweeps/{response.json()['id']}")
+        points = detail.json()["points"]
+        assert len(points) == 4
+        assert [p["params"] for p in points] == [
+            {"lookback": 10, "top_n": 1},
+            {"lookback": 10, "top_n": 2},
+            {"lookback": 20, "top_n": 1},
+            {"lookback": 20, "top_n": 2},
+        ]
+
+    async def test_fixed_params_are_merged_but_not_echoed_as_swept(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """没被扫的参数每一格都一样,重复列出来只会把表撑宽——但它必须
+        真的传给了策略,所以要去子 run 的完整参数里确认。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (
+            await client.post(
+                "/api/backtest-sweeps",
+                json=self._sweep_body(
+                    strategy_params={"lookback": 30}, grid={"top_n": [1, 2]}
+                ),
+            )
+        ).json()
+
+        detail = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        assert detail["points"][0]["params"] == {"top_n": 1}, "只回被扫的键"
+
+        run = (
+            await client.get(f"/api/backtests/{detail['points'][0]['run_id']}")
+        ).json()
+        assert run["params"]["strategy_params"] == {"lookback": 30, "top_n": 1}
+
+    async def test_grid_value_overrides_the_fixed_value_of_the_same_param(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (
+            await client.post(
+                "/api/backtest-sweeps",
+                json=self._sweep_body(strategy_params={"top_n": 99}, grid={"top_n": [1]}),
+            )
+        ).json()
+        detail = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        run = (await client.get(f"/api/backtests/{detail['points'][0]['run_id']}")).json()
+        assert run["params"]["strategy_params"]["top_n"] == 1
+
+    async def test_one_invalid_grid_point_rejects_the_whole_batch(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**要么整批成立,要么一个都不建。** 第二个点非法却已经把第一个
+        点排进队列的话,要么留一半垃圾数据,要么去撤已经在跑的任务。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtest-sweeps", json=self._sweep_body(grid={"top_n": [1, -5]})
+        )
+        assert response.status_code == 422
+
+        assert (await client.get("/api/backtest-sweeps")).json() == []
+        assert (await client.get("/api/backtests")).json() == []
+
+    async def test_grid_over_the_cap_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post(
+            "/api/backtest-sweeps",
+            # 9 × 9 = 81 > MAX_SWEEP_POINTS(64)
+            json=self._sweep_body(
+                grid={"top_n": list(range(1, 10)), "lookback": list(range(10, 100, 10))}
+            ),
+        )
+        assert response.status_code == 422
+        assert "超过上限" in response.text
+
+    async def test_empty_grid_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        response = await client.post("/api/backtest-sweeps", json=self._sweep_body(grid={}))
+        assert response.status_code == 422
+
+
+class TestSweepListing:
+    async def test_grid_points_do_not_pollute_the_plain_backtest_list(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """一次扫描能生成几十行只差一格参数的 run;混进历史列表会把真正
+        单独提交的回测全部挤走。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        standalone = (await client.post("/api/backtests", json=_valid_body())).json()
+        await client.post(
+            "/api/backtest-sweeps",
+            json=_valid_body(name="s", grid={"top_n": [1, 2, 3]}),
+        )
+
+        listed = (await client.get("/api/backtests")).json()
+        assert [r["id"] for r in listed] == [standalone["id"]]
+
+    async def test_progress_counts_are_derived_from_the_child_runs(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**扫描表不存进度。** 存了就有"扫描说完成了、子任务其实还在跑"
+        这种两份状态对不上的可能;这里现算,永远对得上。"""
+        await _seed_symbol(db_session)
+        await db_session.commit()
+
+        created = (
+            await client.post(
+                "/api/backtest-sweeps",
+                json=_valid_body(name="s", grid={"top_n": [1, 2, 3]}),
+            )
+        ).json()
+        assert (created["completed_points"], created["failed_points"]) == (0, 0)
+
+        detail = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        repo = BacktestRunRepository(db_session, (await seed_default_user(db_session)).id)
+        await repo.mark_completed(detail["points"][0]["run_id"], finished_at=T0)
+        await repo.mark_failed(detail["points"][1]["run_id"], error="炸了", finished_at=T0)
+        await db_session.flush()
+
+        after = (await client.get(f"/api/backtest-sweeps/{created['id']}")).json()
+        assert after["total_points"] == 3
+        assert after["completed_points"] == 1
+        assert after["failed_points"] == 1
+        assert after["points"][1]["error"] == "炸了"
+
+    async def test_another_users_sweep_is_a_404(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """跨用户访问表现为"不存在",不是 403——403 会确认这个 id 真实存在
+        且属于别人,那本身就是一条不该泄露的信息。"""
+        from app.models.user import User
+        from app.repositories.backtest import BacktestSweepRepository
+
+        other = User(email="sweep-stranger@example.com", password_hash="unset")
+        db_session.add(other)
+        await db_session.flush()
+
+        stranger = BacktestSweepRepository(db_session, other.id)
+        sweep = await stranger.create_sweep(
+            name="别人的", strategy_key="momentum_rotation", grid={}
+        )
+        await db_session.flush()
+
+        assert (await client.get(f"/api/backtest-sweeps/{sweep.id}")).status_code == 404
+
+
+class TestCostSweep:
+    """成本轴与策略参数做笛卡尔积,每一格拿到自己的滑点/费率配置。"""
+
+    async def _body(self, client: AsyncClient, db_session: AsyncSession, **extra: object) -> dict:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        return {
+            "name": "cost-sweep",
+            "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio",
+            "symbols": [BTC],
+            "interval": "1h",
+            "start": "2026-01-01T00:00:00Z",
+            "end": "2026-02-01T00:00:00Z",
+            "initial_capital": "100000",
+            "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20, 40]},
+            **extra,
+        }
+
+    async def test_each_cost_point_gets_its_own_slippage_config(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**这是整件事的要害。** 各格共用同一份配置的话,扫描出来的差异
+        全来自策略参数,成本那一维根本没动过——而表上看不出来。"""
+        body = await self._body(
+            client, db_session, cost_grid={"slippage.bps": ["5", "20"]}
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201, response.text
+        sweep_id = response.json()["id"]
+        assert response.json()["total_points"] == 4  # 2 个 lookback × 2 档滑点
+
+        detail = await client.get(f"/api/backtest-sweeps/{sweep_id}")
+        seen = {
+            (str(p["params"]["lookback"]), str(p["params"]["slippage.bps"]))
+            for p in detail.json()["points"]
+        }
+        assert seen == {("20", "5"), ("20", "20"), ("40", "5"), ("40", "20")}
+
+        # **必须验真正落库的 `slippage_config`,不能只验 params。**
+        # 只看 params 的话,"成本取值被记下来了、但从没被应用到配置上"
+        # 这种情况照样通过 —— 而那正是这个功能唯一会出的错:扫描照跑、
+        # 每格数字都不一样(策略参数在变),成本那一维根本没动过。
+        # 还原 `apply_cost_point` 之后原来那版断言全绿,这条才补上。
+        from sqlalchemy import select
+
+        from app.models.strategy import BacktestRun
+
+        rows = (
+            await db_session.execute(
+                select(BacktestRun).where(BacktestRun.sweep_id == sweep_id)
+            )
+        ).scalars().all()
+        assert {str(r.slippage_config["bps"]) for r in rows} == {"5", "20"}
+        # 没被扫的字段每一格都该一样
+        assert {r.fee_config["taker_fee"] for r in rows} == {"0.00075"}
+
+    async def test_the_cost_axis_shows_up_as_a_column(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """成本轴要进 `sweep.grid` —— 结果表的列是按它渲染的,不进去的话
+        用户看到几十行只在成本上不同的格子却没有一列能区分它们。"""
+        body = await self._body(client, db_session, cost_grid={"slippage.bps": ["5", "20"]})
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+        detail = await client.get(f"/api/backtest-sweeps/{sweep_id}")
+        assert "slippage.bps" in detail.json()["grid"]
+        assert "lookback" in detail.json()["grid"]
+
+    async def test_no_cost_grid_behaves_exactly_as_before(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(client, db_session)
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201
+        assert response.json()["total_points"] == 2
+        assert response.json()["grid"] == {"lookback": [20, 40]}
+
+    async def test_the_product_of_both_grids_hits_the_same_limit(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**乘积才是真正要跑的回测次数。** 两张网格各自合法,乘起来远超上限
+        —— 每个点都要把整个标的池的 K 线读出来跑一遍,那个上限的理由对成本轴
+        一字不差地成立。"""
+        body = await self._body(
+            client, db_session,
+            grid={"lookback": list(range(10, 110, 10))},          # 10 格
+            cost_grid={"slippage.bps": [str(i) for i in range(1, 11)]},  # 10 档
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "100" in response.text
+
+    async def test_an_unsweepable_field_is_rejected(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(client, db_session, cost_grid={"initial_capital": ["1", "2"]})
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "initial_capital" in response.text
+
+
+class TestWindowSweep:
+    """多窗口样本外:同一份配置在若干段互不重叠的区间上各跑一次。"""
+
+    async def _body(self, db_session: AsyncSession, **extra: object) -> dict:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        return {
+            "name": "oos-sweep",
+            "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio",
+            "symbols": [BTC],
+            "interval": "1h",
+            "start": "2025-01-01T00:00:00Z",
+            "end": "2026-01-01T00:00:00Z",
+            "initial_capital": "100000",
+            "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20, 40]},
+            **extra,
+        }
+
+    async def test_each_window_run_gets_its_own_start_and_end(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """**这是整件事的要害。** 每段必须用自己的区间落库;都用 `body.start`
+        /`body.end` 的话,三段跑的是同一段历史,表上却标着三个不同的窗口——
+        它会显示成"每一段都稳",而实际上根本没有分段。"""
+        body = await self._body(db_session, window_count=3)
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201, response.text
+        sweep_id = response.json()["id"]
+        assert response.json()["total_points"] == 6  # 2 个 lookback × 3 段
+
+        runs = list(
+            (
+                await db_session.execute(
+                    select(BacktestRun)
+                    .where(BacktestRun.sweep_id == sweep_id)
+                    .order_by(BacktestRun.id)
+                )
+            ).scalars()
+        )
+        spans = {(r.start, r.end) for r in runs}
+        assert len(spans) == 3, "六个 run 应该只有三种区间(每种被两个 lookback 用)"
+
+        ordered = sorted(spans)
+        assert ordered[0][0] == datetime(2025, 1, 1, tzinfo=UTC)
+        assert ordered[-1][1] == datetime(2026, 1, 1, tzinfo=UTC)
+        # 相邻两段不能共用边界那根 bar —— 自称样本外的东西不该有重叠样本。
+        for (_, prev_end), (next_start, _) in pairwise(ordered):
+            assert prev_end < next_start
+
+    async def test_the_window_column_shows_up_in_the_grid_and_in_every_point(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(db_session, window_count=2)
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+
+        detail = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()
+        assert len(detail["grid"]["window"]) == 2
+        labels = {p["params"]["window"] for p in detail["points"]}
+        assert labels == set(detail["grid"]["window"])
+        assert all(lb.startswith(("1/2 ", "2/2 ")) for lb in labels)
+
+    async def test_a_single_window_is_byte_identical_to_not_using_the_feature(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """默认值必须什么都不改:没有窗口列,`params` 里没有多出来的键,
+        区间还是原来那一段。"""
+        body = await self._body(db_session, window_count=1)
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+
+        detail = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()
+        assert "window" not in detail["grid"]
+        assert all("window" not in p["params"] for p in detail["points"])
+
+        runs = list(
+            (
+                await db_session.execute(
+                    select(BacktestRun).where(BacktestRun.sweep_id == sweep_id)
+                )
+            ).scalars()
+        )
+        assert {(r.start, r.end) for r in runs} == {
+            (datetime(2025, 1, 1, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC))
+        }
+        assert all(WINDOW_AXIS not in r.params for r in runs)
+
+    async def test_windows_multiply_with_the_cost_grid_against_the_same_cap(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        # 2 个 lookback × 2 档滑点 × 3 段 = 12 个点,三条轴一起相乘。
+        body = await self._body(
+            db_session, window_count=3, cost_grid={"slippage.bps": ["5", "20"]}
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 201, response.text
+        assert response.json()["total_points"] == 12
+
+    async def test_the_cap_counts_the_product_not_each_axis_separately(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        # 8 × 4 × 6 = 192 > 64。三条轴分开看没有一条超限。
+        body = await self._body(
+            db_session,
+            window_count=6,
+            grid={"lookback": [5, 10, 20, 40, 60, 80, 100, 120]},
+            cost_grid={"slippage.bps": ["0", "5", "10", "20"]},
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "192" in response.json()["detail"]
+
+    async def test_it_refuses_windows_too_short_to_warm_up_in(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        body = await self._body(
+            db_session, window_count=6, end="2025-01-20T00:00:00Z"
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "预热" in response.json()["detail"]
+
+    async def test_a_strategy_param_named_window_is_rejected_not_silently_shadowed(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        """今天没有哪个策略有叫 window 的参数,但真加了一个又恰好被扫,
+        那一列会显示成窗口标签而列名还写着参数名——在表上完全看不出来。"""
+        body = await self._body(
+            db_session, window_count=3, grid={"lookback": [20], "window": [1, 2]}
+        )
+        response = await client.post("/api/backtest-sweeps", json=body)
+        assert response.status_code == 422
+        assert "同名" in response.json()["detail"]
+
+
+class TestSweepPointsCarryTheirOwnRange:
+    """每个格点回自己实际跑的区间。
+
+    **前端要靠它算基准。** "这一段是不是正收益"多半只是在问行情涨没涨;
+    "这组参数在这一段跑赢基准了吗"才是 alpha 的问题,而后者需要知道这一格
+    对应的确切区间。**不解析窗口标签**——那是给人看的显示文本,拿它做计算
+    是在埋一颗改文案就炸的雷。
+    """
+
+    async def test_each_window_point_reports_its_own_span(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        body = {
+            "name": "range-check", "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio", "symbols": [BTC], "interval": "1h",
+            "start": "2025-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z",
+            "initial_capital": "100000", "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20]}, "window_count": 3,
+        }
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+        points = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()["points"]
+
+        spans = sorted((p["start"], p["end"]) for p in points)
+        assert len(spans) == 3
+        assert len({s for s, _ in spans}) == 3, "三个格点应当有三个不同的起点"
+        assert spans[0][0].startswith("2025-01-01")
+        assert spans[-1][1].startswith("2026-01-01")
+
+    async def test_a_single_window_sweep_reports_the_configured_span(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        from app.repositories.instrument import InstrumentRepository
+
+        await InstrumentRepository(db_session).upsert_many([make_instrument()])
+        await db_session.commit()
+        body = {
+            "name": "single", "strategy_key": "momentum_rotation",
+            "strategy_params": {"top_n": 1, "lookback": 20, "rebalance": "1d"},
+            "exchange": "gateio", "symbols": [BTC], "interval": "1h",
+            "start": "2025-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z",
+            "initial_capital": "100000", "leverage": 1,
+            "fee_config": {"maker_fee": "-0.0001", "taker_fee": "0.00075"},
+            "slippage_config": {"bps": "5"},
+            "grid": {"lookback": [20, 40]},
+        }
+        sweep_id = (await client.post("/api/backtest-sweeps", json=body)).json()["id"]
+        points = (await client.get(f"/api/backtest-sweeps/{sweep_id}")).json()["points"]
+        assert all(p["start"].startswith("2025-01-01") for p in points)
+        assert all(p["end"].startswith("2026-01-01") for p in points)

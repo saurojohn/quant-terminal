@@ -44,6 +44,9 @@ from app.schemas.factor import (
 )
 from app.services.factor_engine import compute_and_store_factors
 from app.services.factor_lookup import resolve_all_factors, resolve_factor
+from app.services.screener_expr import ScreenerExprError, referenced_factors
+from app.services.screener_expr import matches as expression_matches
+from app.services.screener_expr import parse as parse_expression
 from app.services.universe_resolution import resolve_universe_members
 
 router = APIRouter(prefix="/api", tags=["factors"])
@@ -134,7 +137,19 @@ async def run_screener(
     if not universe:
         return ScreenerResponse(total=0, page=body.page, page_size=body.page_size, results=[])
 
-    factor_names = {c.factor_name for c in body.conditions}
+    # 表达式优先:给了它就完全走表达式那条路,`conditions`/`logic` 不参与。
+    expression = None
+    if body.expression is not None:
+        try:
+            expression = parse_expression(body.expression)
+        except ScreenerExprError as exc:
+            raise HTTPException(status_code=422, detail=f"筛选表达式有误:{exc}") from exc
+
+    factor_names = (
+        referenced_factors(expression)
+        if expression is not None
+        else {c.factor_name for c in body.conditions}
+    )
     if body.sort is not None:
         factor_names.add(body.sort.factor_name)
     available_factors = await resolve_all_factors(session, user.id)
@@ -166,19 +181,26 @@ async def run_screener(
                     factor_name=row.factor_name, ts=row.ts, value=row.value, rank_pct=row.rank_pct
                 )
 
-        checks = [
-            _condition_matches(cond, factor_values[cond.factor_name].value, factor_values[cond.factor_name].rank_pct)
-            for cond in body.conditions
-            if cond.factor_name in factor_values
-        ]
-        # 条件引用的因子这个标的算不出来(数据不足)——按"不满足"处理,
-        # 不是跳过这个条件当作它不存在;静默放行会让"筛选"这个动作失去意义。
-        if len(checks) != len(body.conditions):
-            continue
-        if body.conditions:
-            matched = all(checks) if body.logic == "and" else any(checks)
-            if not matched:
+        if expression is not None:
+            # 表达式自己处理"算不出来"(一律判不满足),不需要外面再挡一层。
+            if not expression_matches(
+                expression, {name: (v.value, v.rank_pct) for name, v in factor_values.items()}
+            ):
                 continue
+        else:
+            checks = [
+                _condition_matches(cond, factor_values[cond.factor_name].value, factor_values[cond.factor_name].rank_pct)
+                for cond in body.conditions
+                if cond.factor_name in factor_values
+            ]
+            # 条件引用的因子这个标的算不出来(数据不足)——按"不满足"处理,
+            # 不是跳过这个条件当作它不存在;静默放行会让"筛选"这个动作失去意义。
+            if len(checks) != len(body.conditions):
+                continue
+            if body.conditions:
+                matched = all(checks) if body.logic == "and" else any(checks)
+                if not matched:
+                    continue
 
         items.append(ScreenerResultItem(exchange=ref.exchange, symbol=ref.symbol, factors=factor_values))
 

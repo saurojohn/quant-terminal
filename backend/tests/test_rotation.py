@@ -7,7 +7,7 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -401,11 +401,19 @@ class TestRotationBaseClass:
 
         `plans` 存的是 `(时刻, 计划)` 二元组(Task 21:调仓明细要能按时间
         查看),不是裸的 `RebalancePlan` 列表。
+
+        **`target_weights` 可以是空的,那不是"没留档"而是留档了"这一刻
+        应当空仓"。** 预热期数据不足时 `rank()` 不给分(见 `MomentumRotation`
+        的"数据不足就不给分"),此前这种 bar 直接不产出计划——那正是
+        `tests/test_rotation_flat.py` 修掉的缺陷:策略想空仓却被静默地
+        扛着仓位。所以这里只断言每条计划都带时刻,再单独确认确实产出过
+        非空的目标权重(否则这个策略压根没交易过,别的测试早就该红)。
         """
         strategy = MomentumRotation()
         self._run(strategy)
         assert strategy.plans
-        assert all(ts is not None and plan.target_weights for ts, plan in strategy.plans)
+        assert all(ts is not None for ts, _ in strategy.plans)
+        assert any(plan.target_weights for _, plan in strategy.plans)
 
     def test_long_only_by_default(self) -> None:
         strategy = MomentumRotation()
@@ -491,3 +499,55 @@ class TestExampleStrategies:
         result = TestRotationBaseClass()._run(strategy, n=60)
         held = {s for s, p in result.account.positions.items() if not p.is_flat}
         assert held == {"C/USDT:USDT"}
+
+
+class _UniverseOnlyContext:
+    """`FundingCarry.rank()` 只碰 `ctx.universe`,构造一整个 `Context`(要面板、
+    游标、时间轴)只会把这几条测试埋进无关的搭建代码里。用最小替身,并且把
+    "只用到 universe"这个前提写在这儿——哪天 rank() 开始用别的字段,这个替身
+    会当场 AttributeError,而不是悄悄给出错误答案。"""
+
+    def __init__(self, symbols: list[str]) -> None:
+        self.universe = list(symbols)
+
+
+def _ctx_with_universe(symbols: list[str]) -> Any:
+    return _UniverseOnlyContext(symbols)
+
+
+class TestFundingCarryRemembersRates:
+    """**每个 `FundingEvent` 只带那一瞬间结算的几个合约**,而不同合约的结算
+    周期不同(实测 Gate.io 有 8h/4h/1h),所以任何时刻通常只有两三个在结算。
+
+    整个替换掉的话,策略在每个时刻只"知道"那两三个,`top_n` 就形同虚设。
+    实测:标的池 16 个、top_n 设成 1/3/5,每次调仓的非零持仓数中位数**都是
+    2**;`allow_short` 在 top_n=5 时空头权重是 **0** 个。
+    """
+
+    def test_rates_accumulate_across_settlements(self) -> None:
+        strategy = FundingCarry()
+        strategy.update_rates({"BTC/USDT:USDT": -0.001})
+        strategy.update_rates({"ETH/USDT:USDT": 0.002})
+        strategy.update_rates({"SOL/USDT:USDT": -0.003})
+
+        ctx = _ctx_with_universe(["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"])
+        scores = strategy.rank(ctx)
+        # 三次结算各带一个合约 —— 合并之后三个都还在。
+        assert set(scores) == {"BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"}
+        # 打分是 −费率:费率最负的排最前(最该做多)。
+        assert scores["SOL/USDT:USDT"] > scores["BTC/USDT:USDT"] > scores["ETH/USDT:USDT"]
+
+    def test_a_newer_rate_overwrites_the_older_one_for_the_same_symbol(self) -> None:
+        strategy = FundingCarry()
+        strategy.update_rates({"BTC/USDT:USDT": -0.001})
+        strategy.update_rates({"BTC/USDT:USDT": 0.005})
+
+        ctx = _ctx_with_universe(["BTC/USDT:USDT"])
+        assert strategy.rank(ctx)["BTC/USDT:USDT"] == -0.005
+
+    def test_symbols_outside_the_universe_are_dropped(self) -> None:
+        """保留旧值不能让已下架的标的一直挂着 —— `rank()` 按 `ctx.universe` 过滤。"""
+        strategy = FundingCarry()
+        strategy.update_rates({"BTC/USDT:USDT": -0.001, "DEAD/USDT:USDT": -0.9})
+        ctx = _ctx_with_universe(["BTC/USDT:USDT"])
+        assert set(strategy.rank(ctx)) == {"BTC/USDT:USDT"}

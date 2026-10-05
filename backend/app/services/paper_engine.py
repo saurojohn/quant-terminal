@@ -19,13 +19,20 @@ import logging
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from redis.asyncio import Redis
 
-from app.domain.enums import MarginMode, OrderSide, OrderStatus, OrderType, TimeInForce
+from app.domain.enums import (
+    MarginMode,
+    OrderSide,
+    OrderSource,
+    OrderStatus,
+    OrderType,
+    TimeInForce,
+)
 from app.domain.instruments import Instrument
 from app.engine.account import Account as DomainAccount
 from app.engine.account import (
@@ -41,7 +48,7 @@ from app.engine.account import set_leverage as kernel_set_leverage
 from app.engine.account import used_margin as kernel_used_margin
 from app.engine.funding import settle_funding
 from app.engine.liquidation import account_liquidation_prices, liquidate
-from app.engine.matching import MatchResult, fee_for
+from app.engine.matching import MatchResult, SlippageModel, fee_for
 from app.engine.orders import Order as DomainOrder
 from app.engine.orders import Rejection, validate_order
 from app.engine.position import flat_position, unrealized_pnl
@@ -50,7 +57,9 @@ from app.engine.spec import InstrumentSpec
 from app.models.account import Account as AccountRow
 from app.repositories.instrument import InstrumentRepository
 from app.repositories.trading import PendingOrder, TradingRepository
-from app.services.realtime import LAST_TRADE_KEY, MARK_PRICE_KEY
+from app.services.collector_health import MAX_FEED_AGE
+from app.services.liquidation_fee import effective_liquidation_fee_rate
+from app.services.realtime import LAST_TRADE_KEY, MARK_PRICE_KEY, is_stale
 
 PAPER_ACCOUNT_CHANNEL = "quant:paper:{account_id}"
 """模拟盘账户事件的 pub/sub 频道模板——WS 端点(Task 24)按 account_id 订阅。"""
@@ -153,6 +162,14 @@ class PaperTradingEngine:
     ) -> None:
         self.account_id = account_row.id
         self._row = account_row
+        # **模拟盘此前完全不计价差**:两处撮合调用都没传 `slippage`,成交
+        # 按实时价原样撮合——实测同一瞬间市价买与市价卖的成交价都是 100000,
+        # 价差成本为 0。`spread_bps` 为 `NULL`(默认)时这里仍然是零滑点,
+        # 与这个字段加入之前逐字节等价。
+        self._slippage = SlippageModel(bps=account_row.spread_bps or Decimal(0))
+        # 与 `BacktestConfig.fill_requires_trade_through` 同一件事的模拟盘一侧,
+        # 两处必须同进同退,否则回测与模拟盘会对同一件事给出不同答案。
+        self._requires_trade_through = account_row.fill_requires_trade_through
         self.account = account
         self._instrument_repo = instrument_repo
         self._trading_repo = trading_repo
@@ -161,6 +178,19 @@ class PaperTradingEngine:
         self._pending_by_symbol = pending_by_symbol
         self._marks: dict[str, Decimal] = {}
         self._last_trade: dict[str, Decimal] = {}
+        self._price_learned_at: dict[str, datetime] = {}
+        """每个合约的缓存价是**本地什么时候学到的**,只给 `_current_price`
+        判新鲜度用。
+
+        **为什么另开一个 dict,而不是把 `_marks` 改成带时间戳的结构:**
+        `_marks` 是原样传给内核函数的纯数据(`liquidate`/`kernel_set_leverage`
+        /`validate_order`,AD-1 边界),改它的形状会波及内核契约。这里要的只是
+        "这条缓存有多旧",和内核无关,所以放在旁边。
+
+        **键是 symbol,`_last_trade` 与 `_marks` 共用一个条目**:两者都是
+        "这个合约当前价"的来源,`_current_price` 里也是先看前者再看后者,
+        谁最后写进来就以谁的时刻为准。
+        """
         self._redis = redis
 
     @classmethod
@@ -183,10 +213,16 @@ class PaperTradingEngine:
         if account_row is None:
             raise ValueError(f"账户 {account_id} 不存在")
 
-        position_ids = await trading_repo.list_position_instrument_ids(account_id)
-        order_ids = await trading_repo.list_pending_order_instrument_ids(account_id)
+        # **先取行,再从行里拿 instrument_id。** 此前是反过来的:先各发一次
+        # 「这个账户涉及哪些合约」的查询,再把同一批持仓/挂单**重新查一遍**
+        # 取数据——建一次引擎 6 条 SQL,而模拟盘面板每分钟要建三十多次
+        # (账户概览 / 持仓 / 挂单三个接口各自 `_load_engine`)。
+        # 行里本来就带着 `instrument_id`,那两次查询是纯粹多余的。
+        position_rows = await trading_repo.load_position_rows(account_id)
+        order_rows = await trading_repo.load_pending_order_rows(account_id)
 
-        held_instrument_ids = {*position_ids, *order_ids}
+        held_instrument_ids = {row.instrument_id for row in position_rows}
+        held_instrument_ids |= {row.instrument_id for row in order_rows}
         if instrument_cache is not None:
             missing = held_instrument_ids - instrument_cache.keys()
             instruments_by_id = dict(instrument_cache)
@@ -208,12 +244,12 @@ class PaperTradingEngine:
                 tuple(instrument.margin_tiers),
                 account_row.maker_fee,
                 account_row.taker_fee,
-                account_row.liquidation_fee_rate,
+                effective_liquidation_fee_rate(account_row),
             )
             symbol_by_id[instrument_id] = instrument.symbol
 
-        account = await trading_repo.load_domain_account(account_row, symbol_by_id)
-        pending = await trading_repo.load_pending_orders(account_id, symbol_by_id)
+        account = trading_repo.domain_account_from_rows(account_row, position_rows, symbol_by_id)
+        pending = trading_repo.pending_orders_from_rows(order_rows, symbol_by_id)
         pending_by_symbol: dict[str, list[PendingOrder]] = defaultdict(list)
         for item in pending:
             pending_by_symbol[item.order.symbol].append(item)
@@ -244,7 +280,7 @@ class PaperTradingEngine:
             tuple(instrument.margin_tiers),
             self._row.maker_fee,
             self._row.taker_fee,
-            self._row.liquidation_fee_rate,
+            effective_liquidation_fee_rate(self._row),
         )
         self._instruments[symbol] = instrument
         self._specs[symbol] = spec
@@ -393,6 +429,22 @@ class PaperTradingEngine:
     # 当前价格:先查内存缓存,查不到再回 Redis 现取
     # ------------------------------------------------------------------
 
+    def _cached_price_is_fresh(self, symbol: str) -> bool:
+        """内存缓存里这个合约的价格是否还算数。
+
+        判据是**本地学到它的时刻**(`_price_learned_at`),不是行情自带的
+        `ts` —— 与 `realtime.is_stale` 同一个理由:两边时钟可能有偏差,真正
+        关心的是"我方多久没拿到新数据了"。阈值也复用同一个
+        `MAX_FEED_AGE`,全系统对"行情算不算新鲜"只有一个数。
+
+        没有记录过写入时刻就判为不新鲜(fail-closed):拿不准的时候应该回
+        Redis 现取一次,而不是拿一个来路不明的缓存值去成交。
+        """
+        learned = self._price_learned_at.get(symbol)
+        if learned is None:
+            return False
+        return datetime.now(UTC) - learned <= MAX_FEED_AGE
+
     async def _current_price(self, exchange: str, symbol: str) -> Decimal | None:
         """**API 层每次请求都会重新 `create()` 一个引擎**(Task 24:无状态,
         单次操作,复用 Task 23 已经验证过的重启恢复路径)——这意味着
@@ -401,29 +453,53 @@ class PaperTradingEngine:
         Task 8 的 `RealtimeCollector` 写在 Redis 里的哈希现取一次,取到了
         顺带缓存进内存,给同一次请求内的后续查询复用。
         """
-        if symbol in self._last_trade:
-            return self._last_trade[symbol]
-        if symbol in self._marks:
-            return self._marks[symbol]
+        # **内存缓存也要过新鲜度检查,理由和下面读 Redis 时一模一样。**
+        # `PaperTradingDriver` 持有的是**长驻**引擎,这两个 dict 靠推送更新——
+        # 行情流死掉时不会有任何异常,它们只是停在最后一个值上,而这条捷径
+        # 原本直接把那个冻结的值当"当前价"返回,连下面刚加的检查都走不到。
+        # (自动调仓每轮 `create()` 一个新引擎、缓存是空的,所以那条路径不受
+        # 影响;受影响的是驱动器长驻的那条:强平扫描、资金费结算。)
+        if self._cached_price_is_fresh(symbol):
+            if symbol in self._last_trade:
+                return self._last_trade[symbol]
+            if symbol in self._marks:
+                return self._marks[symbol]
         if self._redis is None:
             return None
 
-        # redis-py 的异步 hget 类型标注在 decode_responses 场景下不精确。
-        trade_price = await self._redis.hget(  # type: ignore[misc]
-            LAST_TRADE_KEY.format(exchange=exchange, symbol=symbol), "price"
+        # **必须读整个哈希再判新鲜度,不能只 hget 出价格。**
+        # 采集器每条记录都带 `received_at`,写入侧的注释写得很直白:"时间戳是
+        # 必需的:消费方要靠它判断数据是否陈旧。没有它就无法区分'价格没变'和
+        # '数据流死了'"。而这里原本只取 `price`,于是流死掉之后 key 仍然在、
+        # 值仍然读得出来,引擎就一直拿它当"当前价"——只有 key **不存在**时
+        # 才会回退到标记价,key 存在但**陈旧**时不会。
+        #
+        # 实测(2026-09-02 15:36):采集器的成交流在 13:56 死了、标记价流还
+        # 活着,于是引擎用 100 分钟前的成交价下单,而新鲜的标记价就躺在
+        # 旁边的 key 里 —— BTC 77018.4(@13:56)vs 77263.1(@15:36),
+        # 那一轮的 H/USDT:USDT 成交在 0.07559,当时真实标记价 0.07892,差 4.4%。
+        # redis-py 的异步 hgetall 类型标注在 decode_responses 场景下不精确。
+        trade: dict[str, str] = await self._redis.hgetall(  # type: ignore[misc]
+            LAST_TRADE_KEY.format(exchange=exchange, symbol=symbol)
         )
-        if trade_price is not None:
-            price = Decimal(trade_price)
+        if trade and "price" in trade and not is_stale(trade, MAX_FEED_AGE):
+            price = Decimal(trade["price"])
             self._last_trade[symbol] = price
+            self._price_learned_at[symbol] = datetime.now(UTC)
             return price
 
-        mark = await self._redis.hget(  # type: ignore[misc]
-            MARK_PRICE_KEY.format(exchange=exchange, symbol=symbol), "mark_price"
+        mark: dict[str, str] = await self._redis.hgetall(  # type: ignore[misc]
+            MARK_PRICE_KEY.format(exchange=exchange, symbol=symbol)
         )
-        if mark is not None:
-            price = Decimal(mark)
+        if mark and "mark_price" in mark and not is_stale(mark, MAX_FEED_AGE):
+            price = Decimal(mark["mark_price"])
             self._marks[symbol] = price
+            self._price_learned_at[symbol] = datetime.now(UTC)
             return price
+
+        # **两个都陈旧就返回 None,不要退而求其次拿旧价顶上。**
+        # 调用方对 None 的处理是安全的:`plan_rebalance` 拿不到某个标的的价
+        # 就跳过它,自动调仓因此少做一笔而不是按虚构的价格做一笔。
         return None
 
     # ------------------------------------------------------------------
@@ -544,6 +620,7 @@ class PaperTradingEngine:
         reduce_only: bool = False,
         time_in_force: TimeInForce = TimeInForce.GTC,
         client_order_id: str | None = None,
+        source: OrderSource = OrderSource.MANUAL,
         ts: datetime,
     ) -> PlaceOrderResult:
         spec = await self._resolve(exchange, symbol)
@@ -593,7 +670,10 @@ class PaperTradingEngine:
         match_price = await self._current_price(exchange, symbol)
         result: MatchResult | None = None
         if match_price is not None:
-            result = match_order_at_price(order, spec, match_price, is_new_order=True)
+            result = match_order_at_price(
+                order, spec, match_price, is_new_order=True, slippage=self._slippage,
+                requires_trade_through=self._requires_trade_through,
+            )
 
         if result is not None and result.status is OrderStatus.REJECTED:
             return PlaceOrderResult(accepted=False, rejection=Rejection("post_only", result.reason or ""))
@@ -605,6 +685,7 @@ class PaperTradingEngine:
             order=order,
             status=status,
             created_at_bar=ts,
+            source=source,
         )
 
         if result is not None and result.filled:
@@ -628,9 +709,14 @@ class PaperTradingEngine:
         await self._trading_repo.session.commit()
         return True
 
-    def pending_orders(self) -> list[PendingOrder]:
+    async def pending_orders(self) -> list[PendingOrder]:
         """REST 层(Task 24)查"当前挂单"用——按 symbol 分桶是撮合内部的
         组织方式,对外展平成一张表更符合 API 的直觉。
+
+        **这里不需要 await 任何东西,声明成 async 纯粹是为了与
+        `LiveTradingEngine.pending_orders()` 签名一致**(那边必须查库):
+        `app/api/paper.py` 用同一段代码处理两种引擎,签名不一致就要在调用点
+        分支判断引擎类型,那正是 `trading_engine_factory` 想消灭的东西。
         """
         return [item for items in self._pending_by_symbol.values() for item in items]
 
@@ -651,6 +737,7 @@ class PaperTradingEngine:
 
     async def on_trade(self, symbol: str, price: Decimal, ts: datetime) -> None:
         self._last_trade[symbol] = price
+        self._price_learned_at[symbol] = datetime.now(UTC)
         pending = self._pending_by_symbol.get(symbol, [])
         if not pending:
             return
@@ -662,7 +749,10 @@ class PaperTradingEngine:
         still_pending: list[PendingOrder] = []
         changed = False
         for item in pending:
-            result = match_order_at_price(item.order, spec, price, is_new_order=False)
+            result = match_order_at_price(
+                item.order, spec, price, is_new_order=False, slippage=self._slippage,
+                requires_trade_through=self._requires_trade_through,
+            )
             if result.filled:
                 await self._settle_fill(item.instrument_id, item.id, item.order, result, ts)
                 changed = True
@@ -692,6 +782,7 @@ class PaperTradingEngine:
         new_position = self.account.position(order.symbol) or flat_position(order.symbol, position.leverage)
 
         await self._trading_repo.record_fill(
+            account_id=self.account_id,
             order_id=order_id,
             price=result.fill_price,
             qty=result.filled_qty,
@@ -726,6 +817,7 @@ class PaperTradingEngine:
 
     async def on_mark_price(self, symbol: str, mark_price: Decimal, ts: datetime) -> None:
         self._marks[symbol] = mark_price
+        self._price_learned_at[symbol] = datetime.now(UTC)
         if self.account.position(symbol) is None:
             return  # 没有仓位就不必跑强平检查,省一次计算
         await self._check_liquidation(ts)
@@ -746,8 +838,10 @@ class PaperTradingEngine:
         一次性写进 `_marks`,再统一跑一次强平检查,保证判定时用的是这一轮
         扫描能拿到的完整数据。
         """
+        learned_at = datetime.now(UTC)
         for symbol, price in marks.items():
             self._marks[symbol] = price
+            self._price_learned_at[symbol] = learned_at
         if not any(
             (position := self.account.position(symbol)) is not None and not position.is_flat
             for symbol in marks
@@ -847,6 +941,7 @@ class PaperTradingEngine:
             current_price = await self._current_price(instrument.exchange, symbol)
             if current_price is not None:
                 self._marks[symbol] = current_price
+                self._price_learned_at[symbol] = datetime.now(UTC)
 
         result = kernel_set_leverage(self.account, spec, symbol, leverage, self._specs, self._marks)
         if not result.accepted:
@@ -868,3 +963,24 @@ class PaperTradingEngine:
             await self._trading_repo.session.commit()
             await self._publish_position(symbol)
         return LeverageResult(accepted=True)
+
+    # ------------------------------------------------------------------
+    # 资源释放
+    # ------------------------------------------------------------------
+
+    async def close(self) -> None:
+        """no-op——模拟盘引擎不持有任何需要显式释放的网络连接(`_redis`
+        是应用级共享客户端,不归这个引擎所有)。存在的唯一意义是让
+        `app/api/paper.py` 能用同一段"用完就 close()"的调用代码无差别
+        对待 `PaperTradingEngine`/`LiveTradingEngine`(后者是真的持有
+        ccxt 的网络连接,不 close 会泄漏)。
+        """
+
+    async def refresh_account(self) -> None:
+        """no-op(实盘 Phase 4)——`.account` 从 `create()` 起就已经在内存里
+        维护好了,不需要单独刷新。存在的唯一意义与 `close()` 相同:让
+        `app.services.auto_trading.run_auto_trading_tick` 能对
+        `PaperTradingEngine`/`LiveTradingEngine` 用同一行调用代码,不必按
+        类型分支——后者的 `.account` 是每次调用时现查交易所得到的快照,
+        必须显式刷新一次才能用。
+        """

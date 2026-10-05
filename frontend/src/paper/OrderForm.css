@@ -117,6 +117,54 @@
   color: #f87171;
 }
 
+.paper-order-form-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--accent-red);
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.paper-order-form-confirm-warning {
+  margin: 0;
+  color: var(--accent-red);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.paper-order-form-confirm-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.paper-order-form-confirm-submit {
+  flex: 1;
+  padding: 0.6rem;
+  border-radius: 6px;
+  border: none;
+  background: var(--accent-red);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.paper-order-form-confirm-submit:disabled {
+  background: #333;
+  color: #777;
+  cursor: not-allowed;
+}
+
+.paper-order-form-confirm-actions button[type="button"]:not(.paper-order-form-confirm-submit) {
+  padding: 0.6rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid #333;
+  background: transparent;
+  color: #ccc;
+  cursor: pointer;
+}
+
 .paper-order-form-status--success {
   color: #4ade80;
 }

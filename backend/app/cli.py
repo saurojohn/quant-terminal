@@ -102,8 +102,9 @@ def quality(
     interval: list[str] = typer.Option(  # noqa: B008 — Typer 的参数声明方式
         ["1h"], "--interval", "-i", help="K 线周期,可重复"
     ),
-    cross_check: str | None = typer.Option(
-        None, help="用于交叉验证的另一家交易所,例: binance"
+    cross_check: list[str] = typer.Option(  # noqa: B008 — Typer 的参数声明方式
+        [], "--cross-check", "-x",
+        help="用于交叉验证的其它交易所,可重复,例: -x binance -x okx",
     ),
     threshold: float = typer.Option(0.01, help="跨交易所价差告警阈值(相对值)"),
     fill_gaps: bool = typer.Option(False, help="检测后自动补齐缺口"),
@@ -111,7 +112,7 @@ def quality(
     """对已入库数据跑质量检查:缺口 / OHLC 逻辑 / 离群值 / 跨交易所价差。"""
     asyncio.run(
         _run_quality(
-            exchange, list(symbol), list(interval), cross_check, threshold, fill_gaps
+            exchange, list(symbol), list(interval), list(cross_check), threshold, fill_gaps
         )
     )
 
@@ -120,7 +121,7 @@ async def _run_quality(
     exchange: str,
     symbols: list[str],
     intervals: list[str],
-    cross_check: str | None,
+    cross_check: list[str],
     threshold: float,
     fill_gaps: bool,
 ) -> None:
@@ -135,7 +136,7 @@ async def _run_quality(
             exchange,
             symbols,
             intervals,
-            cross_check_exchange=cross_check,
+            cross_check_exchanges=cross_check,
             divergence_threshold=Decimal(str(threshold)),
         )
         typer.echo(report.render())
@@ -164,12 +165,60 @@ def collect(
     interval: str = typer.Option("1m", help="K 线周期"),
     seconds: int = typer.Option(60, help="运行时长(秒);0 表示一直跑"),
     store: bool = typer.Option(True, help="把已收盘 K 线落库"),
+    health_check: bool = typer.Option(
+        False,
+        "--health-check",
+        help="不采集,只检查行情流是否新鲜;健康退出 0,否则退出 1(供容器健康检查用)",
+    ),
 ) -> None:
     """启动实时行情采集:成交 / 标记价 / K线 → Redis + 数据库。
 
     断线自动重连,并回补断线期间缺失的 K 线。
+
+    **`--health-check` 存在的理由见 `app/services/collector_health.py`**:
+    `restart: unless-stopped` 只管进程退出,管不了"进程活着但流断了"——
+    而后者正是实测见过的症状(行情页最新价整列是 `—`,采集进程 Up)。
     """
+    if health_check:
+        raise typer.Exit(0 if asyncio.run(_check_feed(exchange, list(symbol))) else 1)
     asyncio.run(_run_collect(exchange, list(symbol), interval, seconds, store))
+
+
+@cli.command()
+def worker_health() -> None:
+    """检查 arq worker 是否还在消费队列;健康退出 0,否则退出 1。
+
+    **给 `docker-compose.yml` 的 worker 服务用。** 它和 backend 共用镜像,
+    而镜像里的 `HEALTHCHECK` 是给 API 写的(打 HTTP),worker 不监听 HTTP,
+    于是那条检查从构造上就永远失败——详见 `app/services/worker_health.py`。
+    """
+    raise typer.Exit(0 if asyncio.run(_check_worker()) else 1)
+
+
+async def _check_worker() -> bool:
+    import redis.asyncio as aioredis
+
+    from app.config import get_settings
+    from app.services.worker_health import worker_is_alive
+
+    redis: aioredis.Redis = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
+    try:
+        return await worker_is_alive(redis)
+    finally:
+        await redis.aclose()
+
+
+async def _check_feed(exchange: str, symbols: list[str]) -> bool:
+    import redis.asyncio as aioredis
+
+    from app.config import get_settings
+    from app.services.collector_health import feed_is_fresh
+
+    redis: aioredis.Redis = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
+    try:
+        return await feed_is_fresh(redis, exchange, symbols)
+    finally:
+        await redis.aclose()
 
 
 async def _run_collect(
@@ -181,8 +230,9 @@ async def _run_collect(
     from app.db import get_sessionmaker
     from app.repositories.instrument import InstrumentRepository
     from app.repositories.market_data import MarketDataRepository
-    from app.services.realtime import RealtimeCollector
+    from app.services.realtime import RealtimeCollector, StreamWatchdogTrippedError
 
+    watchdog_tripped = False
     adapter = _make_adapter(exchange)
     # redis-py 的 from_url 未标注类型;显式收窄一次,避免污染调用方。
     redis: aioredis.Redis = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
@@ -196,8 +246,22 @@ async def _run_collect(
             raise typer.BadParameter(f"{exchange} 上不存在这些合约: {', '.join(sorted(missing))}")
 
         async with session_factory() as session:
-            ids = await InstrumentRepository(session).upsert_many(wanted)
+            instrument_repo = InstrumentRepository(session)
+            ids = await instrument_repo.upsert_many(wanted)
             await session.commit()
+            # **从库里读出每个合约最后一根已落库的线,传给采集器当起点。**
+            # 不传的话新进程从零开始,补不上自己启动之前的洞——而看门狗
+            # 上线之后,重启会变成常态而不是意外。
+            last_bars: dict[str, datetime] = {}
+            if store:
+                by_instrument = await instrument_repo.last_bar_times(
+                    list(ids.values()), interval
+                )
+                last_bars = {
+                    symbol: by_instrument[instrument_id]
+                    for symbol, instrument_id in ids.items()
+                    if instrument_id in by_instrument
+                }
 
         async with session_factory() as session:
             collector = RealtimeCollector(
@@ -207,6 +271,7 @@ async def _run_collect(
                 interval=interval,
                 market_data=MarketDataRepository(session) if store else None,
                 instrument_ids=ids,
+                last_stored_bars=last_bars,
             )
             stop = asyncio.Event()
             task = asyncio.create_task(collector.run(stop))
@@ -214,7 +279,15 @@ async def _run_collect(
             if seconds > 0:
                 await asyncio.sleep(seconds)
                 stop.set()
-            await task
+            try:
+                await task
+            except StreamWatchdogTrippedError as exc:
+                # **非零退出是这条路径的全部意义。** 容器的 `restart` 策略只对
+                # 进程退出生效,不会因为 unhealthy 重启;看门狗判定一条流已经
+                # 救不回来时,必须让进程真的死掉,重启才会发生。
+                # 统计照常打印——它是这次故障的现场。
+                typer.echo(f"\n❌ {exc}", err=True)
+                watchdog_tripped = True
 
         stats = collector.stats
         typer.echo("")
@@ -224,6 +297,8 @@ async def _run_collect(
         typer.echo(f"缺口回补: {stats.gap_bars_backfilled} 根")
         for error in stats.gap_backfill_errors:
             typer.echo(f"  ⚠️ 回补失败: {error}")
+        if watchdog_tripped:
+            raise typer.Exit(1)
     finally:
         await adapter.close()
         await redis.aclose()
@@ -231,9 +306,16 @@ async def _run_collect(
 
 def _make_adapter(exchange: str) -> "ExchangeAdapter":
     from app.exchanges.binance import BinanceAdapter
+    from app.exchanges.bybit import BybitAdapter
     from app.exchanges.gateio import GateioAdapter
+    from app.exchanges.okx import OkxAdapter
 
-    adapters = {"gateio": GateioAdapter, "binance": BinanceAdapter}
+    adapters = {
+        "gateio": GateioAdapter,
+        "binance": BinanceAdapter,
+        "okx": OkxAdapter,
+        "bybit": BybitAdapter,
+    }
     if exchange not in adapters:
         raise typer.BadParameter(f"未知交易所 {exchange!r},可选: {', '.join(adapters)}")
     return adapters[exchange]()

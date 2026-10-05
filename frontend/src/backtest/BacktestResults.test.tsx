@@ -127,3 +127,111 @@ describe("<BacktestResults />", () => {
     expect(onBack).toHaveBeenCalled();
   });
 });
+
+describe("<BacktestResults /> 基准选择器", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("默认仍是持有 BTC —— 与这个选择器加入之前一致", async () => {
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(detail());
+    renderResults();
+    await waitFor(() => expect(screen.getByLabelText("基准")).toBeInTheDocument());
+    const select = screen.getByLabelText("基准") as HTMLSelectElement;
+    expect(select.value).toBe("btc");
+  });
+
+  it("**等权基准要分页取,不能一发 limit 了事**", async () => {
+    // 这条是照着一个真实 bug 补的:我一开始用 `fetchKlines(..., limit=5000)`
+    // 一发了事,而 `load_klines(limit=…)` 取的是**最新的** 5000 根。回测 #93
+    // 的权益曲线有 10,256 个点,于是只拿到后半段,等权基准整个算不出来。
+    //
+    // 判据是"同一个标的被请求了不止一次",也就是真的翻了页 —— 这是行为,
+    // 不是实现细节。
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      detail({ params: { exchange: "gateio", interval: "1h", symbols: ["A/USDT:USDT"] } }),
+    );
+    // **返回的这一页必须够不到请求的起点**,分页器才会继续往前翻——
+    // 第一版的 fixture 第一页就覆盖到了起点,于是它正确地只请求了一次,
+    // 而我把那当成了"没分页"。`detail()` 的权益曲线起点是 2024-01-01,
+    // 所以这里让 K 线从 2024-06-01 才开始。
+    const full = Array.from({ length: 5000 }, (_, i) => ({
+      open_time: new Date(Date.UTC(2024, 5, 1) + i * 3600_000).toISOString().replace(".000", ""),
+      open: "1", high: "1", low: "1", close: "1", volume: "1", quote_volume: "1",
+    }));
+    const klines = vi.spyOn(apiClient, "fetchKlines").mockResolvedValue(full as never);
+    renderResults();
+    await waitFor(() => expect(screen.getByLabelText("基准")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("基准"), "equal_weight");
+    await waitFor(() =>
+      expect(klines.mock.calls.filter((c) => c[1] === "A/USDT:USDT").length).toBeGreaterThan(1),
+    );
+  });
+
+  it("切到「等权持有标的池」时,按标的池逐个取 K 线", async () => {
+    // 对选股/轮动策略,这才是对的基准——它把"挑标的"这件事单独摘出来。
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      detail({ params: { exchange: "gateio", interval: "1h", symbols: ["A/USDT:USDT", "B/USDT:USDT"] } }),
+    );
+    const klines = vi.spyOn(apiClient, "fetchKlines").mockResolvedValue([]);
+    renderResults();
+    await waitFor(() => expect(screen.getByLabelText("基准")).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText("基准"), "equal_weight");
+    await waitFor(() => expect(klines).toHaveBeenCalled());
+    const asked = klines.mock.calls.map((c) => c[1]);
+    expect(asked).toContain("A/USDT:USDT");
+    expect(asked).toContain("B/USDT:USDT");
+  });
+});
+
+describe("<BacktestResults /> 区间行", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** 在 `detail()` 的基础上换掉请求区间和权益曲线的首尾点。 */
+  function withPeriod(start: string, end: string, curve: string[]): BacktestDetailOut {
+    const base = detail();
+    return {
+      ...base,
+      start,
+      end,
+      result: {
+        ...base.result!,
+        equity_curve: {
+          points: curve.map((ts) => ({
+            ts, equity: "100000", wallet_balance: "100000",
+            used_margin: "0", gross_exposure: "0", leverage: {},
+          })),
+        },
+      },
+    };
+  }
+
+  it("**显示真正模拟过的区间** —— 此前这一页根本不显示任何区间", async () => {
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      withPeriod("2025-07-01T00:00:00Z", "2026-08-17T00:00:00Z",
+                 ["2025-07-01T00:00:00Z", "2026-08-16T23:00:00Z"]),
+    );
+    renderResults();
+    await waitFor(() => expect(screen.getByTestId("backtest-period")).toBeInTheDocument());
+    const line = screen.getByTestId("backtest-period");
+    expect(line).toHaveTextContent("2025-07-01");
+    expect(line).toHaveTextContent("2026-08-16");
+    // 区间吻合时不该有任何警告字样。
+    expect(line).not.toHaveTextContent("没有被回测过");
+  });
+
+  it("**请求区间的头部没数据时,当场说出来**", async () => {
+    // 实测那一例:请求 2024-01-01,权益曲线从 2025-06-15 才开始,总收益
+    // −40.37% / 年化 −35.7% 全是按后 428 天算的,而界面上什么都不说。
+    vi.spyOn(apiClient, "fetchBacktest").mockResolvedValue(
+      withPeriod("2024-01-01T00:00:00Z", "2026-08-17T00:00:00Z",
+                 ["2025-06-15T18:00:00Z", "2026-08-17T01:00:00Z"]),
+    );
+    renderResults();
+    await waitFor(() => expect(screen.getByTestId("backtest-period")).toBeInTheDocument());
+    const line = screen.getByTestId("backtest-period");
+    expect(line).toHaveTextContent("532");
+    expect(line).toHaveTextContent("没有被回测过");
+    expect(line).toHaveTextContent("按实际跑过的这一段算的");
+  });
+});

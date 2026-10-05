@@ -24,8 +24,10 @@ from app.services.data_quality import (
     detect_duplicate_timestamps,
     detect_gaps,
     find_price_outliers,
+    resolve_outliers_against,
     validate_ohlc,
 )
+from app.services.quality_check import GapFillResult, render_gap_fill
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -473,11 +475,50 @@ class TestQualityCheckServiceAgainstDatabase:
         await self._seed(db_session, clean_series(10))
 
         report = await QualityCheckService(db_session).check(
-            "gateio", ["BTC/USDT:USDT"], ["1h"], cross_check_exchange="binance"
+            "gateio", ["BTC/USDT:USDT"], ["1h"], cross_check_exchanges=["binance"]
         )
 
         assert report.cross_exchange[0].note is not None
         assert "无法交叉验证" in (report.cross_exchange[0].note or "")
+
+    async def test_multiple_cross_check_exchanges_produce_one_pair_each(
+        self, db_session: AsyncSession
+    ) -> None:
+        """四家在手时最想问的是"谁跟谁对不上"——所以是逐对比较,不是把
+        其余三家合并成一个"共识价"再比。合并会把"A 和 B 差 2%"这条可操作的
+        信息压成一个无从下手的偏离度,而交易所之间的价差常常源于流动性/
+        合约规格差异,不是数据错误。"""
+        from app.services.quality_check import QualityCheckService
+
+        await self._seed(db_session, clean_series(10))
+
+        report = await QualityCheckService(db_session).check(
+            "gateio",
+            ["BTC/USDT:USDT"],
+            ["1h"],
+            cross_check_exchanges=["binance", "okx", "bybit"],
+        )
+
+        assert [c.right_exchange for c in report.cross_exchange] == [
+            "binance",
+            "okx",
+            "bybit",
+        ]
+
+    async def test_the_base_exchange_is_skipped_if_listed_as_a_counterpart(
+        self, db_session: AsyncSession
+    ) -> None:
+        """`-x gateio` 传给了 gateio 自己:跟自己比恒等于零偏离,是一行纯
+        噪音,直接跳过而不是产出一条"完美一致"的假安慰。"""
+        from app.services.quality_check import QualityCheckService
+
+        await self._seed(db_session, clean_series(10))
+
+        report = await QualityCheckService(db_session).check(
+            "gateio", ["BTC/USDT:USDT"], ["1h"], cross_check_exchanges=["gateio", "binance"]
+        )
+
+        assert [c.right_exchange for c in report.cross_exchange] == ["binance"]
 
     async def test_fill_gaps_closes_detected_gaps(
         self, db_session: AsyncSession
@@ -549,3 +590,115 @@ class TestQualityCheckServiceAgainstDatabase:
         )
         assert result is not None
         assert result.missing_before == 0
+
+
+class TestResolveOutliersAgainstAnotherExchange:
+    """把"待审阅"判成真实行情还是数据错误 —— 用另一家交易所当外部锚点。
+
+    **这一步此前是空缺的,而所需数据早就在同一条命令里了。** 报告一边写着
+    "跨所价差中位 0.006%",一边写着"待审阅 14 条";两句放在一起就有结论。
+    实测:BTC/ETH 的 14 条离群候选拿 binance 逐条对照,**14 条全部**两家一致
+    (最大差 0.08 个百分点),零条数据错误。
+
+    **一个报告如果对自己能判定的事说"请人工判断",人就会开始不看它。**
+    """
+
+    def _spiked(self, spike_at: int, magnitude: Decimal) -> list[Kline]:
+        bars = noisy_series(200)
+        target = bars[spike_at]
+        bumped = target.close * (1 + magnitude)
+        bars[spike_at] = Kline(
+            open_time=target.open_time, open=target.open,
+            high=max(target.high, bumped), low=target.low,
+            close=bumped, volume=target.volume,
+        )
+        return bars
+
+    def test_a_move_the_other_exchange_also_made_is_confirmed_as_real(self) -> None:
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+        assert outliers, "先得真的检出离群,否则这条测试什么都没测"
+
+        # 另一家走出同一根 —— 那就是行情,不是数据错误。
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, bars)
+        assert len(confirmed) == len(outliers)
+        assert unresolved == []
+
+    def test_a_move_only_this_exchange_made_stays_flagged(self) -> None:
+        """**这才是真正的候选错误。** 只有一家这么走,说明它的数据可疑。"""
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+        reference = noisy_series(200)  # 同样的噪声序列,但没有那根尖峰
+
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, reference)
+        assert confirmed == []
+        assert len(unresolved) == len(outliers)
+
+    def test_an_unmatched_timestamp_is_never_silently_confirmed(self) -> None:
+        """**「无从判断」不能当成「没问题」。** 对方那个时刻没有数据时,
+        这一条必须原样留在待审阅里,而不是被当成已确认。"""
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, [])
+        assert confirmed == []
+        assert len(unresolved) == len(outliers)
+
+    def test_the_tolerance_is_on_the_return_not_the_price_level(self) -> None:
+        # 两家的绝对价位可以差一截(合约规格/流动性不同),但同一根 bar 的
+        # 涨跌幅应当一致——判据必须是收益率。
+        bars = self._spiked(150, Decimal("0.35"))
+        outliers = find_price_outliers(bars)
+        scaled = [
+            Kline(
+                open_time=k.open_time, open=k.open * 3, high=k.high * 3,
+                low=k.low * 3, close=k.close * 3, volume=k.volume,
+            )
+            for k in bars
+        ]
+
+        confirmed, unresolved = resolve_outliers_against(outliers, bars, scaled)
+        assert len(confirmed) == len(outliers), "价位整体差 3 倍,但涨跌幅一致"
+        assert unresolved == []
+
+
+class TestGapFillReport:
+    """缺口补齐报告。**此前这个函数一条测试都没有。**"""
+
+    def test_it_reports_both_bar_count_and_gap_count(self) -> None:
+        """**缺口"处数"和"根数"是两回事,报告两个都得说。**
+
+        少 100 根 bar,是一次停机造成的一整段、还是散落在 50 个洞里,处理方式
+        完全不同;补齐之后"还剩 1 处"和"还剩 20 处"同样是两种局面。这两个数
+        (`gaps_before`/`gaps_after`)一直都算出来了,只是从来没被打印过。
+        """
+        rendered = render_gap_fill([
+            GapFillResult(
+                symbol="BTC/USDT:USDT", interval="1h",
+                gaps_before=7, missing_before=100, gaps_after=2, missing_after=10,
+            )
+        ])
+        assert "补齐 90 / 100 根" in rendered
+        assert "7 处 → 2 处" in rendered
+
+    def test_a_clean_series_says_so_without_numbers(self) -> None:
+        rendered = render_gap_fill([
+            GapFillResult(
+                symbol="ETH/USDT:USDT", interval="1h",
+                gaps_before=0, missing_before=0, gaps_after=0, missing_after=0,
+            )
+        ])
+        assert "无缺口" in rendered
+        # 表头那行本身就带"补齐"两个字,所以只能断言这一行没有具体数字。
+        assert "根" not in rendered.split("\n")[1]
+
+    def test_it_does_not_claim_full_repair_when_bars_remain(self) -> None:
+        """交易所当时可能确实没有那段数据 —— 不能把"补不上"说成"补齐了"。"""
+        rendered = render_gap_fill([
+            GapFillResult(
+                symbol="SOL/USDT:USDT", interval="1h",
+                gaps_before=3, missing_before=50, gaps_after=1, missing_after=20,
+            )
+        ])
+        assert "仍缺 20 根" in rendered
+        assert "已全部补齐" not in rendered

@@ -833,3 +833,130 @@ class TestDetectorCatchesInjectedDefects:
             )
             is None
         )
+
+
+class TestGateOfficialWorkedExamples:
+    """**对着 Gate.io 官方文档自己给出的算例逐位核对。**
+
+    这个项目一直有一条空缺:强平价是全系统最安全关键的数字,而它此前只被
+    *内部*交叉验证过(代数解 vs 二分法)。两条路径都是我写的——它们一起
+    错的概率不高,但也不是零,而且它们对"口径"这件事完全没有发言权:
+    如果我对"权益要不要覆盖平仓手续费"的理解整个是错的,两条路径会一致地
+    错下去。
+
+    交易所自己公布的算例是这个项目**唯一**能拿到的外部基准:输入和答案都
+    是对方给的,我这边只负责把同一组输入喂进真实的求解器。
+
+    (`gate.com/futures-calculator` 那个网页计算器**不是**合适的基准——
+    它页面上自带一行免责声明 "When calculating liquidation price, we ignore
+    current position and fees",算出来的数字与任一口径都对不上。真正权威的
+    是帮助中心这份带公式和算例的文档。)
+
+    出处:https://www.gate.com/help/futures/futures/27724/
+    liquidation-price-and-bankruptcy-price-calculations,页面标注更新于
+    2025-08-19 (UTC),2026-08-31 直接打开原文读取。
+    """
+
+    # 官方逐仓算例(USDT 本位,单向持仓,多头):
+    #   均价 60,415 USDT / 数量 0.0131 BTC(131 张,乘数 0.0001)/ MMR 0.4%
+    #   / taker 0.075% / 保证金 79.73722738 USDT
+    #   Est. Liq. Price = (60415 − 79.73722738/0.0001/131)/[1−(0.004+0.00075)]
+    #                   = 54587.4 USDT
+    GATE_ISOLATED_TIERS = (
+        MarginTier(
+            notional_floor=Decimal(0),
+            notional_cap=Decimal(1_000_000),
+            maintenance_margin_rate=Decimal("0.004"),
+            # 官方算例里没有速算额那一项(第一档本来就是 0)。
+            maintenance_amount=Decimal(0),
+            max_leverage=100,
+        ),
+    )
+
+    def test_isolated_long_matches_gate_published_answer(self) -> None:
+        """**这是整个项目第一个外部基准。**"""
+        spec = replace(
+            make_spec(tiers=self.GATE_ISOLATED_TIERS),
+            liquidation_fee_rate=Decimal("0.00075"),
+        )
+        position = Position(
+            symbol=SYMBOL,
+            qty=Decimal("0.0131"),
+            entry_price=Decimal(60415),
+            leverage=10,
+            isolated_margin=Decimal("79.73722738"),
+        )
+        price = liquidation_price(position, spec, backing=Decimal("79.73722738"))
+
+        assert price is not None
+        # **比到"页面印出来的那一位"为止,不能更严。** 官方印的是 54587.4
+        # (一位小数),而按它自己的公式精确算是 54587.479276…——页面对这个
+        # 算例是**截断**而不是四舍五入(四舍五入会印成 54587.5)。同一份文档
+        # 的 ETH 算例又是四舍五入的(112.6395… → 112.64),两个算例的显示
+        # 惯例并不一致。所以判据取"落在印出来那一位的一个 ulp 内",这在两种
+        # 惯例下都成立,也不会因为对方多印一位就变红。
+        assert abs(price - Decimal("54587.4")) < Decimal("0.1"), price
+
+        # 更强的一条:把官方公式原样算一遍(与求解器完全无关的一条路径——
+        # 它是代数直算,求解器要过分档、回代检验那一整套),两者必须重合到
+        # 数值噪声级别。**这一步才真正验到了"口径",页面印的那一位验不到。**
+        official = (
+            Decimal(60415) - Decimal("79.73722738") / Decimal("0.0001") / Decimal(131)
+        ) / (1 - (Decimal("0.004") + Decimal("0.00075")))
+        assert abs(price - official) < Decimal("1e-20"), (price, official)
+
+    def test_dropping_the_fee_reserve_misses_the_official_answer(self) -> None:
+        """**同一组输入,不预留手续费就对不上了。**
+
+        这条才是上面那条的意义所在:它证明官方算例真的能分辨这两种口径,
+        而不是"怎么算都差不多"。`liquidation_fee_rate` 默认仍是 0(手续费
+        是账户/合约特有的,内核不替用户猜),这条测试把"对齐 Gate.io 就得
+        把它设成 taker 费率"这句话钉死成一个数。
+        """
+        spec = make_spec(tiers=self.GATE_ISOLATED_TIERS)  # liquidation_fee_rate=0
+        position = Position(
+            symbol=SYMBOL,
+            qty=Decimal("0.0131"),
+            entry_price=Decimal(60415),
+            leverage=10,
+            isolated_margin=Decimal("79.73722738"),
+        )
+        price = liquidation_price(position, spec, backing=Decimal("79.73722738"))
+
+        assert price is not None
+        # 实测 54546.37,与官方算例差约 41 USDT —— 是页面显示精度(0.1)的
+        # 四百倍。这个算例**分辨得出**两种口径,不是"怎么算都差不多"。
+        assert abs(price - Decimal("54587.4")) > Decimal(30), price
+
+    def test_cross_margin_eth_example_matches_too(self) -> None:
+        """官方全仓算例(ETH):均价 2524.45 / 数量 0.02 ETH / MMR 0.5% /
+        taker 0.075% / Margin 48.24916278 → 112.64 USDT。
+
+        换一个合约、换一档 MMR、换一个数量级(答案只有两位数),用的还是
+        同一个求解器——一个只在 BTC 那组数字上碰巧对上的实现过不了这条。
+        """
+        tiers = (
+            MarginTier(
+                notional_floor=Decimal(0),
+                notional_cap=Decimal(1_000_000),
+                maintenance_margin_rate=Decimal("0.005"),
+                maintenance_amount=Decimal(0),
+                max_leverage=100,
+            ),
+        )
+        spec = replace(
+            make_spec(symbol=ETH, tiers=tiers),
+            liquidation_fee_rate=Decimal("0.00075"),
+        )
+        position = Position(
+            symbol=ETH,
+            qty=Decimal("0.02"),
+            entry_price=Decimal("2524.45"),
+            leverage=10,
+            isolated_margin=Decimal("48.24916278"),
+        )
+        price = liquidation_price(position, spec, backing=Decimal("48.24916278"))
+
+        assert price is not None
+        # 这个算例页面是四舍五入的(精确值 112.6395…),同样只比到印出来那一位。
+        assert abs(price - Decimal("112.64")) < Decimal("0.01"), price

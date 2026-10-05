@@ -26,3 +26,6 @@ backend/data/
 # IDE
 .vscode/
 .idea/
+
+# 数据库备份(scripts/backup_db.sh 的产物)——含真实交易记录,不进版本库
+backups/

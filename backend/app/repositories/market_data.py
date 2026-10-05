@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, Executable, desc, select
+from sqlalchemy import CursorResult, Executable, desc, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,16 @@ from app.models.market_data import FundingRate as FundingRateRow
 from app.models.market_data import Kline as KlineRow
 from app.models.market_data import MarkPriceKline as MarkPriceKlineRow
 from app.models.market_data import OpenInterest as OpenInterestRow
+
+
+def _unique(instrument_ids: Sequence[int]) -> list[int]:
+    """保序去重。
+
+    `unnest(ARRAY[...])` 会为重复的 id 各跑一次 LATERAL,于是同一个合约的
+    序列被追加两遍——单标的版本不会有这个行为(它一次只查一个)。批量与
+    单点必须逐条等价,所以在进 SQL 之前先去重。
+    """
+    return list(dict.fromkeys(instrument_ids))
 
 
 class MarketDataRepository:
@@ -301,6 +311,137 @@ class MarketDataRepository:
             row.instrument_id: OpenInterestPoint(ts=row.ts, oi=row.oi, oi_value=row.oi_value)
             for row in result.scalars()
         }
+
+    async def load_klines_for(
+        self,
+        instrument_ids: Sequence[int],
+        interval: str,
+        limit: int,
+        end: datetime | None = None,
+    ) -> dict[int, list[Kline]]:
+        """`load_klines(limit=...)` 的批量版本:一次查回多个合约各自最新的
+        `limit` 根,按时间升序。
+
+        **存在的理由是每请求的固定开销,不是 SQL 本身慢。** 行情列表页对
+        当前展示的每个合约各发一次请求(`useQueries` 扇出),21 个合约就是
+        21 次往返;实测走真实仓储层、预热过 prepared statement 之后,
+        逐个查 337.6ms,一次 LATERAL 查完 100.6ms。浏览器那边还要再叠上
+        「每个源最多 6 条并发连接」的排队。
+
+        用 `LATERAL` 而不是窗口函数:`row_number() OVER (PARTITION BY ...)`
+        要先把每个合约的**全部**历史排一遍再截断,而 LATERAL 是每个合约各走
+        一次索引取前 N 行——在这张按 (instrument_id, interval, open_time)
+        建了主键的表上,后者能直接走索引倒序取 N 行就停。
+        """
+        if not instrument_ids or limit <= 0:
+            return {}
+
+        # `end` 是 point-in-time 计算的要害(见 `load_funding_rates` 的
+        # 文档字符串):截止某个历史时刻的"最新",不是库里真正最新的一条。
+        # 批量版本漏掉它就是一条数据层面的未来函数,而且比策略逻辑里的
+        # 更隐蔽——因子值看着完全正常。
+        statement = text(
+            """
+            SELECT iid AS q_instrument_id, k.*
+            FROM unnest(CAST(:ids AS bigint[])) AS iid
+            CROSS JOIN LATERAL (
+                SELECT * FROM klines
+                WHERE instrument_id = iid AND interval = :interval
+                  AND (CAST(:end_ts AS timestamptz) IS NULL OR open_time <= CAST(:end_ts AS timestamptz))
+                ORDER BY open_time DESC
+                LIMIT :limit
+            ) k
+            """
+        )
+        result = await self.session.execute(
+            statement,
+            {
+                "ids": _unique(instrument_ids), "interval": interval,
+                "limit": limit, "end_ts": end,
+            },
+        )
+
+        by_instrument: dict[int, list[Kline]] = {}
+        for row in result.mappings():
+            by_instrument.setdefault(row["q_instrument_id"], []).append(
+                Kline(
+                    open_time=row["open_time"],
+                    open=row["open"], high=row["high"], low=row["low"], close=row["close"],
+                    volume=row["volume"], quote_volume=row["quote_volume"], trades=row["trades"],
+                )
+            )
+        # LATERAL 内部是倒序取的,翻回升序——与 `load_klines` 的约定一致。
+        for klines in by_instrument.values():
+            klines.reverse()
+        return by_instrument
+
+    async def load_funding_rates_for(
+        self, instrument_ids: Sequence[int], limit: int, end: datetime | None = None
+    ) -> dict[int, list[FundingRate]]:
+        """`load_funding_rates(limit=..., end=...)` 的批量版本,与
+        `load_klines_for` 同构、同一个理由(因子引擎逐标的 4 次串行 await)。"""
+        if not instrument_ids or limit <= 0:
+            return {}
+        result = await self.session.execute(
+            text(
+                """
+                SELECT iid AS q_instrument_id, f.*
+                FROM unnest(CAST(:ids AS bigint[])) AS iid
+                CROSS JOIN LATERAL (
+                    SELECT * FROM funding_rates
+                    WHERE instrument_id = iid
+                      AND (CAST(:end_ts AS timestamptz) IS NULL
+                           OR funding_time <= CAST(:end_ts AS timestamptz))
+                    ORDER BY funding_time DESC
+                    LIMIT :limit
+                ) f
+                """
+            ),
+            {"ids": _unique(instrument_ids), "limit": limit, "end_ts": end},
+        )
+        by_instrument: dict[int, list[FundingRate]] = {}
+        for row in result.mappings():
+            by_instrument.setdefault(row["q_instrument_id"], []).append(
+                FundingRate(
+                    funding_time=row["funding_time"], rate=row["rate"],
+                    mark_price=row["mark_price"],
+                )
+            )
+        for series in by_instrument.values():
+            series.reverse()
+        return by_instrument
+
+    async def load_open_interest_for(
+        self, instrument_ids: Sequence[int], limit: int, end: datetime | None = None
+    ) -> dict[int, list[OpenInterestPoint]]:
+        """`load_open_interest(limit=..., end=...)` 的批量版本。"""
+        if not instrument_ids or limit <= 0:
+            return {}
+        result = await self.session.execute(
+            text(
+                """
+                SELECT iid AS q_instrument_id, o.*
+                FROM unnest(CAST(:ids AS bigint[])) AS iid
+                CROSS JOIN LATERAL (
+                    SELECT * FROM open_interest
+                    WHERE instrument_id = iid
+                      AND (CAST(:end_ts AS timestamptz) IS NULL
+                           OR ts <= CAST(:end_ts AS timestamptz))
+                    ORDER BY ts DESC
+                    LIMIT :limit
+                ) o
+                """
+            ),
+            {"ids": _unique(instrument_ids), "limit": limit, "end_ts": end},
+        )
+        by_instrument: dict[int, list[OpenInterestPoint]] = {}
+        for row in result.mappings():
+            by_instrument.setdefault(row["q_instrument_id"], []).append(
+                OpenInterestPoint(ts=row["ts"], oi=row["oi"], oi_value=row["oi_value"])
+            )
+        for series in by_instrument.values():
+            series.reverse()
+        return by_instrument
 
     async def load_latest_funding_rates_for(
         self, instrument_ids: Sequence[int]

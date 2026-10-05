@@ -5,15 +5,22 @@ import type {
   Kline,
   OpenInterest,
   OpenInterestStatus,
+  SymbolKlinesOut,
 } from "../market/types";
 import type {
   BacktestCreate,
   BacktestDetailOut,
   BacktestSummaryOut,
   StrategyOut,
+  SweepCreate,
+  SweepDetailOut,
+  SweepSummaryOut,
 } from "../backtest/types";
 import type {
   AccountCreate,
+  AccountEquityPointOut,
+  AttentionOrderOut,
+  AttributionOut,
   AccountOut,
   AutoTradeConfigIn,
   AutoTradeConfigOut,
@@ -22,11 +29,19 @@ import type {
   FundingPaymentOut,
   LeverageChangeIn,
   LeverageChangeOut,
+  LiveAccountCreate,
+  LiveAccountOut,
   OrderCreate,
   OrderOut,
   OrderPreviewOut,
+  EmergencyCloseAllOut,
+  EmergencyStopAllOut,
   PendingOrderOut,
   PositionOut,
+  ComparisonOut,
+  ReconciliationBreakOut,
+  ThresholdPreviewOut,
+  TestConnectionOut,
 } from "../paper/types";
 import type {
   UniverseCreate,
@@ -38,7 +53,16 @@ import type {
 } from "../universe/types";
 import type { FactorOut, ScreenerRequest, ScreenerResponse } from "../screener/types";
 import type { FactorEvalRequest, FactorEvalResponse } from "../factor/types";
-import type { MLModelCreate, MLModelDetailOut, MLModelSummaryOut } from "../models/types";
+import type {
+  HyperparamNamesOut,
+  MLAlgorithm,
+  MLModelCreate,
+  MLModelDetailOut,
+  MLModelSummaryOut,
+  MLSweepDetailOut,
+  MLSweepCreate,
+  MLSweepSummaryOut,
+} from "../models/types";
 import type { AuthModeOut, TokenResponse, UserOut } from "../auth/types";
 import { useAuthStore } from "../auth/authStore";
 
@@ -61,6 +85,19 @@ function authHeaders(): Record<string, string> {
  */
 function handleUnauthorized(status: number): void {
   if (status === 401) useAuthStore.getState().clear();
+}
+
+/** 携带 HTTP 状态码的请求错误——调用方有时需要按状态区分处理(比如
+ * 404"账户不是我的"该默默回退,422"实盘凭据无效"该把消息展示出来),
+ * 光有 `Error.message` 分不出这两种情况。 */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
 }
 
 export interface HealthResponse {
@@ -86,7 +123,7 @@ async function getJSON<T>(path: string, params: Record<string, string | number> 
   if (!response.ok) {
     handleUnauthorized(response.status);
     const body = await response.json().catch(() => null);
-    throw new Error(body?.detail ?? `请求失败: ${response.status}`);
+    throw new ApiError(body?.detail ?? `请求失败: ${response.status}`, response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -146,6 +183,18 @@ export function fetchOpenInterestHistory(
  * Gate.io 一家 889 个线性永续意味着每 30 秒上千次请求。这两个函数一次
  * 请求覆盖任意多个合约,对应后端的批量端点。
  */
+/** `/klines` 的批量版本:一次拿回多个合约各自最近 `limit` 根。
+ *
+ * 行情列表页此前对每个合约各发一次(`useQueries` 扇出)。实测 21 个合约、
+ * 按浏览器每源 6 条并发连接模拟:逐个请求 561–719ms,一次批量 96–109ms。 */
+export function fetchKlinesBatch(
+  instruments: { exchange: string; symbol: string }[],
+  interval: string,
+  limit: number,
+): Promise<SymbolKlinesOut[]> {
+  return postJSON<SymbolKlinesOut[]>("/api/klines/batch", { instruments, interval, limit });
+}
+
 export function fetchFundingStatusBatch(
   instruments: { exchange: string; symbol: string }[],
 ): Promise<FundingStatus[]> {
@@ -193,10 +242,60 @@ export function fetchBacktests(): Promise<BacktestSummaryOut[]> {
   return getJSON<BacktestSummaryOut[]>("/api/backtests");
 }
 
+export function fetchOrdersNeedingAttention(accountId: number): Promise<AttentionOrderOut[]> {
+  return getJSON<AttentionOrderOut[]>(`/api/paper/accounts/${accountId}/orders/attention`);
+}
+
+export function fetchEquityHistory(
+  accountId: number,
+  days = 30,
+): Promise<AccountEquityPointOut[]> {
+  return getJSON<AccountEquityPointOut[]>(
+    `/api/paper/accounts/${accountId}/equity-history`,
+    { days },
+  );
+}
+
+export function fetchAttribution(accountId: number, days = 30): Promise<AttributionOut> {
+  return getJSON<AttributionOut>(`/api/paper/accounts/${accountId}/attribution`, { days });
+}
+
+export function emergencyStopAll(): Promise<EmergencyStopAllOut> {
+  return postJSON<EmergencyStopAllOut>("/api/emergency/stop-all", {});
+}
+
+export function emergencyCloseAll(accountId: number): Promise<EmergencyCloseAllOut> {
+  // confirm 是后端要求的最后一道闸——一个误发的 POST 不该能平掉一个账户。
+  return postJSON<EmergencyCloseAllOut>(
+    `/api/emergency/accounts/${accountId}/close-all`,
+    { confirm: "CLOSE" },
+  );
+}
+
+export function createSweep(body: SweepCreate): Promise<SweepSummaryOut> {
+  return postJSON<SweepSummaryOut>("/api/backtest-sweeps", body);
+}
+
+export function fetchSweeps(): Promise<SweepSummaryOut[]> {
+  return getJSON<SweepSummaryOut[]>("/api/backtest-sweeps");
+}
+
+export function fetchSweep(id: number): Promise<SweepDetailOut> {
+  return getJSON<SweepDetailOut>(`/api/backtest-sweeps/${id}`);
+}
+
 /** WS 端点地址。`http(s)` → `ws(s)` 的替换只做一次,集中在这里,
  * 避免各个调用点各自拼一遍容易拼错的协议前缀。 */
 export function marketWebSocketUrl(): string {
-  return `${API_BASE_URL.replace(/^http/, "ws")}/ws/market`;
+  const base = `${API_BASE_URL.replace(/^http/, "ws")}/ws/market`;
+  // 与 `paperAccountWebSocketUrl` 同一套 `?token=` 约定(浏览器原生
+  // WebSocket 不能带自定义请求头)。行情数据本身是公开的,这里要鉴权
+  // 不是为了保密,是因为这条连接会在服务端维持一份订阅集合——不鉴权
+  // 就等于把一个有状态的资源开放给任何能触达端口的人(见后端
+  // `app/api/ws.py::MAX_SUBSCRIPTIONS_PER_CONNECTION` 的说明)。
+  // 单用户模式下没有 token,不拼这个参数,后端也不会检查它。
+  const token = useAuthStore.getState().token;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
 async function patchJSON<T>(path: string, body: unknown): Promise<T> {
@@ -258,6 +357,20 @@ export function fetchPaperAccounts(): Promise<AccountOut[]> {
   return getJSON<AccountOut[]>("/api/paper/accounts");
 }
 
+// --- 实盘账户(实盘 Phase 1) ---
+
+export function createLiveAccount(body: LiveAccountCreate): Promise<LiveAccountOut> {
+  return postJSON<LiveAccountOut>("/api/live-accounts", body);
+}
+
+export function fetchLiveAccounts(): Promise<LiveAccountOut[]> {
+  return getJSON<LiveAccountOut[]>("/api/live-accounts");
+}
+
+export function testLiveAccountConnection(accountId: number): Promise<TestConnectionOut> {
+  return postJSON<TestConnectionOut>(`/api/live-accounts/${accountId}/test-connection`, {});
+}
+
 export function fetchPaperAccount(accountId: number): Promise<AccountOut> {
   return getJSON<AccountOut>(`/api/paper/accounts/${accountId}`);
 }
@@ -289,8 +402,14 @@ export function fetchPaperPendingOrders(accountId: number): Promise<PendingOrder
   return getJSON<PendingOrderOut[]>(`/api/paper/accounts/${accountId}/orders`);
 }
 
-export function fetchPaperFills(accountId: number): Promise<FillOut[]> {
-  return getJSON<FillOut[]>(`/api/paper/accounts/${accountId}/fills`);
+export function fetchPaperFills(
+  accountId: number,
+  params: { days?: number; limit?: number } = {},
+): Promise<FillOut[]> {
+  return getJSON<FillOut[]>(`/api/paper/accounts/${accountId}/fills`, {
+    ...(params.days === undefined ? {} : { days: params.days }),
+    ...(params.limit === undefined ? {} : { limit: params.limit }),
+  });
 }
 
 export function fetchPaperFunding(accountId: number): Promise<FundingPaymentOut[]> {
@@ -317,6 +436,48 @@ export function resetAutoTradeKillSwitch(accountId: number): Promise<AutoTradeCo
 
 export function fetchAutoTradeRuns(accountId: number): Promise<AutoTradeRunOut[]> {
   return getJSON<AutoTradeRunOut[]>(`/api/paper/accounts/${accountId}/auto-trade/runs`);
+}
+
+export function fetchReconciliationBreaks(
+  accountId: number,
+  openOnly = false,
+): Promise<ReconciliationBreakOut[]> {
+  return getJSON<ReconciliationBreakOut[]>(
+    `/api/paper/accounts/${accountId}/reconciliation/breaks`,
+    openOnly ? { open_only: "true" } : {},
+  );
+}
+
+export function acknowledgeReconciliationBreak(
+  accountId: number,
+  breakId: number,
+  note: string,
+): Promise<ReconciliationBreakOut> {
+  return postJSON<ReconciliationBreakOut>(
+    `/api/paper/accounts/${accountId}/reconciliation/breaks/${breakId}/acknowledge`,
+    { note },
+  );
+}
+
+export function fetchBacktestComparison(
+  accountId: number,
+  runId: number,
+): Promise<ComparisonOut> {
+  return getJSON<ComparisonOut>(`/api/paper/accounts/${accountId}/vs-backtest/${runId}`);
+}
+
+export function fetchMLSweeps(): Promise<MLSweepSummaryOut[]> {
+  return getJSON<MLSweepSummaryOut[]>("/api/ml-sweeps");
+}
+
+export function fetchMLSweep(sweepId: number): Promise<MLSweepDetailOut> {
+  return getJSON<MLSweepDetailOut>(`/api/ml-sweeps/${sweepId}`);
+}
+
+export function fetchThresholdPreview(accountId: number): Promise<ThresholdPreviewOut> {
+  return getJSON<ThresholdPreviewOut>(
+    `/api/paper/accounts/${accountId}/auto-trade/threshold-preview`,
+  );
 }
 
 export function paperAccountWebSocketUrl(accountId: number): string {
@@ -391,6 +552,15 @@ export function fetchMLModel(id: number): Promise<MLModelDetailOut> {
 
 export function fetchMLModels(): Promise<MLModelSummaryOut[]> {
   return getJSON<MLModelSummaryOut[]>("/api/ml-models");
+}
+
+export function createMLSweep(body: MLSweepCreate): Promise<MLSweepSummaryOut> {
+  return postJSON<MLSweepSummaryOut>("/api/ml-sweeps", body);
+}
+
+/** 某个算法认识的全部超参名,用来给网格那一栏做补全。 */
+export function fetchHyperparamNames(algorithm: MLAlgorithm): Promise<HyperparamNamesOut> {
+  return getJSON<HyperparamNamesOut>(`/api/ml-hyperparams/${algorithm}`);
 }
 
 // --- 鉴权(Task 32) ---

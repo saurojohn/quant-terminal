@@ -26,7 +26,7 @@ from redis.asyncio.client import PubSub
 from app.engine.funding import funding_schedule
 from app.exchanges.base import ExchangeAdapter
 from app.services.paper_engine import PaperTradingEngine
-from app.services.realtime import MARK_PRICE_CHANNEL, TRADE_CHANNEL
+from app.services.realtime import mark_price_channel, trade_channel
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ class PaperTradingDriver:
 
     async def run(self, stop: asyncio.Event) -> None:
         pubsub: PubSub = self.redis.pubsub()
-        await pubsub.subscribe(MARK_PRICE_CHANNEL, TRADE_CHANNEL)
+        await pubsub.subscribe(mark_price_channel(), trade_channel())
 
         market_task = asyncio.create_task(self._consume_market(pubsub, stop))
         funding_task = asyncio.create_task(self._run_funding_scheduler(stop))
@@ -115,9 +115,9 @@ class PaperTradingDriver:
 
         symbol = payload["symbol"]
         ts = datetime.fromisoformat(payload["ts"])
-        if channel == MARK_PRICE_CHANNEL:
+        if channel == mark_price_channel():
             await self.engine.on_mark_price(symbol, Decimal(payload["mark_price"]), ts)
-        elif channel == TRADE_CHANNEL:
+        elif channel == trade_channel():
             await self.engine.on_trade(symbol, Decimal(payload["price"]), ts)
 
     # ------------------------------------------------------------------

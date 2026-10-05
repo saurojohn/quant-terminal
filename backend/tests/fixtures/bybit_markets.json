@@ -1,0 +1,422 @@
+{
+ "BTC/USDT:USDT": {
+  "active": true,
+  "base": "BTC",
+  "baseId": "BTC",
+  "contract": true,
+  "contractSize": 1.0,
+  "created": 1584230400000,
+  "expiry": null,
+  "expiryDatetime": null,
+  "feeSide": "get",
+  "future": false,
+  "id": "BTCUSDT",
+  "index": null,
+  "info": {
+   "baseCoin": "BTC",
+   "contractType": "LinearPerpetual",
+   "copyTrading": "both",
+   "deliveryFeeRate": "",
+   "deliveryTime": "0",
+   "displayName": "",
+   "forbidUplWithdrawal": false,
+   "fundingInterval": 480,
+   "isPreListing": false,
+   "launchTime": "1584230400000",
+   "leverageFilter": {
+    "leverageStep": "0.01",
+    "maxLeverage": "100.00",
+    "minLeverage": "1"
+   },
+   "lotSizeFilter": {
+    "maxMktOrderQty": "150.000",
+    "maxOrderQty": "1500.000",
+    "minNotionalValue": "5",
+    "minOrderQty": "0.001",
+    "postOnlyMaxOrderQty": "1500.000",
+    "qtyStep": "0.001"
+   },
+   "lowerFundingRate": "-0.005",
+   "preListingInfo": null,
+   "priceFilter": {
+    "maxPrice": "1999999.80",
+    "minPrice": "0.10",
+    "tickSize": "0.10"
+   },
+   "priceScale": "2",
+   "quoteCoin": "USDT",
+   "riskParameters": {
+    "priceLimitRatioX": "0.01",
+    "priceLimitRatioY": "0.02"
+   },
+   "settleCoin": "USDT",
+   "status": "Trading",
+   "symbol": "BTCUSDT",
+   "symbolId": 5,
+   "symbolType": "",
+   "unifiedMarginTrade": true,
+   "upperFundingRate": "0.005"
+  },
+  "inverse": false,
+  "limits": {
+   "amount": {
+    "max": 1500.0,
+    "min": 0.001
+   },
+   "cost": {
+    "max": null,
+    "min": null
+   },
+   "leverage": {
+    "max": 100.0,
+    "min": 1.0
+   },
+   "price": {
+    "max": 1999999.8,
+    "min": 0.1
+   }
+  },
+  "linear": true,
+  "lowercaseId": null,
+  "maker": 0.0001,
+  "margin": null,
+  "marginModes": {
+   "cross": null,
+   "isolated": null
+  },
+  "option": false,
+  "optionType": null,
+  "percentage": true,
+  "precision": {
+   "amount": 0.001,
+   "price": 0.1
+  },
+  "quote": "USDT",
+  "quoteId": "USDT",
+  "settle": "USDT",
+  "settleId": "USDT",
+  "spot": false,
+  "strike": null,
+  "subType": "linear",
+  "swap": true,
+  "symbol": "BTC/USDT:USDT",
+  "taker": 0.0006,
+  "tierBased": true,
+  "type": "swap"
+ },
+ "DOGE/USDT:USDT": {
+  "active": true,
+  "base": "DOGE",
+  "baseId": "DOGE",
+  "contract": true,
+  "contractSize": 1.0,
+  "created": 1622630640000,
+  "expiry": null,
+  "expiryDatetime": null,
+  "feeSide": "get",
+  "future": false,
+  "id": "DOGEUSDT",
+  "index": null,
+  "info": {
+   "baseCoin": "DOGE",
+   "contractType": "LinearPerpetual",
+   "copyTrading": "both",
+   "deliveryFeeRate": "",
+   "deliveryTime": "0",
+   "displayName": "",
+   "forbidUplWithdrawal": false,
+   "fundingInterval": 480,
+   "isPreListing": false,
+   "launchTime": "1622630640000",
+   "leverageFilter": {
+    "leverageStep": "0.01",
+    "maxLeverage": "75.00",
+    "minLeverage": "1"
+   },
+   "lotSizeFilter": {
+    "maxMktOrderQty": "5991100",
+    "maxOrderQty": "43678900",
+    "minNotionalValue": "5",
+    "minOrderQty": "1",
+    "postOnlyMaxOrderQty": "43678900",
+    "qtyStep": "1"
+   },
+   "lowerFundingRate": "-0.0058",
+   "preListingInfo": null,
+   "priceFilter": {
+    "maxPrice": "199.99998",
+    "minPrice": "0.00001",
+    "tickSize": "0.00001"
+   },
+   "priceScale": "5",
+   "quoteCoin": "USDT",
+   "riskParameters": {
+    "priceLimitRatioX": "0.05",
+    "priceLimitRatioY": "0.1"
+   },
+   "settleCoin": "USDT",
+   "status": "Trading",
+   "symbol": "DOGEUSDT",
+   "symbolId": 33,
+   "symbolType": "",
+   "unifiedMarginTrade": true,
+   "upperFundingRate": "0.0058"
+  },
+  "inverse": false,
+  "limits": {
+   "amount": {
+    "max": 43678900.0,
+    "min": 1.0
+   },
+   "cost": {
+    "max": null,
+    "min": null
+   },
+   "leverage": {
+    "max": 75.0,
+    "min": 1.0
+   },
+   "price": {
+    "max": 199.99998,
+    "min": 1e-05
+   }
+  },
+  "linear": true,
+  "lowercaseId": null,
+  "maker": 0.0001,
+  "margin": null,
+  "marginModes": {
+   "cross": null,
+   "isolated": null
+  },
+  "option": false,
+  "optionType": null,
+  "percentage": true,
+  "precision": {
+   "amount": 1.0,
+   "price": 1e-05
+  },
+  "quote": "USDT",
+  "quoteId": "USDT",
+  "settle": "USDT",
+  "settleId": "USDT",
+  "spot": false,
+  "strike": null,
+  "subType": "linear",
+  "swap": true,
+  "symbol": "DOGE/USDT:USDT",
+  "taker": 0.0006,
+  "tierBased": true,
+  "type": "swap"
+ },
+ "ETH/USDT:USDT": {
+  "active": true,
+  "base": "ETH",
+  "baseId": "ETH",
+  "contract": true,
+  "contractSize": 1.0,
+  "created": 1615766400000,
+  "expiry": null,
+  "expiryDatetime": null,
+  "feeSide": "get",
+  "future": false,
+  "id": "ETHUSDT",
+  "index": null,
+  "info": {
+   "baseCoin": "ETH",
+   "contractType": "LinearPerpetual",
+   "copyTrading": "both",
+   "deliveryFeeRate": "",
+   "deliveryTime": "0",
+   "displayName": "",
+   "forbidUplWithdrawal": false,
+   "fundingInterval": 480,
+   "isPreListing": false,
+   "launchTime": "1615766400000",
+   "leverageFilter": {
+    "leverageStep": "0.01",
+    "maxLeverage": "100.00",
+    "minLeverage": "1"
+   },
+   "lotSizeFilter": {
+    "maxMktOrderQty": "2000.00",
+    "maxOrderQty": "10000.00",
+    "minNotionalValue": "5",
+    "minOrderQty": "0.01",
+    "postOnlyMaxOrderQty": "10000.00",
+    "qtyStep": "0.01"
+   },
+   "lowerFundingRate": "-0.005",
+   "preListingInfo": null,
+   "priceFilter": {
+    "maxPrice": "199999.98",
+    "minPrice": "0.01",
+    "tickSize": "0.01"
+   },
+   "priceScale": "2",
+   "quoteCoin": "USDT",
+   "riskParameters": {
+    "priceLimitRatioX": "0.02",
+    "priceLimitRatioY": "0.04"
+   },
+   "settleCoin": "USDT",
+   "status": "Trading",
+   "symbol": "ETHUSDT",
+   "symbolId": 6,
+   "symbolType": "",
+   "unifiedMarginTrade": true,
+   "upperFundingRate": "0.005"
+  },
+  "inverse": false,
+  "limits": {
+   "amount": {
+    "max": 10000.0,
+    "min": 0.01
+   },
+   "cost": {
+    "max": null,
+    "min": null
+   },
+   "leverage": {
+    "max": 100.0,
+    "min": 1.0
+   },
+   "price": {
+    "max": 199999.98,
+    "min": 0.01
+   }
+  },
+  "linear": true,
+  "lowercaseId": null,
+  "maker": 0.0001,
+  "margin": null,
+  "marginModes": {
+   "cross": null,
+   "isolated": null
+  },
+  "option": false,
+  "optionType": null,
+  "percentage": true,
+  "precision": {
+   "amount": 0.01,
+   "price": 0.01
+  },
+  "quote": "USDT",
+  "quoteId": "USDT",
+  "settle": "USDT",
+  "settleId": "USDT",
+  "spot": false,
+  "strike": null,
+  "subType": "linear",
+  "swap": true,
+  "symbol": "ETH/USDT:USDT",
+  "taker": 0.0006,
+  "tierBased": true,
+  "type": "swap"
+ },
+ "SOL/USDT:USDT": {
+  "active": true,
+  "base": "SOL",
+  "baseId": "SOL",
+  "contract": true,
+  "contractSize": 1.0,
+  "created": 1634256000000,
+  "expiry": null,
+  "expiryDatetime": null,
+  "feeSide": "get",
+  "future": false,
+  "id": "SOLUSDT",
+  "index": null,
+  "info": {
+   "baseCoin": "SOL",
+   "contractType": "LinearPerpetual",
+   "copyTrading": "both",
+   "deliveryFeeRate": "",
+   "deliveryTime": "0",
+   "displayName": "",
+   "forbidUplWithdrawal": false,
+   "fundingInterval": 480,
+   "isPreListing": false,
+   "launchTime": "1634256000000",
+   "leverageFilter": {
+    "leverageStep": "0.01",
+    "maxLeverage": "100.00",
+    "minLeverage": "1"
+   },
+   "lotSizeFilter": {
+    "maxMktOrderQty": "12000.0",
+    "maxOrderQty": "96000.0",
+    "minNotionalValue": "5",
+    "minOrderQty": "0.1",
+    "postOnlyMaxOrderQty": "96000.0",
+    "qtyStep": "0.1"
+   },
+   "lowerFundingRate": "-0.005",
+   "preListingInfo": null,
+   "priceFilter": {
+    "maxPrice": "199999.980",
+    "minPrice": "0.010",
+    "tickSize": "0.010"
+   },
+   "priceScale": "3",
+   "quoteCoin": "USDT",
+   "riskParameters": {
+    "priceLimitRatioX": "0.05",
+    "priceLimitRatioY": "0.1"
+   },
+   "settleCoin": "USDT",
+   "status": "Trading",
+   "symbol": "SOLUSDT",
+   "symbolId": 38,
+   "symbolType": "",
+   "unifiedMarginTrade": true,
+   "upperFundingRate": "0.005"
+  },
+  "inverse": false,
+  "limits": {
+   "amount": {
+    "max": 96000.0,
+    "min": 0.1
+   },
+   "cost": {
+    "max": null,
+    "min": null
+   },
+   "leverage": {
+    "max": 100.0,
+    "min": 1.0
+   },
+   "price": {
+    "max": 199999.98,
+    "min": 0.01
+   }
+  },
+  "linear": true,
+  "lowercaseId": null,
+  "maker": 0.0001,
+  "margin": null,
+  "marginModes": {
+   "cross": null,
+   "isolated": null
+  },
+  "option": false,
+  "optionType": null,
+  "percentage": true,
+  "precision": {
+   "amount": 0.1,
+   "price": 0.01
+  },
+  "quote": "USDT",
+  "quoteId": "USDT",
+  "settle": "USDT",
+  "settleId": "USDT",
+  "spot": false,
+  "strike": null,
+  "subType": "linear",
+  "swap": true,
+  "symbol": "SOL/USDT:USDT",
+  "taker": 0.0006,
+  "tierBased": true,
+  "type": "swap"
+ }
+}

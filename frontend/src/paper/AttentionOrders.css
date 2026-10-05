@@ -1,0 +1,67 @@
+/* 这个区块只在真的有不确定订单时出现,所以配色可以比页面其它部分更强烈
+   ——它出现本身就是一个需要立刻处理的信号。 */
+.attention-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #7f1d1d;
+  border-radius: 6px;
+  background: #1a0f0f;
+}
+
+.attention-orders h3 {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 0.88rem;
+}
+
+.attention-orders-hint {
+  margin: 0;
+  color: #f8b4b4;
+  font-size: 0.76rem;
+  line-height: 1.65;
+}
+
+.attention-orders-wrap {
+  overflow-x: auto;
+}
+
+.attention-orders table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.attention-orders th,
+.attention-orders td {
+  text-align: right;
+  padding: 0.32rem 0.55rem;
+  border-bottom: 1px solid #3f1d1d;
+}
+
+.attention-orders thead th {
+  color: #d99;
+  font-weight: 500;
+}
+
+.attention-orders td:first-child,
+.attention-orders th:first-child {
+  text-align: left;
+}
+
+.attention-buy {
+  color: #22c55e;
+}
+
+.attention-sell {
+  color: #f87171;
+}
+
+/* 要被整串复制粘贴到交易所后台去,等宽 + 可选中。 */
+.attention-orders-cid {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e6e6e6;
+  user-select: all;
+}

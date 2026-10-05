@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchMLModel } from "../api/client";
+import { FoldTable } from "./FoldTable";
 import { LineChart } from "../factor/LineChart";
 import { icSeriesToLineChart } from "../factor/chartData";
 import "./ModelResults.css";
@@ -46,6 +47,9 @@ export function ModelResults({ modelId, onBack }: { modelId: number; onBack?: ()
 
       <p className="model-results-meta">
         算法:{model.algorithm} · 特征:{model.feature_factor_names.join(", ")} · 前瞻期:{model.target_horizon}
+        {" · "}
+        滚动验证:{model.walk_forward_folds} 折(
+        {model.walk_forward_scheme === "rolling" ? "定长滑动" : "累积扩张"})
       </p>
 
       {model.status !== "completed" && (
@@ -58,8 +62,15 @@ export function ModelResults({ modelId, onBack }: { modelId: number; onBack?: ()
 
       {model.result && (
         <>
+          {/* 逐折结果排在汇总指标**前面**:汇总是这几折的平均,先看到
+              "各折之间差多少"才知道那个平均值能不能当真。切分功能上线之前
+              训练的模型没有逐折数据,那时候就只有汇总可看。 */}
+          {model.result.fold_metrics !== null && (
+            <FoldTable folds={model.result.fold_metrics} metrics={model.result.val_metrics} />
+          )}
+
           <section>
-            <h3>验证集指标</h3>
+            <h3>{model.walk_forward_folds > 1 ? "样本外指标(各折平均)" : "验证集指标"}</h3>
             <div className="model-results-metrics">
               <div className="model-results-metric">
                 <span>RMSE</span>

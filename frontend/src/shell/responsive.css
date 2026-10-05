@@ -1,0 +1,53 @@
+/* 窄屏(手机)下的跨组件布局覆盖。
+ *
+ * **为什么集中在一个文件里,而不是各组件的 CSS 各写一段。** 本项目的
+ * 约定是每个组件带自己的 CSS 文件,这里破了例,理由只有一条:断点的
+ * 那个数字必须处处相同。六份 `@media (max-width: 640px)` 抄在六个文件
+ * 里,改的时候漏掉一个,结果是「有的表单在 620px 就换行了、有的要到
+ * 580px」——那种不一致没人会当成 bug 报上来,但用起来就是乱的。
+ *
+ * 这里只放**因为屏幕窄而必须改**的规则。组件自己的样式仍然归组件自己。
+ */
+
+/* 表单行:标签和输入框并排 → 上下堆叠。
+ *
+ * 桌面上是 `display: flex` + 一个 `min-width: 9~11rem` 的标签 + `flex: 1`
+ * 的输入框。375px 的屏幕上减去外壳内边距只剩 327px,标签吃掉 176px 之后
+ * 输入框只有 140 出头——`datetime-local` 要显示「2026-08-10 13:00」根本
+ * 放不下,日期被裁掉一半。表单填不了,这一页就等于没有。
+ */
+@media (max-width: 640px) {
+  .backtest-form-row,
+  .model-form-row,
+  .paper-account-picker-row,
+  .paper-order-form-row,
+  .auto-trade-form-row,
+  .condition-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+  }
+
+  /* 堆叠之后 `min-width` 已经没有对齐作用了,留着只会在标签文字很短时
+     撑出一块空白。 */
+  .backtest-form-row label,
+  .model-form-row label,
+  .paper-account-picker-row label,
+  .paper-order-form-row label,
+  .auto-trade-form-row label,
+  .condition-row label,
+  .params-form-field label {
+    min-width: 0;
+  }
+
+  /* 超参网格那三栏的下限(8rem/10rem)在 375px 上正好塞满、一点余量都没有
+     ——360px 的机器就会溢出。窄屏上把下限放低,让它跟着屏幕缩。 */
+  .model-form-grid-row {
+    grid-template-columns: minmax(5rem, 1fr) minmax(6rem, 1.6fr) auto;
+  }
+
+  /* 外壳内边距在手机上是纯粹的浪费——它挤掉的正是表格和输入框最缺的宽度。 */
+  .shell-content {
+    padding: 0.75rem;
+  }
+}

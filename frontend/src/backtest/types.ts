@@ -1,7 +1,14 @@
 // 回测任务(Task 21 API / Task 22 UI)相关类型。与 market/types.ts 同一约定:
 // 字段名跟后端 Pydantic schema 保持 snake_case,直接对应网络 JSON。
 
-export type ParamFieldType = "int" | "decimal" | "bool" | "weighting" | "period";
+export type ParamFieldType =
+  | "int"
+  | "decimal"
+  /** 留空 = 不开这个功能;允许 0。见后端 `registry.py::ParamField.type`。 */
+  | "optional_bps"
+  | "bool"
+  | "weighting"
+  | "period";
 
 export interface ParamFieldSchema {
   type: ParamFieldType;
@@ -23,7 +30,14 @@ export interface FeeConfigIn {
 }
 
 export interface SlippageConfigIn {
+  /** 限价单最多挂住几根 bar 等成交;0 = 不成交即撤(默认)。 */
+  limit_resting_bars?: number;
   bps: string;
+  /** 冲击成本系数:一笔吃掉整根 bar 全部成交额的单要付多少 bps。
+   *  0 = 关闭,滑点与下单量无关。 */
+  impact_bps_at_full_bar?: string;
+  /** 挂单要**穿过**挂单价才算成交(默认 false = 触及即成交)。 */
+  fill_requires_trade_through?: boolean;
 }
 
 export interface BacktestCreate {
@@ -157,4 +171,45 @@ export interface BacktestDetailOut extends BacktestSummaryOut {
   fee_config: Record<string, unknown>;
   slippage_config: Record<string, unknown>;
   result: BacktestResultOut | null;
+}
+
+// --- 参数扫描(功能 #5)。一次扫描 = 同一份配置 × 一组策略参数的笛卡尔积。 ---
+
+export interface SweepCreate extends BacktestCreate {
+  name: string;
+  /** {策略参数名: [取值...]}。没出现在这里的参数用 `strategy_params` 的固定值。 */
+  grid: Record<string, (string | number | boolean)[]>;
+  /** 成本轴网格,与 `grid` 做笛卡尔积。省略 = 全部格点共用同一份成本配置。 */
+  cost_grid?: Record<string, string[]>;
+  /** 把 `[start, end]` 等分成几段互不重叠的样本外窗口,每段单独跑一次。
+   *  1(默认)= 整段跑一次。 */
+  window_count?: number;
+}
+
+export interface SweepPointOut {
+  run_id: number;
+  /** 这一格实际跑的区间。多窗口扫描里每格各不相同 —— 前端靠它算同期基准。 */
+  start: string;
+  end: string;
+  status: BacktestStatus;
+  progress_pct: number;
+  /** 只含被扫的参数——固定参数每格都一样,后端不重复回。 */
+  params: Record<string, string | number | boolean>;
+  metrics: PerformanceReportOut | null;
+  error: string | null;
+}
+
+export interface SweepSummaryOut {
+  id: number;
+  name: string;
+  strategy_key: string;
+  grid: Record<string, (string | number | boolean)[]>;
+  created_at: string;
+  total_points: number;
+  completed_points: number;
+  failed_points: number;
+}
+
+export interface SweepDetailOut extends SweepSummaryOut {
+  points: SweepPointOut[];
 }

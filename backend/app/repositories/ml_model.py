@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus
+from app.models.ml import MLAlgorithm, MLModelRun, MLModelStatus, MLModelSweep, WalkForwardScheme
 from app.models.ml import MLModelResult as MLModelResultRow
 from app.repositories.base import ScopedRepository
 
@@ -38,6 +38,9 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         val_end: datetime,
         sample_interval_hours: int,
         hyperparams: dict[str, Any],
+        walk_forward_folds: int = 1,
+        walk_forward_scheme: WalkForwardScheme = WalkForwardScheme.EXPANDING,
+        sweep_id: int | None = None,
     ) -> MLModelRun:
         run = MLModelRun(
             user_id=self.user_id,
@@ -53,6 +56,9 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
             val_end=val_end,
             sample_interval_hours=sample_interval_hours,
             hyperparams=hyperparams,
+            walk_forward_folds=walk_forward_folds,
+            walk_forward_scheme=walk_forward_scheme,
+            sweep_id=sweep_id,
             status=MLModelStatus.PENDING,
         )
         self.session.add(run)
@@ -60,9 +66,13 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         return run
 
     async def list_runs(self, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[MLModelRun]:
+        """模型列表页用。**排除属于某次超参搜索的网格点**——一次 3×3 的搜索
+        会产出 9 行,几次之后列表就全是它们了,而列表的读者要找的是"我训练
+        过哪些模型",不是"某次搜索的第 7 个网格点"。搜索的网格点从搜索详情
+        页看(与 `BacktestRunRepository.list_runs` 同一处理)。"""
         result = await self.session.execute(
             select(MLModelRun)
-            .where(MLModelRun.user_id == self.user_id)
+            .where(MLModelRun.user_id == self.user_id, MLModelRun.sweep_id.is_(None))
             .order_by(MLModelRun.created_at.desc())
             .limit(limit)
         )
@@ -77,6 +87,31 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
             )
         )
         return result.scalars().all()
+
+    async def list_stale_running(self, older_than: datetime) -> Sequence[MLModelRun]:
+        """`RUNNING` 且已经跑了太久的训练任务(僵尸行)。
+
+        **不跨用户过滤**——这是给 cron 用的全局清扫,`ScopedRepository` 的
+        用户作用域在这里没有意义:worker 被杀时不会只杀某一个用户的任务。
+        用的是 `created_at` 而不是"最后心跳",因为训练任务根本没有心跳;
+        这个方法能判断的只是"它 RUNNING 得不合常理地久",不是"它确实死了"
+        ——所以阈值必须远大于任何一次正常训练耗时。
+        """
+        result = await self.session.execute(
+            select(MLModelRun).where(
+                MLModelRun.status == MLModelStatus.RUNNING,
+                MLModelRun.created_at < older_than,
+            )
+        )
+        return result.scalars().all()
+
+    async def force_fail(self, model_id: int, *, error: str, finished_at: datetime) -> None:
+        """不带用户作用域的失败标记,只给上面那个清扫路径用。"""
+        await self.session.execute(
+            update(MLModelRun)
+            .where(MLModelRun.id == model_id)
+            .values(status=MLModelStatus.FAILED, error=error, finished_at=finished_at)
+        )
 
     async def mark_running(self, model_id: int) -> None:
         await self._set_status(model_id, status=MLModelStatus.RUNNING, progress_pct=0)
@@ -129,12 +164,14 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
         val_metrics_json: dict[str, Any],
         feature_importance_json: dict[str, Any],
         ic_series_json: dict[str, Any],
+        fold_metrics_json: list[Any] | None = None,
     ) -> None:
         insert_stmt = pg_insert(MLModelResultRow).values(
             model_id=model_id,
             val_metrics_json=val_metrics_json,
             feature_importance_json=feature_importance_json,
             ic_series_json=ic_series_json,
+            fold_metrics_json=fold_metrics_json,
         )
         upsert_stmt = insert_stmt.on_conflict_do_update(
             index_elements=["model_id"],
@@ -142,6 +179,47 @@ class MLModelRunRepository(ScopedRepository[MLModelRun]):
                 "val_metrics_json": insert_stmt.excluded.val_metrics_json,
                 "feature_importance_json": insert_stmt.excluded.feature_importance_json,
                 "ic_series_json": insert_stmt.excluded.ic_series_json,
+                "fold_metrics_json": insert_stmt.excluded.fold_metrics_json,
             },
         )
         await self.session.execute(upsert_stmt)
+
+
+class MLModelSweepRepository(ScopedRepository[MLModelSweep]):
+    """超参网格搜索。子 run 的读写仍然走 `MLModelRunRepository`——搜索只是
+    给一批训练加了个共同的父记录,不是另一套模型存储。"""
+
+    model = MLModelSweep
+
+    async def create_sweep(
+        self, *, name: str, algorithm: MLAlgorithm, grid: dict[str, Any]
+    ) -> MLModelSweep:
+        sweep = MLModelSweep(
+            user_id=self.user_id, name=name, algorithm=algorithm, grid=grid
+        )
+        self.session.add(sweep)
+        await self.session.flush()
+        return sweep
+
+    async def list_sweeps(self, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[MLModelSweep]:
+        result = await self.session.execute(
+            select(MLModelSweep)
+            .where(MLModelSweep.user_id == self.user_id)
+            .order_by(MLModelSweep.created_at.desc())
+            .limit(limit)
+        )
+        return result.scalars().all()
+
+    async def list_points(self, sweep_id: int) -> Sequence[MLModelRun]:
+        """一次搜索的全部网格点,按 id 升序——即入队顺序,也就是
+        `expand_grid` 的确定性展开顺序,前端不必自己再排一遍。
+
+        调用方须先确认 `sweep_id` 属于当前用户(`get_by_id`);这里也带上
+        `user_id` 过滤作为第二道保险。
+        """
+        result = await self.session.execute(
+            select(MLModelRun)
+            .where(MLModelRun.sweep_id == sweep_id, MLModelRun.user_id == self.user_id)
+            .order_by(MLModelRun.id)
+        )
+        return result.scalars().all()

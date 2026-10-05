@@ -55,3 +55,27 @@
   border-radius: 6px;
   padding: 0.5rem;
 }
+
+.backtest-results-period {
+  margin: 0 0 0.75rem;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+/* 有缺口时整行提亮:它改变的是下面每一个指标的含义,不是一条脚注。 */
+.backtest-results-period-gap {
+  color: var(--accent-red);
+}
+
+.backtest-results-benchmark {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+.backtest-results-benchmark-hint {
+  font-size: 0.8rem;
+}

@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models.strategy import BacktestResult as BacktestResultRow
-from app.models.strategy import BacktestRun, BacktestStatus
+from app.models.strategy import BacktestRun, BacktestStatus, BacktestSweep
 from app.repositories.base import ScopedRepository
 
 DEFAULT_LIST_LIMIT = 50
@@ -36,11 +36,13 @@ class BacktestRunRepository(ScopedRepository[BacktestRun]):
         initial_capital: Decimal,
         fee_config: dict[str, Any],
         slippage_config: dict[str, Any],
+        sweep_id: int | None = None,
     ) -> BacktestRun:
         run = BacktestRun(
             user_id=self.user_id,
             strategy_id=strategy_id,
             universe_id=universe_id,
+            sweep_id=sweep_id,
             params=params,
             start=start,
             end=end,
@@ -54,14 +56,38 @@ class BacktestRunRepository(ScopedRepository[BacktestRun]):
         return run
 
     async def list_runs(self, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[BacktestRun]:
-        """按提交时间倒序——最近提交的排在最前面,符合"看任务列表"的直觉。"""
+        """按提交时间倒序——最近提交的排在最前面,符合"看任务列表"的直觉。
+
+        **参数扫描的网格点(`sweep_id` 非空)不出现在这个列表里**:一次扫描
+        能生成几十行只差一格参数的 run,混进历史列表会把真正单独提交的回测
+        全部挤走。它们在扫描详情页里按网格排布展示,那才是能读懂它们的地方。
+        """
         result = await self.session.execute(
             select(BacktestRun)
-            .where(BacktestRun.user_id == self.user_id)
+            .where(BacktestRun.user_id == self.user_id, BacktestRun.sweep_id.is_(None))
             .order_by(BacktestRun.created_at.desc())
             .limit(limit)
         )
         return result.scalars().all()
+
+    async def list_stale_running(self, older_than: datetime) -> Sequence[BacktestRun]:
+        """`RUNNING` 且已经跑了太久的回测任务——与
+        `MLModelRunRepository.list_stale_running` 同一个理由与同样的局限。"""
+        result = await self.session.execute(
+            select(BacktestRun).where(
+                BacktestRun.status == BacktestStatus.RUNNING,
+                BacktestRun.created_at < older_than,
+            )
+        )
+        return result.scalars().all()
+
+    async def force_fail(self, run_id: int, *, error: str, finished_at: datetime) -> None:
+        """不带用户作用域的失败标记,只给上面那个清扫路径用。"""
+        await self.session.execute(
+            update(BacktestRun)
+            .where(BacktestRun.id == run_id)
+            .values(status=BacktestStatus.FAILED, error=error, finished_at=finished_at)
+        )
 
     async def mark_running(self, run_id: int) -> None:
         await self._set_status(run_id, status=BacktestStatus.RUNNING, progress_pct=0)
@@ -140,3 +166,59 @@ class BacktestRunRepository(ScopedRepository[BacktestRun]):
             },
         )
         await self.session.execute(upsert_stmt)
+
+
+class BacktestSweepRepository(ScopedRepository[BacktestSweep]):
+    """参数扫描(功能 #5)。子 run 的读写仍然走 `BacktestRunRepository`——
+    扫描只是给一批 run 加了个共同的父记录,不是另一套回测存储。"""
+
+    model = BacktestSweep
+
+    async def create_sweep(
+        self, *, name: str, strategy_key: str, grid: dict[str, Any]
+    ) -> BacktestSweep:
+        sweep = BacktestSweep(
+            user_id=self.user_id, name=name, strategy_key=strategy_key, grid=grid
+        )
+        self.session.add(sweep)
+        await self.session.flush()
+        return sweep
+
+    async def list_sweeps(self, *, limit: int = DEFAULT_LIST_LIMIT) -> Sequence[BacktestSweep]:
+        result = await self.session.execute(
+            select(BacktestSweep)
+            .where(BacktestSweep.user_id == self.user_id)
+            .order_by(BacktestSweep.created_at.desc())
+            .limit(limit)
+        )
+        return result.scalars().all()
+
+    async def list_points(self, sweep_id: int) -> Sequence[BacktestRun]:
+        """一次扫描的全部网格点,按 id 升序——即入队顺序,也就是
+        `expand_grid` 的确定性展开顺序,前端不必自己再排一遍。
+
+        调用方须先确认 `sweep_id` 属于当前用户(`get_by_id`);这里也带上
+        `user_id` 过滤作为第二道保险。
+        """
+        result = await self.session.execute(
+            select(BacktestRun)
+            .where(BacktestRun.sweep_id == sweep_id, BacktestRun.user_id == self.user_id)
+            .order_by(BacktestRun.id)
+        )
+        return result.scalars().all()
+
+    async def metrics_by_run_id(self, run_ids: Sequence[int]) -> dict[int, dict[str, Any]]:
+        """一次查询取回全部网格点的指标。
+
+        **刻意只取 `metrics_json` 这一列**:`backtest_results` 还存着逐笔
+        成交和权益曲线,几十个点全量取回来是几十兆的 JSON,而扫描结果表
+        一个格子只显示几个数字。
+        """
+        if not run_ids:
+            return {}
+        result = await self.session.execute(
+            select(BacktestResultRow.run_id, BacktestResultRow.metrics_json).where(
+                BacktestResultRow.run_id.in_(run_ids)
+            )
+        )
+        return {row.run_id: row.metrics_json for row in result}

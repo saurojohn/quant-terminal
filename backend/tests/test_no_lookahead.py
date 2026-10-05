@@ -13,6 +13,16 @@
   未来那一根,收益因此退化为噪声减手续费。
 
 两步都做,结论才成立。只做第二步的测试,是这类"防护"最常见的自欺形式。
+
+**但这段话原先高估了收益对照实验、低估了下面的结构性断言。** 实测:把
+`ctx.history` 改成多看一根(一根货真价实的未来函数),收益对照那三条**全部
+照常通过**,抓住它的是 `TestStructuralTruncation` 和
+`test_history_never_contains_the_next_bar` 这类"history[-1] 必须恰好是当根
+收盘价"的结构性断言。原因是 AD-4:订单在下一根开盘成交,所以"提前知道一根"
+的优势被稀释掉大半(基线 23 → 494),而当时的阈值放行到 1,542。
+
+结论不是"对照实验没用",而是:**在这个引擎里,结构性断言是更锋利的那把刀**,
+对照实验是粗一档的兜底。阈值已按实测收紧,两者都留着。
 """
 
 from datetime import UTC, datetime, timedelta
@@ -189,12 +199,27 @@ class TestOracleCannotProfitThroughContext:
         )
 
     def test_honest_version_cannot_reproduce_that_profit(self) -> None:
-        """**再证明防线拦住了它。** 同一个策略走 `ctx.history`,赚不到那笔钱。"""
+        """**再证明防线拦住了它。** 同一个策略走 `ctx.history`,赚不到那笔钱。
+
+        **阈值是量出来的,不是拍出来的。** 实测这三个数:
+
+        * 作弊版 15,423
+        * 诚实版(基线)**23.46** —— 随机游走上没有 alpha,这就是"没有优势"
+          长什么样
+        * 诚实版(把 `ctx.history` 改成多看一根,即真实的一根未来函数)
+          **494.27**
+
+        第一版的判据是 `honest < cheat / 10`,也就是放行到 1,542 —— 那是基线的
+        **65 倍**,注入真实未来函数之后的 494 稳稳落在里面,**这条测试当时抓
+        不到它**(抓到它的是下面两条结构性断言)。收紧到 `cheat / 100`(154):
+        比基线高 6.5 倍,留足噪声余量,同时把 494 挡在外面。
+        """
         cheat = realised_pnl(run(OracleStrategy(self.BARS, cheat=True), self.BARS))
         honest = realised_pnl(run(OracleStrategy(self.BARS, cheat=False), self.BARS))
 
-        assert honest < cheat / 10, (
-            f"走 Context 的收益 {honest} 与作弊的 {cheat} 太接近 —— 防线可能漏了"
+        assert honest < cheat / 100, (
+            f"走 Context 的收益 {honest} 相对作弊的 {cheat} 偏高 —— 防线可能漏了。"
+            f"基线约 23,注入一根未来函数会到约 494"
         )
 
     def test_honest_version_does_not_profit_after_costs(self) -> None:

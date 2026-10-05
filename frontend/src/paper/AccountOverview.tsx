@@ -1,11 +1,11 @@
 import type { AccountOut } from "./types";
-import { marginRatioLevel, money, pct } from "./format";
+import { marginRatioLevel, money, pct, type MarginRatioLevel } from "./format";
 import "./AccountOverview.css";
 
 interface Card {
   label: string;
   value: string;
-  level?: "safe" | "danger" | "critical";
+  level?: MarginRatioLevel;
 }
 
 function buildCards(account: AccountOut): Card[] {
@@ -36,7 +36,7 @@ export function AccountOverview({ account }: { account: AccountOut }) {
           <div
             key={card.label}
             className={
-              card.level && card.level !== "safe"
+              card.level && card.level !== "safe" && card.level !== "unknown"
                 ? `paper-account-overview-card paper-account-overview-card--${card.level}`
                 : "paper-account-overview-card"
             }

@@ -118,3 +118,65 @@
   padding: 0.75rem 1rem;
   font-size: 0.9rem;
 }
+
+/* --- 滚动样本外验证(功能 #6) --- */
+
+.model-form-walk-forward {
+  border: 1px solid #2a3a3a;
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin: 0;
+}
+
+.model-form-walk-forward legend {
+  color: #2dd4bf;
+  font-size: 0.82rem;
+  padding: 0 0.35rem;
+}
+
+.model-form-hint {
+  margin: 0 0 0.6rem;
+  color: #888;
+  font-size: 0.74rem;
+  line-height: 1.6;
+}
+
+/* --- 超参网格(搜索模式) --- */
+
+.model-form-grid {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.model-form-hint {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: #888;
+}
+
+.model-form-grid-row {
+  display: grid;
+  /* 取值那一栏占大头——超参名一般十来个字符,取值可以有几十个。 */
+  grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 2fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+
+.model-form-grid-row .model-form-error {
+  /* 错误占满整行另起一行,而不是挤在删除按钮后面把三栏挤歪。 */
+  grid-column: 1 / -1;
+}
+
+.model-form-grid-remove {
+  padding: 0.2rem 0.5rem;
+  line-height: 1;
+}
+
+.model-form-grid-count {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: #888;
+}

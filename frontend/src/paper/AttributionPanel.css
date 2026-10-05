@@ -1,0 +1,96 @@
+.attribution-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.attribution-panel h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.attribution-status {
+  margin: 0;
+  color: #888;
+  font-size: 0.8rem;
+}
+
+.attribution-status--error {
+  color: #f87171;
+}
+
+.attribution-totals {
+  display: flex;
+  gap: 1.4rem;
+  flex-wrap: wrap;
+}
+
+.attribution-totals > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.attribution-totals span {
+  color: #888;
+  font-size: 0.72rem;
+}
+
+.attribution-totals strong {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #e6e6e6;
+}
+
+/* 净额是这一行的结论,给一条竖线把它与三个分项分开。 */
+.attribution-net {
+  padding-left: 1.4rem;
+  border-left: 1px solid #333;
+}
+
+.attribution-advice {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 5px;
+  background: #1a1a12;
+  border: 1px solid #3a3a2a;
+  color: #d8d8b0;
+  font-size: 0.76rem;
+  line-height: 1.7;
+}
+
+.attribution-table-wrap {
+  overflow-x: auto;
+}
+
+.attribution-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.attribution-table th,
+.attribution-table td {
+  text-align: right;
+  padding: 0.32rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.attribution-table thead th {
+  color: #888;
+  font-weight: 500;
+}
+
+.attribution-symbol {
+  text-align: left !important;
+  color: #bbb;
+}
+
+.attribution-up {
+  color: #22c55e;
+}
+
+.attribution-down {
+  color: #f87171;
+}

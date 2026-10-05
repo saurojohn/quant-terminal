@@ -1,0 +1,90 @@
+.fold-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.fold-table h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.fold-table-warning {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #7f1d1d;
+  border-radius: 6px;
+  background: #1a0f0f;
+  color: #fca5a5;
+  font-size: 0.76rem;
+  line-height: 1.6;
+}
+
+.fold-table-verdict {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  border: 1px solid #333;
+}
+
+.fold-table-verdict--stable {
+  border-color: #14532d;
+  background: #0d1a11;
+  color: #4ade80;
+}
+
+.fold-table-verdict--mixed {
+  border-color: #78350f;
+  background: #1a140a;
+  color: #fbbf24;
+}
+
+.fold-table-verdict--unstable {
+  border-color: #7f1d1d;
+  background: #1a0f0f;
+  color: #f87171;
+}
+
+.fold-table-verdict--unknown {
+  color: #888;
+}
+
+.fold-table-spread {
+  margin: 0;
+  color: #888;
+  font-size: 0.74rem;
+  line-height: 1.6;
+}
+
+/* 折数多、列多时横向溢出的是这个容器,不是整个页面。 */
+.fold-table-wrap {
+  overflow-x: auto;
+}
+
+.fold-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.fold-table th,
+.fold-table td {
+  text-align: right;
+  padding: 0.32rem 0.55rem;
+  border-bottom: 1px solid #222;
+}
+
+.fold-table thead th {
+  color: #888;
+  font-weight: 500;
+}
+
+.fold-table-positive {
+  color: #22c55e;
+}
+
+.fold-table-negative {
+  color: #f87171;
+}

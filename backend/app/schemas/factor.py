@@ -59,6 +59,18 @@ class ScreenerRequest(BaseModel):
     """不填则取当前时刻——筛选"现在"的标的池是最常见的用法。"""
 
     interval: str = "1h"
+
+    expression: str | None = Field(default=None, max_length=500)
+    """筛选表达式,比如 `momentum_7 / volatility_20 > 2 and rank(funding_rate) < 0.2`。
+
+    **给了它就忽略 `conditions`/`logic`。** 两套并存不是为了兼容包袱:结构化
+    条件在前端做成表单更好点,而表达式能写出结构化条件根本表达不出来的东西
+    ——两个因子相比、四则运算、`(A and B) or C` 这种嵌套。谁用哪套由前端
+    决定,后端不猜。
+
+    语法与限制见 `app/services/screener_expr.py`。
+    """
+
     conditions: list[ScreenerCondition] = Field(default_factory=list)
     logic: Literal["and", "or"] = "and"
     sort: ScreenerSort | None = None

@@ -116,6 +116,9 @@ class TestEnums:
             "canceled",
             "rejected",
             "expired",
+            # 实盘 Phase 2 新增:幂等下单状态机专属,模拟盘/回测不会产生。
+            "submitting",
+            "submission_unknown",
         }
 
     def test_position_mode_defaults_to_one_way_first(self) -> None:

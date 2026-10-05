@@ -69,3 +69,10 @@ export interface OpenInterestStatus {
 export function instrumentKey(exchange: string, symbol: string): string {
   return `${exchange}:${symbol}`;
 }
+
+/** `/api/klines/batch` 的一项。 */
+export interface SymbolKlinesOut {
+  exchange: string;
+  symbol: string;
+  klines: Kline[];
+}

@@ -53,6 +53,17 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
       POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
     command: ["uv", "run", "alembic", "upgrade", "head"]
+    # **必须挂载,否则新增的迁移这个服务根本看不见。** 迁移脚本原本只烤进
+    # 镜像里,而 `backend` 挂了 `./backend/alembic`、`migrate` 没挂——于是
+    # "写一个新迁移然后 `docker compose run --rm migrate`"是一次**静默空操作**:
+    # alembic 认为已经在 head,退出码 0、日志一切正常,什么也没做,而库里
+    # 那一列始终不存在。实测踩到过(0026 加了列,迁移"成功"跑完,
+    # `alembic_version` 仍是 0025)。
+    # `app` 也一起挂:`alembic/env.py` 要 import `app.models` 才能看到表定义,
+    # 两边的版本必须是同一份。
+    volumes:
+      - ./backend/alembic:/app/alembic
+      - ./backend/app:/app/app
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,6 +85,7 @@ services:
       CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-5173}"]'
       AUTH_MODE: ${AUTH_MODE:-single}
       JWT_SECRET: ${JWT_SECRET:-change-me-before-enabling-multi-user-mode}
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-dev-insecure-credential-key-change-me-in-production}
     ports:
       - "${API_PORT:-8000}:8000"
     depends_on:
@@ -88,6 +100,13 @@ services:
     volumes:
       - ./backend/app:/app/app
       - ./backend/alembic:/app/alembic
+      # 训练产物(`data/ml_models/<id>.joblib`)必须落在宿主机上、并且 backend 与
+      # worker 都看得见:worker 训练完往这里写文件(`app/worker.py`),而自动调仓
+      # 打分(`app/services/ml_registry.py`)和因子查询(`app/services/factor_lookup.py`)
+      # 要把它读回来。少了这一行,容器里训练出的模型会随容器一起消失,宿主机上
+      # 训练的模型容器又读不到——两边都拿不到文件,自动调仓每轮都以"模型文件
+      # 读取失败"跳过,而且只有翻 `auto_trade_runs.error` 才看得见。
+      - ./backend/data:/app/data
     restart: unless-stopped
 
   # 异步执行回测(arq)——没有它,`POST /api/backtests` 提交的任务会一直
@@ -100,6 +119,19 @@ services:
       dockerfile: Dockerfile
     container_name: qt-worker
     command: ["uv", "run", "arq", "app.worker.WorkerSettings"]
+    # **必须显式覆盖镜像里的 HEALTHCHECK。** backend 镜像烤进去的那条是给 API
+    # 写的(打 `http://localhost:8000/health`),而 worker 跑的是 arq、根本不
+    # 监听 HTTP —— 不覆盖的话它从构造上就永远 unhealthy,而它其实好好地在消费
+    # 队列。**一个永远红的健康信号比没有信号更糟**:它训练人忽略这一栏,连带
+    # 把 `live-fill-listener` 那条真正有意义的红也一起埋掉。
+    # 判据用 arq 自己写进 Redis 的健康记录(带 TTL),见
+    # `app/services/worker_health.py` —— 证明的是"它真的在跑循环",不是"进程还在"。
+    healthcheck:
+      test: ["CMD", "uv", "run", "python", "-m", "app.cli", "worker-health"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -108,6 +140,130 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-dev-insecure-credential-key-change-me-in-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/app:/app/app
+      # 训练产物(`data/ml_models/<id>.joblib`)必须落在宿主机上、并且 backend 与
+      # worker 都看得见:worker 训练完往这里写文件(`app/worker.py`),而自动调仓
+      # 打分(`app/services/ml_registry.py`)和因子查询(`app/services/factor_lookup.py`)
+      # 要把它读回来。少了这一行,容器里训练出的模型会随容器一起消失,宿主机上
+      # 训练的模型容器又读不到——两边都拿不到文件,自动调仓每轮都以"模型文件
+      # 读取失败"跳过,而且只有翻 `auto_trade_runs.error` 才看得见。
+      - ./backend/data:/app/data
+    restart: unless-stopped
+
+  # 实盘 Phase 3——常驻 WebSocket 成交监听(`app/live_fill_listener.py`)。
+  # 这个模块本身的文档字符串专门讲了为什么必须在这里显式声明成独立服务:
+  # `PaperTradingDriver`(模拟盘的等价物)实现完整、测试也过,却因为
+  # `docker-compose.yml`/`app/main.py` 都没有任何地方真正启动它,在生产
+  # 环境里从未运行过,模拟盘资金费因此长期未结算(见该文档字符串的完整
+  # 背景)。这次不能重蹈覆辙——同一个镜像换一条 command,`restart:
+  # unless-stopped` 与 `worker`/`backend` 一致。
+  #
+  # 实盘 Phase 5——**`restart: unless-stopped` 单独是不够的**:它只在进程
+  # 退出时重启,而这个服务最危险的失效模式是"进程活得好好的,但一个订阅
+  # 都没建立起来"(凭据全部解密失败、交易所整体不可达)。实测复现过:
+  # 6 个账户全部建立监听失败,进程 Up,外部零感知。因此健康检查的判据
+  # 必须是"每个该被监听的账户都在上报订阅存活",不是"进程还在"。
+  live-fill-listener:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-live-fill-listener
+    command: ["uv", "run", "python", "-m", "app.live_fill_listener"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-dev-insecure-credential-key-change-me-in-production}
+    healthcheck:
+      test: ["CMD", "uv", "run", "python", "-m", "app.live_fill_listener", "--health-check"]
+      # start_period 要盖住"进程刚起来、还在逐个账户建立订阅"这段时间——
+      # 心跳最快也要等第一轮 `_sync_listeners` 跑完才有,给足 60 秒。
+      start_period: 60s
+      interval: 30s
+      timeout: 15s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/app:/app/app
+    restart: unless-stopped
+
+  # 实时行情采集 —— 没有它,行情页的「最新价」整列是 `—`,模拟盘/实盘的
+  # 标记价也拿不到实时值(未实现盈亏会停在最后一次落库的价格上)。
+  #
+  # **这个服务是补上来的,补的理由本身值得记一笔:** 这套代码一直都在
+  # (`app/cli.py::collect` + `app/services/realtime.py::RealtimeCollector`,
+  # 有完整测试),但 `docker-compose.yml` 里从来没有它,于是它只在有人手动
+  # 敲命令时才跑过。这正是 `PaperTradingDriver` 那个教训的第三次变体:
+  # 写完了、测过了、没人让它常驻。
+  #
+  # **健康检查看的是数据新不新,不是进程在不在。** 理由与
+  # `live-fill-listener` 那条一致,但判据更强一档:心跳只能证明"那段代码
+  # 还在跑",而 `--health-check` 读的是采集器自己写进 Redis 的成交时间戳,
+  # 证明的是"交易所的消息真的进来了"。实测见过进程 Up 而整列价格是 `—`
+  # 的状态,`restart: unless-stopped` 对那种失效完全无能为力。
+  collector:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qt-collector
+    # 合约清单走环境变量:标的池会变,改一行 .env 比改 compose 更顺手。
+    # 默认这几个是流动性最好的——健康检查依赖"至少有一个合约在持续成交",
+    # 冷门合约夜间可以几分钟没有成交,不适合单独用作存活判据。
+    # `$$` 是转义:`$VAR` 会被 compose 在**宿主机侧**先展开掉,`$$VAR` 才会
+    # 原样传给容器里的 shell,由下面 environment 里的值解析。第一版写成
+    # `$(for s in …; do … "$s"; done)`,compose 当场警告 `"s" variable is not
+    # set` 并把它替换成空串——那个循环在容器里根本不会工作。
+    command: ["sh", "-c", "uv run python -m app.cli collect --exchange $$COLLECT_EXCHANGE $$COLLECT_FLAGS --interval $$COLLECT_INTERVAL --seconds 0"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-quant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+      POSTGRES_DB: ${POSTGRES_DB:-quant_terminal}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      COLLECT_EXCHANGE: ${COLLECT_EXCHANGE:-gateio}
+      # 直接存**带 `-s` 的完整参数串**,而不是裸符号列表:CLI 要的是重复的
+      # `-s`,在 compose 里用 shell 循环去拼那几个 flag 需要一层 `$$` 转义,
+      # 而那正是上面踩过的坑。改标的池就照着这个格式改一行 .env。
+      COLLECT_FLAGS: ${COLLECT_FLAGS:--s BTC/USDT:USDT -s ETH/USDT:USDT -s SOL/USDT:USDT -s XRP/USDT:USDT -s DOGE/USDT:USDT -s BNB/USDT:USDT -s ACE/USDT:USDT -s BEAT/USDT:USDT -s BTW/USDT:USDT -s AKE/USDT:USDT -s HYPE/USDT:USDT -s LINK/USDT:USDT -s WLD/USDT:USDT -s H/USDT:USDT -s ADA/USDT:USDT -s WLFI/USDT:USDT}
+      # **周期要和自动调仓用的周期一致。** 采集器只落它这一个周期的 K 线,
+      # 而 `run_auto_trading_tick` 是按 `auto_trade_configs.interval` 打分的——
+      # 两边对不上,那张表就没有任何东西让它前进,只能靠人手跑 `app.cli
+      # backfill`。实测形态:采集器 healthy、行情页最新价正常(那两样只走
+      # Redis),而 1h K 线停在 1.5 天前,自动调仓每轮拿冻结的快照下单。
+      # 现在 `app/services/auto_trading.py::MAX_SCORE_BAR_AGE_INTERVALS` 会在
+      # 数据陈旧时拒绝下单,所以这里配错的后果是"不交易"而不是"乱交易",
+      # 但仍然要配对。
+      COLLECT_INTERVAL: ${COLLECT_INTERVAL:-1h}
+    healthcheck:
+      test: ["CMD-SHELL", "uv run python -m app.cli collect --exchange $$COLLECT_EXCHANGE $$COLLECT_FLAGS --health-check"]
+      # start_period 要盖住"建立 WebSocket 订阅 + 等到第一笔成交"这段时间。
+      # 判据是 3 分钟内有成交,所以启动宽限期必须比它更长,否则刚起来的
+      # 容器会先被判一次不健康。
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 240s
     depends_on:
       postgres:
         condition: service_healthy

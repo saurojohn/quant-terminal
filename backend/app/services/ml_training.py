@@ -52,6 +52,18 @@ class TrainingMatrix:
     """列顺序——训练与推理必须用同一个顺序喂给模型。"""
 
 
+@dataclass(frozen=True)
+class TrainingPanel:
+    """整个区间的特征 + 标签,索引是 `(ts, symbol)` 复合索引。
+
+    切分成训练/测试之前的原料。walk-forward 的每一折都从同一块面板上切,
+    所以取数只发生一次(见 `assemble_panel`)。
+    """
+
+    frame: pd.DataFrame
+    feature_names: list[str]
+
+
 def _sample_timestamps(start: datetime, end: datetime, interval_hours: int) -> list[datetime]:
     timestamps = []
     cursor = start
@@ -67,7 +79,13 @@ def _sample_timestamps(start: datetime, end: datetime, interval_hours: int) -> l
     return timestamps
 
 
-async def assemble_training_matrix(session: AsyncSession, user_id: int, run: MLModelRun) -> TrainingMatrix:
+async def assemble_panel(session: AsyncSession, user_id: int, run: MLModelRun) -> TrainingPanel:
+    """把整个 `[train_start, val_end]` 区间的特征与标签拼成一块面板。
+
+    **贵的部分全在这里,而且只做一遍**:逐时间点算因子、拉 K 线、拼宽表。
+    训练/测试怎么切是之后 `slice_matrix` 的事——walk-forward 有十几折也
+    只组装一次。
+    """
     if run.val_start < run.train_end:
         raise TrainingDataError(
             "val_start 必须不早于 train_end——验证集不能与训练集在时间上重叠,"
@@ -128,15 +146,55 @@ async def assemble_training_matrix(session: AsyncSession, user_id: int, run: MLM
     combined[_LABEL_COLUMN] = returns.stack()
     combined = combined.dropna()
 
-    feature_names = list(run.feature_factor_names)
-    ts_level = combined.index.get_level_values(0)
-    train_rows = combined[ts_level <= run.train_end]
-    val_rows = combined[(ts_level >= run.val_start) & (ts_level <= run.val_end)]
+    return TrainingPanel(frame=combined, feature_names=list(run.feature_factor_names))
 
+
+def slice_matrix(
+    panel: TrainingPanel,
+    *,
+    train_start: datetime,
+    train_end: datetime,
+    test_start: datetime,
+    test_end: datetime,
+) -> TrainingMatrix:
+    """按四个时间边界从整块面板里切出一折的训练/测试矩阵。
+
+    **纯切片,不碰数据库**——walk-forward 的每一折都调它一次,而昂贵的
+    那部分(逐时间点算因子、拉 K 线、拼宽表)在 `assemble_panel` 里只做
+    一遍。折数从 1 涨到 12,多出来的成本只有 12 次 `fit`,不是 12 遍取数。
+
+    **训练窗口闭区间,测试窗口左开右闭**(`(test_start, test_end]`)。
+    不留隔离带时 `train_end == test_start`,两边都闭的话那一刻的样本会
+    **同时进训练集和测试集**——模型在自己训练过的行上被评估,指标偏乐观。
+    这个重叠只有一个时间点,恰恰因此极难被发现:切分之前的代码就是两边
+    都闭,既有测试没抓到它纯粹是因为采样步长正好跳过了边界那一刻。
+
+    左开还顺带保证相邻两折的测试窗口不重叠,同一段数据不会在汇总时被
+    计入两折。
+    """
+    ts_level = panel.frame.index.get_level_values(0)
+    train_rows = panel.frame[(ts_level >= train_start) & (ts_level <= train_end)]
+    test_rows = panel.frame[(ts_level > test_start) & (ts_level <= test_end)]
     return TrainingMatrix(
-        X_train=train_rows[feature_names],
+        X_train=train_rows[panel.feature_names],
         y_train=train_rows[_LABEL_COLUMN],
-        X_val=val_rows[feature_names],
-        y_val=val_rows[_LABEL_COLUMN],
-        feature_names=feature_names,
+        X_val=test_rows[panel.feature_names],
+        y_val=test_rows[_LABEL_COLUMN],
+        feature_names=panel.feature_names,
+    )
+
+
+async def assemble_training_matrix(
+    session: AsyncSession, user_id: int, run: MLModelRun
+) -> TrainingMatrix:
+    """单折(`walk_forward_folds = 1`)的训练矩阵——保留这个入口是因为
+    它就是切分前的语义,而且 `train_start` 到 `train_end` 是左开的:
+    切分后的等价写法用 `>= train_start`,对第 0 折结果相同。"""
+    panel = await assemble_panel(session, user_id, run)
+    return slice_matrix(
+        panel,
+        train_start=run.train_start,
+        train_end=run.train_end,
+        test_start=run.val_start,
+        test_end=run.val_end,
     )

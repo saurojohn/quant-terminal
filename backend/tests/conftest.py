@@ -14,7 +14,9 @@
 import os
 import subprocess
 from collections.abc import AsyncGenerator, Generator
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -27,6 +29,34 @@ BACKEND_ROOT = Path(__file__).parent.parent
 
 def _test_database_name() -> str:
     return f"{get_settings().postgres_db}_test"
+
+
+#: 测试专用的 Redis 逻辑库号。与 Postgres 侧 `<db>_test` 同一条理由:
+#: 常驻服务(实时行情采集器 `qt-collector`)一直在往 0 号库写
+#: `last_trade:*`/`mark_price:*`,测试往同一批键上写夹具就会被它覆盖 ——
+#: **实测三条用真实 Redis 的测试因此变红,而报错看起来完全像代码问题。**
+#: Redis 默认有 16 个逻辑库,15 号留给测试,不与任何服务重叠。
+TEST_REDIS_DB = 15
+
+
+# **必须改环境变量,不能只改那个缓存单例。** 第一版写的是
+# `object.__setattr__(get_settings(), "redis_db", 15)`,看起来生效(测试里
+# 打印 `redis_url` 确实是 `/15`),但**四个测试文件会调用
+# `get_settings.cache_clear()`**(test_auto_trading_service / test_factor_lookup /
+# test_worker_auto_trading / test_ml_factor_api),清完之后 `Settings()` 从环境
+# 变量重建 —— `REDIS_DB` 没设,于是**悄悄退回 0 号库**,和常驻的行情采集器
+# 撞在同一批键上。
+#
+# 这正好解释了当时那个"每次红的不是同一批"的现象:哪些文件受影响,取决于
+# 收集顺序里哪个 `cache_clear()` 先跑。改成在**任何 Settings 被构造之前**
+# 写进环境变量,重建也就带得上了。
+#
+# **用赋值而不是 `setdefault`。** `setdefault` 意味着"环境里已经有 REDIS_DB
+# 就听它的"—— 而如果哪台机器上恰好有 `REDIS_DB=0`,测试就会不声不响地回到
+# 和常驻服务共用一个库的状态,也就是刚修掉的那个 bug 原样复活。**测试隔离
+# 不该能被环境变量顺手关掉。**
+os.environ["REDIS_DB"] = str(TEST_REDIS_DB)
+get_settings.cache_clear()
 
 
 def _admin_dsn() -> str:
@@ -108,3 +138,48 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
             yield session
         await conn.rollback()
     await engine.dispose()
+
+
+async def seed_last_trade(
+    redis: Any, exchange: str, symbol: str, price: str, *, qty: str = "1"
+) -> None:
+    """往 Redis 里播一条**鲜活的**成交记录,形状与采集器写的完全一致。
+
+    **存在的理由是"假件必须忠于生产"。** 各测试文件原本各写各的,普遍只
+    `hset(key, "price", p)` 一个字段——而生产里 `RealtimeCollector._consume_trades`
+    写的是 exchange/symbol/price/qty/ts/**received_at** 六个字段,
+    `paper_engine._current_price` 正是靠 `received_at` 判断这条行情有多旧、
+    旧了就改用标记价(见 `test_paper_engine.py::TestStalePriceIsNotUsed`)。
+    少了它,测的就是一条生产中不存在的路径:一条永远"没有时间戳"的行情。
+
+    这轮里同一个毛病已经咬过两次(假仓储没有 `session`,采集器漏掉的提交
+    因此永远看不见),所以这次把形状收口到一个地方,而不是在每个调用点
+    各补一句。
+
+    `received_at` 一律是**当下**:生产里它就是本地收到的那一刻,测试要表达的
+    也正是"行情流是活的"。需要构造陈旧数据的用例自己写(那是被测行为本身)。
+    """
+    from app.services.realtime import LAST_TRADE_KEY
+
+    now = datetime.now(UTC)
+    await redis.hset(
+        LAST_TRADE_KEY.format(exchange=exchange, symbol=symbol),
+        mapping={
+            "exchange": exchange, "symbol": symbol, "price": str(price), "qty": qty,
+            "ts": now.isoformat(), "received_at": now.isoformat(),
+        },
+    )
+
+
+async def seed_mark_price(redis: Any, exchange: str, symbol: str, price: str) -> None:
+    """标记价版本的 `seed_last_trade`,理由同上。"""
+    from app.services.realtime import MARK_PRICE_KEY
+
+    now = datetime.now(UTC)
+    await redis.hset(
+        MARK_PRICE_KEY.format(exchange=exchange, symbol=symbol),
+        mapping={
+            "exchange": exchange, "symbol": symbol, "mark_price": str(price),
+            "index_price": "", "ts": now.isoformat(), "received_at": now.isoformat(),
+        },
+    )

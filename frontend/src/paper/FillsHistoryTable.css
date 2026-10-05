@@ -48,3 +48,17 @@
   color: #888;
   font-size: 0.85rem;
 }
+
+/* 表头与导出控件同一行:导出的是"这个表里的东西",挨着放才说得清。 */
+.paper-fills-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.paper-fills-header h3 {
+  margin: 0;
+}

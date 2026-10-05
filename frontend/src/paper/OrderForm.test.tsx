@@ -139,6 +139,62 @@ describe("OrderForm", () => {
     expect(onOrderPlaced).toHaveBeenCalled();
   });
 
+  it("实盘账户点下单先弹二次确认,不直接提交", async () => {
+    const user = userEvent.setup();
+    const placeOrder = vi.spyOn(apiClient, "placePaperOrder");
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OrderForm accountId={9} isLive />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("合约");
+    await user.type(screen.getByLabelText("数量"), "0.1");
+    await waitFor(() => expect(screen.getByRole("button", { name: "下单" })).toBeEnabled());
+
+    await user.click(screen.getByRole("button", { name: "下单" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "确认实盘下单" })).toBeInTheDocument();
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it("实盘账户的二次确认弹窗点确认才真的提交,点取消则放弃", async () => {
+    const user = userEvent.setup();
+    const placeOrder = vi.spyOn(apiClient, "placePaperOrder").mockResolvedValue({
+      accepted: true,
+      order_id: 1,
+      status: "new",
+      fill: null,
+      rejection_code: null,
+      rejection_message: null,
+    } satisfies OrderOut);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OrderForm accountId={9} isLive />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("合约");
+    await user.type(screen.getByLabelText("数量"), "0.1");
+    await waitFor(() => expect(screen.getByRole("button", { name: "下单" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "下单" }));
+    await screen.findByRole("alertdialog", { name: "确认实盘下单" });
+
+    // 先点取消——不该提交,弹窗消失,表单还在。
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(placeOrder).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    // 重新走一遍,这次点确认——才真的提交。
+    await user.click(screen.getByRole("button", { name: "下单" }));
+    await screen.findByRole("alertdialog", { name: "确认实盘下单" });
+    await user.click(screen.getByRole("button", { name: "确认下单" }));
+
+    await waitFor(() => expect(placeOrder).toHaveBeenCalledWith(9, expect.objectContaining({ qty: "0.1" })));
+  });
+
   it("提交被拒绝的订单时展示拒绝原因,不显示成交文案", async () => {
     const user = userEvent.setup();
     vi.spyOn(apiClient, "placePaperOrder").mockResolvedValue({

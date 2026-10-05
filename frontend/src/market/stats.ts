@@ -40,3 +40,19 @@ export function formatCountdown(target: string, now: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }
+
+/** 一组合约的**集合**标识,用作批量查询的 queryKey。
+
+ * **必须与返回顺序无关。** 后端 `list_instruments` 排序里可能有并列
+ * (同一个 symbol 在多家交易所上都有),并列行的先后由堆内物理顺序决定,
+ * 而合约同步走 `on_conflict_do_update` 每次重写全部行——"集合没变、顺序
+ * 变了"是常态。按返回顺序直接拼的话,queryKey 会凭空变成一个新的:
+ * 缓存落空、24h 涨跌与成交额整列清空,而默认排序键正是成交额,整张表会
+ * 先跳成 symbol 序再跳回来。
+ */
+export function instrumentSetKey(refs: { exchange: string; symbol: string }[]): string {
+  return refs
+    .map((r) => `${r.exchange}:${r.symbol}`)
+    .sort()
+    .join(",");
+}

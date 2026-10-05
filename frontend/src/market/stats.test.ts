@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeDailyStats, formatCountdown } from "./stats";
+import { computeDailyStats, formatCountdown, instrumentSetKey } from "./stats";
 import type { Kline } from "./types";
 
 function bar(openTime: string, close: string, quoteVolume: string): Kline {
@@ -77,5 +77,37 @@ describe("formatCountdown", () => {
   it("恰好为 0 时同样是 00:00:00", () => {
     const now = new Date("2026-01-01T00:00:00Z");
     expect(formatCountdown(now.toISOString(), now)).toBe("00:00:00");
+  });
+});
+
+describe("instrumentSetKey", () => {
+  it("**与返回顺序无关** —— 同一组合约,顺序不同也是同一个 key", () => {
+    // 这是它存在的全部理由:后端 `list_instruments` 的排序里有并列
+    // (同一个 symbol 在多家交易所上都有),并列行的先后由堆内物理顺序
+    // 决定,而合约同步每次都会重写全部行。顺序一变就换 queryKey 的话,
+    // 缓存落空,24h 涨跌与成交额整列清空。
+    const a = [
+      { exchange: "gateio", symbol: "BTC/USDT:USDT" },
+      { exchange: "binance", symbol: "BTC/USDT:USDT" },
+      { exchange: "gateio", symbol: "ETH/USDT:USDT" },
+    ];
+    const b = [a[2], a[1], a[0]];
+    expect(instrumentSetKey(a)).toBe(instrumentSetKey(b));
+  });
+
+  it("集合真的变了就是不同的 key", () => {
+    const base = [{ exchange: "gateio", symbol: "BTC/USDT:USDT" }];
+    const more = [...base, { exchange: "gateio", symbol: "ETH/USDT:USDT" }];
+    expect(instrumentSetKey(base)).not.toBe(instrumentSetKey(more));
+  });
+
+  it("同 symbol 不同交易所是两个不同的合约,不能被折叠掉", () => {
+    const one = [{ exchange: "gateio", symbol: "BTC/USDT:USDT" }];
+    const two = [...one, { exchange: "binance", symbol: "BTC/USDT:USDT" }];
+    expect(instrumentSetKey(one)).not.toBe(instrumentSetKey(two));
+  });
+
+  it("空集合是空串,不是崩", () => {
+    expect(instrumentSetKey([])).toBe("");
   });
 });

@@ -36,11 +36,18 @@ def _stop_triggered(order: Order, price: Decimal) -> bool:
     return price <= order.stop_price if order.side is OrderSide.SELL else price >= order.stop_price
 
 
-def _touched(order: Order, price: Decimal) -> bool:
-    """挂着的限价单是否被这一笔价格触及。"""
+def _touched(order: Order, price: Decimal, *, requires_trade_through: bool = False) -> bool:
+    """挂着的限价单是否被这一笔价格触及。
+
+    `requires_trade_through` 的含义与 `matching._touches` 完全一致(两处判据
+    必须同进同退,否则回测与模拟盘会对同一件事给出不同答案):关着是"触及
+    即成交"(假设排在队首且无竞争者),开着要求价格**穿过**挂单价。
+    """
     if order.price is None:
         return False
-    return price <= order.price if order.side is OrderSide.BUY else price >= order.price
+    if order.side is OrderSide.BUY:
+        return price < order.price if requires_trade_through else price <= order.price
+    return price > order.price if requires_trade_through else price >= order.price
 
 
 def _filled(order: Order, spec: InstrumentSpec, price: Decimal, *, is_maker: bool) -> MatchResult:
@@ -60,6 +67,7 @@ def match_order_at_price(
     *,
     slippage: SlippageModel | None = None,
     is_new_order: bool = True,
+    requires_trade_through: bool = False,
 ) -> MatchResult:
     """把一张订单与当前这一笔价格撮合。
 
@@ -83,10 +91,13 @@ def match_order_at_price(
         # 触发后转为限价单,用**同一笔价格**继续判定——与 bar 撮合"触发后
         # 在同一根 bar 内按限价规则处理"是同一个理由:不能凭空再等一笔。
         return _match_limit_at_price(
-            replace(order, order_type=OrderType.LIMIT), spec, price, slip, is_new_order
+            replace(order, order_type=OrderType.LIMIT), spec, price, slip, is_new_order,
+            requires_trade_through,
         )
 
-    return _match_limit_at_price(order, spec, price, slip, is_new_order)
+    return _match_limit_at_price(
+        order, spec, price, slip, is_new_order, requires_trade_through
+    )
 
 
 def _match_limit_at_price(
@@ -95,6 +106,7 @@ def _match_limit_at_price(
     price: Decimal,
     slip: SlippageModel,
     is_new_order: bool,
+    requires_trade_through: bool = False,
 ) -> MatchResult:
     assert order.price is not None  # validate_order 已保证
 
@@ -109,7 +121,7 @@ def _match_limit_at_price(
         fill_price = min(raw, order.price) if order.side is OrderSide.BUY else max(raw, order.price)
         return _filled(order, spec, fill_price, is_maker=False)
 
-    if _touched(order, price):
+    if _touched(order, price, requires_trade_through=requires_trade_through):
         # 挂住后被触及——按挂单价成交,不计滑点(与 bar 撮合的 `_touches` 分支一致)。
         return _filled(order, spec, order.price, is_maker=True)
 

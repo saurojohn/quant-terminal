@@ -126,7 +126,13 @@ async def _open_long_position(
     # `TestStatelessPriceFallback`)——先把最新成交价写进去,开仓才有价可用。
     await real_redis.hset(
         LAST_TRADE_KEY.format(exchange=EXCHANGE, symbol=BTC),
-        mapping={"exchange": EXCHANGE, "symbol": BTC, "price": "60000", "qty": "0.1", "ts": T0.isoformat()},
+        mapping={
+            "exchange": EXCHANGE, "symbol": BTC, "price": "60000", "qty": "0.1",
+            "ts": T0.isoformat(),
+            # `received_at` 必须是"刚刚":`_current_price` 按它判新鲜度,
+            # 陈旧的成交价会被跳过(生产里它恒等于本地收到的那一刻)。
+            "received_at": datetime.now(UTC).isoformat(),
+        },
     )
 
     user = await seed_default_user(session)
@@ -161,7 +167,9 @@ class TestSweepFunding:
             MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=BTC),
             mapping={
                 "exchange": EXCHANGE, "symbol": BTC, "mark_price": "60000", "index_price": "",
-                "ts": T0.isoformat(), "received_at": T0.isoformat(),
+                "ts": T0.isoformat(),
+                # 同 `test_worker_liquidation_sweep.py`:`received_at` 必须是"刚刚"。
+                "received_at": datetime.now(UTC).isoformat(),
             },
         )
         slot = T0.replace(minute=0, second=0, microsecond=0)
@@ -204,7 +212,9 @@ class TestSweepFunding:
             MARK_PRICE_KEY.format(exchange=EXCHANGE, symbol=BTC),
             mapping={
                 "exchange": EXCHANGE, "symbol": BTC, "mark_price": "60000", "index_price": "",
-                "ts": T0.isoformat(), "received_at": T0.isoformat(),
+                "ts": T0.isoformat(),
+                # 同 `test_worker_liquidation_sweep.py`:`received_at` 必须是"刚刚"。
+                "received_at": datetime.now(UTC).isoformat(),
             },
         )
         slot = T0.replace(minute=0, second=0, microsecond=0)

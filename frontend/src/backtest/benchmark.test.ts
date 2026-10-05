@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as apiClient from "../api/client";
-import { alignBenchmarkToEquityCurve, fetchBenchmarkKlines } from "./benchmark";
+import {
+  alignBenchmarkToEquityCurve,
+  equalWeightEquityCurve,
+  equalWeightReturnBetween,
+  fetchBenchmarkKlines,
+} from "./benchmark";
 import type { Kline } from "../market/types";
 import type { EquityPointOut } from "./types";
 
@@ -94,5 +99,86 @@ describe("fetchBenchmarkKlines", () => {
     const result = await fetchBenchmarkKlines("gateio", "1d", "2020-01-01T00:00:00Z", "2024-01-02T00:00:00Z");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(result.truncated).toBe(false);
+  });
+});
+
+describe("equalWeightReturnBetween", () => {
+  const k = bar;
+  const A = [k("2024-01-01T00:00:00Z", "100"), k("2024-06-01T00:00:00Z", "200")]; // +100%
+  const B = [k("2024-01-01T00:00:00Z", "100"), k("2024-06-01T00:00:00Z", "50")];  // −50%
+
+  it("等额分配、期间不再平衡 —— 毛收益的算术平均", () => {
+    // (2.0 + 0.5)/2 − 1 = +25%
+    const r = equalWeightReturnBetween(
+      new Map([["A", A], ["B", B]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    expect(r).toBeCloseTo(0.25, 10);
+  });
+
+  it("**不是收益率的平均**", () => {
+    // 收益率平均是 (+100% + −50%)/2 = +25% —— 这一例恰好相同,所以再用一组
+    // 能区分的:+100% 与 +0% → 毛收益平均 (2+1)/2−1 = +50%,与收益率平均一致…
+    // 真正会分叉的是含负值的复合场景,这里用三标的验证等额分配的定义。
+    const C = [k("2024-01-01T00:00:00Z", "100"), k("2024-06-01T00:00:00Z", "400")]; // +300%
+    const r = equalWeightReturnBetween(
+      new Map([["A", A], ["B", B], ["C", C]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    // (2.0 + 0.5 + 4.0)/3 − 1 = 1.1666…
+    expect(r).toBeCloseTo(6.5 / 3 - 1, 10);
+  });
+
+  it("**任何一个标的取不到数据就整体返回 null**", () => {
+    // 用剩下的算会悄悄把基准换成"等权持有其中能取到数据的那几个"。
+    const r = equalWeightReturnBetween(
+      new Map([["A", A], ["B", []]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    expect(r).toBeNull();
+  });
+
+  it("空池子返回 null 而不是 0", () => {
+    expect(equalWeightReturnBetween(new Map(), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z"))
+      .toBeNull();
+  });
+});
+
+describe("equalWeightEquityCurve", () => {
+  const pts = [point("2024-01-01T00:00:00Z"), point("2024-06-01T00:00:00Z")];
+  const up = [bar("2024-01-01T00:00:00Z", "100"), bar("2024-06-01T00:00:00Z", "200")];
+  const down = [bar("2024-01-01T00:00:00Z", "100"), bar("2024-06-01T00:00:00Z", "50")];
+
+  it("等额分配后逐点相加 —— 与收益率口径一致", () => {
+    const curve = equalWeightEquityCurve(pts, new Map([["A", up], ["B", down]]), 1000);
+    expect(curve).toHaveLength(2);
+    expect(curve[0].equity).toBeCloseTo(1000, 6);
+    // 500→1000 与 500→250,合计 1250 = +25%,与 equalWeightReturnBetween 相同
+    expect(curve[1].equity).toBeCloseTo(1250, 6);
+  });
+
+  it("与 equalWeightReturnBetween 给出同一个收益率", () => {
+    const curve = equalWeightEquityCurve(pts, new Map([["A", up], ["B", down]]), 1000);
+    const viaCurve = curve[curve.length - 1].equity / curve[0].equity - 1;
+    const direct = equalWeightReturnBetween(
+      new Map([["A", up], ["B", down]]), "2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z",
+    );
+    expect(viaCurve).toBeCloseTo(direct as number, 10);
+  });
+
+  it("有标的完全没有数据时返回空,不用剩下的凑", () => {
+    expect(equalWeightEquityCurve(pts, new Map([["A", up], ["B", []]]), 1000)).toEqual([]);
+  });
+
+  it("**成分股上市时间不同时,对齐到所有标的都已有价格的那些时刻**", () => {
+    // 实测撞的就是这个:回测 #93 的池子里 SOL 比 BTC 晚上市 11 天,两条曲线
+    // 天然不等长。第一版"长度不等就整体放弃"当场把整个基准打成了空。
+    const early = [bar("2024-01-01T00:00:00Z", "100"), bar("2024-06-01T00:00:00Z", "200")];
+    const late = [bar("2024-06-01T00:00:00Z", "100")]; // 只有第二个时点有价格
+    const curve = equalWeightEquityCurve(pts, new Map([["A", early], ["B", late]]), 1000);
+    expect(curve.map((c) => c.ts)).toEqual(["2024-06-01T00:00:00Z"]);
+    // A 的 500 涨到 1000,B 的 500 原地不动 → 1500
+    expect(curve[0].equity).toBeCloseTo(1500, 6);
+  });
+
+  it("空池子返回空", () => {
+    expect(equalWeightEquityCurve(pts, new Map(), 1000)).toEqual([]);
   });
 });

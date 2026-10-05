@@ -74,3 +74,46 @@ export function toAttributionBars(attribution: AttributionOut): AttributionBar[]
     },
   ];
 }
+
+/** 这次回测**真正模拟过**的区间,以及它与请求区间差多少。
+ *
+ * **为什么不能只显示请求区间。** 库里的 K 线历史往往比合约的上市时间短得多
+ * (实测:BTC 上市 2019-09-08,最早的 1h bar 是 2025-06-15)。请求 2024-01-01
+ * 起的回测会照跑,权益曲线却从 2025-06-15 才开始——总收益/年化/夏普全部是按
+ * **实际跑过的那一段**算的,而界面上此前**根本不显示任何区间**,读的人只能
+ * 拿自己填过的那个日期去理解那几个数字。
+ *
+ * 显示"实际"而不是"请求",和后端把 `liquidation_fee_rate` 的响应改成回实际
+ * 生效值是同一条道理:报告系统真正做了什么,不是它被要求做什么。
+ */
+export interface SimulatedPeriod {
+  actualStart: string;
+  actualEnd: string;
+  /** 请求区间的头部有多少没被模拟;完全吻合时为 0。 */
+  missingHeadDays: number;
+  /** 差得够大、值得在界面上并排显示请求区间时为 true。 */
+  differs: boolean;
+}
+
+const MS_PER_DAY = 24 * 3600 * 1000;
+
+export function simulatedPeriod(
+  points: EquityPointOut[],
+  requestedStart: string,
+  // 容差与后端 `services/coverage.py` 的一天一致:最后一根 bar 天然早于请求
+  // 终点,交易所对"上市时刻"的定义也本就有几小时出入,差这么点不值得标红。
+  toleranceDays = 1,
+): SimulatedPeriod | null {
+  if (points.length === 0) return null;
+  const actualStart = points[0].ts;
+  const actualEnd = points[points.length - 1].ts;
+  const missingMs = Date.parse(actualStart) - Date.parse(requestedStart);
+  // 负数(实际起点早于请求起点)不该发生,但真发生时也不该显示成负的天数。
+  const missingHeadDays = Math.max(0, missingMs / MS_PER_DAY);
+  return {
+    actualStart,
+    actualEnd,
+    missingHeadDays,
+    differs: missingHeadDays > toleranceDays,
+  };
+}

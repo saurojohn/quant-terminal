@@ -1,0 +1,110 @@
+.mlsweep {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.mlsweep-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.mlsweep-header h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.mlsweep-progress {
+  color: #888;
+  font-size: 0.74rem;
+  font-weight: 400;
+}
+
+.mlsweep-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #888;
+  font-size: 0.76rem;
+}
+
+.mlsweep-sort select {
+  font-size: 0.76rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid #3a3a3a;
+  background: #1c1c1c;
+  color: #ddd;
+}
+
+.mlsweep-status,
+.mlsweep-hint {
+  margin: 0;
+  color: #888;
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+
+.mlsweep-status--error {
+  color: #f87171;
+}
+
+/* 「差异不到 5%」——不是错误,是一条会改变结论的提示。 */
+.mlsweep-flat {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 5px;
+  background: #1a1a12;
+  border: 1px solid #3a3a2a;
+  color: #d8d8b0;
+  font-size: 0.76rem;
+  line-height: 1.7;
+}
+
+.mlsweep-table-wrap {
+  overflow-x: auto;
+}
+
+.mlsweep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.mlsweep-table th,
+.mlsweep-table td {
+  text-align: right;
+  padding: 0.28rem 0.55rem;
+  border-bottom: 1px solid #222;
+}
+
+.mlsweep-table thead th {
+  color: #888;
+  font-weight: 500;
+}
+
+.mlsweep-param {
+  text-align: left !important;
+  color: #ccc;
+}
+
+/* 当前排序列高亮——一眼看出这张表是按什么排的。 */
+.mlsweep-active {
+  color: #e6e6e6;
+  background: #171717;
+}
+
+.mlsweep-best td {
+  background: #14261a;
+}
+
+.mlsweep-failed {
+  color: #f87171;
+}

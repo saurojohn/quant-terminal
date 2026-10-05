@@ -14,11 +14,14 @@ from app.domain.market_data import FundingRate, Kline, OpenInterestPoint
 from app.factors.base import cross_sectional_rank
 from app.factors.library import (
     RSI,
+    CrossSectionalMomentum,
+    Drawdown,
     FundingRateFactor,
     Momentum,
     OpenInterestChange,
     PriceVolumeDivergence,
     Volatility,
+    VolatilityRegime,
     VolumeRatio,
 )
 from app.factors.panel import Panel, build_panel
@@ -317,3 +320,77 @@ class TestRegistry:
     def test_max_lookback_is_the_largest_registered_lookback(self) -> None:
         largest = max(f.lookback for f in list_factors())
         assert max_lookback() == largest
+
+
+class TestCrossSectionalMomentum:
+    """横截面动量:回答"它比同期其他币强多少",不是"它自己涨了多少"。
+    市场普涨时绝对动量几乎所有标的同号,对"选哪几个"提供不了区分度。"""
+
+    def test_market_wide_move_is_removed(self) -> None:
+        """三个标的分别涨 10%/20%/30%——绝对动量全为正,但截面 z-score 必须
+        有正有负(均值被减掉)。这正是它与 `Momentum` 的本质区别。"""
+        panel = panel_from_closes({
+            "A/USDT:USDT": [100.0] * 20 + [110.0],
+            "B/USDT:USDT": [100.0] * 20 + [120.0],
+            "C/USDT:USDT": [100.0] * 20 + [130.0],
+        })
+
+        result = CrossSectionalMomentum(lookback=20).compute(panel)
+
+        assert result["A/USDT:USDT"] < 0
+        assert math.isclose(result["B/USDT:USDT"], 0.0, abs_tol=1e-9)
+        assert result["C/USDT:USDT"] > 0
+        # 绝对动量对照:三个都是正的,毫无区分度。
+        absolute = Momentum(lookback=20).compute(panel)
+        assert all(absolute[s] > 0 for s in absolute.index)
+
+    def test_identical_returns_give_zero_not_nan(self) -> None:
+        """全部标的涨幅一致时"相对强弱"没有信息量——返回 0(真实结论:
+        跟大家一样),不是 NaN(会让这些标的被下游整体丢弃)。"""
+        panel = panel_from_closes({
+            "A/USDT:USDT": [100.0] * 20 + [110.0],
+            "B/USDT:USDT": [100.0] * 20 + [110.0],
+        })
+        result = CrossSectionalMomentum(lookback=20).compute(panel)
+        assert all(v == 0.0 for v in result)
+
+
+class TestVolatilityRegime:
+    def test_greater_than_one_when_volatility_expands(self) -> None:
+        # 前 55 根平静(±0.1),最后 5 根剧烈(±5)
+        closes = [100.0 + (0.1 if i % 2 else -0.1) for i in range(56)]
+        closes += [100.0 + (5.0 if i % 2 else -5.0) for i in range(5)]
+        panel = panel_from_closes({BTC: closes})
+
+        result = VolatilityRegime(short_window=5, long_window=60).compute(panel)
+
+        assert result[BTC] > 1.0
+
+    def test_lookback_is_the_long_window(self) -> None:
+        """数据够不够由长窗口决定——短窗口够了但长窗口不够时结果没有意义。"""
+        assert VolatilityRegime(short_window=5, long_window=60).lookback == 60
+
+
+class TestDrawdown:
+    def test_zero_at_a_new_high(self) -> None:
+        panel = panel_from_closes({BTC: [100.0 + i for i in range(21)]})  # 一路新高
+        result = Drawdown(lookback=20).compute(panel)
+        assert math.isclose(result[BTC], 0.0)
+
+    def test_negative_after_falling_from_the_peak(self) -> None:
+        closes = [100.0] * 10 + [200.0] + [150.0] * 10  # 峰值 200,现价 150
+        panel = panel_from_closes({BTC: closes})
+        result = Drawdown(lookback=20).compute(panel)
+        assert math.isclose(result[BTC], 150.0 / 200.0 - 1.0)
+
+    def test_distinguishes_round_trip_from_flat(self) -> None:
+        """动量看不出的区别:先涨后跌回原地 vs 一路横盘,累计收益都是 0,
+        但回撤天差地别。"""
+        round_trip = panel_from_closes({BTC: [100.0] * 5 + [200.0] + [100.0] * 15})
+        flat = panel_from_closes({BTC: [100.0] * 21})
+
+        assert Drawdown(lookback=20).compute(round_trip)[BTC] < -0.4
+        assert math.isclose(Drawdown(lookback=20).compute(flat)[BTC], 0.0)
+        # 动量对照:两者都是 0,区分不出来。
+        assert math.isclose(Momentum(lookback=20).compute(round_trip)[BTC], 0.0)
+        assert math.isclose(Momentum(lookback=20).compute(flat)[BTC], 0.0)

@@ -7,7 +7,26 @@ export interface OrderFormState {
   orderType: OrderType;
   qty: string;
   price: string;
+  stopPrice: string;
   reduceOnly: boolean;
+}
+
+/** 触发价类订单——下单时必须给 `stop_price`。 */
+const TRIGGER_ORDER_TYPES: ReadonlySet<OrderType> = new Set([
+  "stop_market",
+  "stop_limit",
+  "take_profit",
+]);
+
+/** 触发后按限价挂出的订单——除触发价外还要给限价。 */
+const LIMIT_PRICED_ORDER_TYPES: ReadonlySet<OrderType> = new Set(["limit", "stop_limit"]);
+
+export function needsTriggerPrice(orderType: OrderType): boolean {
+  return TRIGGER_ORDER_TYPES.has(orderType);
+}
+
+export function needsLimitPrice(orderType: OrderType): boolean {
+  return LIMIT_PRICED_ORDER_TYPES.has(orderType);
 }
 
 export function emptyOrderFormState(): OrderFormState {
@@ -18,6 +37,7 @@ export function emptyOrderFormState(): OrderFormState {
     orderType: "market",
     qty: "",
     price: "",
+    stopPrice: "",
     reduceOnly: false,
   };
 }
@@ -35,10 +55,20 @@ export function validateOrderForm(state: OrderFormState): Record<string, string>
     errors.qty = "必须为正数";
   }
 
-  if (state.orderType === "limit") {
+  if (needsLimitPrice(state.orderType)) {
     const price = Number(state.price);
     if (state.price.trim() === "" || !Number.isFinite(price) || price <= 0) {
       errors.price = "限价单必须填写限价";
+    }
+  }
+
+  // 条件单没有触发价是无意义的——后端适配器层也会在发出任何网络请求之前
+  // 拒绝(`UnsupportedOrderTypeError`),这里提前拦住只是为了不让用户白跑
+  // 一次请求。
+  if (needsTriggerPrice(state.orderType)) {
+    const stopPrice = Number(state.stopPrice);
+    if (state.stopPrice.trim() === "" || !Number.isFinite(stopPrice) || stopPrice <= 0) {
+      errors.stopPrice = "条件单必须填写触发价";
     }
   }
 
@@ -57,8 +87,11 @@ export function buildOrderRequest(state: OrderFormState): OrderCreate {
     qty: state.qty,
     reduce_only: state.reduceOnly,
   };
-  if (state.orderType === "limit" && state.price.trim() !== "") {
+  if (needsLimitPrice(state.orderType) && state.price.trim() !== "") {
     body.price = state.price;
+  }
+  if (needsTriggerPrice(state.orderType) && state.stopPrice.trim() !== "") {
+    body.stop_price = state.stopPrice;
   }
   return body;
 }

@@ -36,6 +36,8 @@ export interface ScreenerRequest {
   members?: InstrumentRef[] | null;
   ts?: string | null;
   interval: string;
+  /** 筛选表达式;非空时后端忽略 conditions/logic。 */
+  expression?: string | null;
   conditions: ScreenerCondition[];
   logic: "and" | "or";
   sort?: ScreenerSort | null;

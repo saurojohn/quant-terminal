@@ -278,6 +278,64 @@ def compare_across_exchanges(
     return divergences, stats
 
 
+def resolve_outliers_against(
+    outliers: Sequence[Finding],
+    klines: Sequence[Kline],
+    reference: Sequence[Kline],
+    *, tolerance: float = 0.005,
+) -> tuple[list[Finding], list[Finding]]:
+    """用另一家交易所把"待审阅"的离群点判成**真实行情**还是**数据错误**。
+
+    **这一步此前是空缺的,而做它所需要的数据早就在手上了。** 交叉验证和离群
+    检测是同一条命令里的两件事,却互不说话:报告一边写着"跨所价差中位
+    0.006%",一边写着"待审阅 14 条"。而这两句放在一起就能得出结论——同一
+    根 bar 在另一家也这么走,那就是行情;只有这一家这么走,那才是数据错误。
+
+    **一个报告如果对自己能判定的事说"请人工判断",人就会开始不看它。**
+    实测:BTC/ETH 一共 14 条离群候选,拿 binance 逐条对照,**14 条全部**在
+    两家一致(最大差 0.08 个百分点),其中 5 个时刻在 BTC 和 ETH 上同时出现
+    ——是全市场级别的行情。零条数据错误。
+
+    Args:
+        tolerance: 两家的这根收益率相差多少以内算"一致"。默认 0.5 个百分点。
+
+    Returns:
+        (已确认为真实行情的, 仍然存疑的)。存疑包含两种:另一家在那个时刻
+        没有数据(无从判断),以及两家确实不一致(**这才是真正的候选错误**)。
+    """
+    by_time = {k.open_time: k for k in klines}
+    prev_by_time: dict[datetime, Kline] = {
+        cur.open_time: prev for prev, cur in itertools.pairwise(klines)
+    }
+    ref_by_time = {k.open_time: k for k in reference}
+    ref_prev: dict[datetime, Kline] = {
+        cur.open_time: prev for prev, cur in itertools.pairwise(reference)
+    }
+
+    confirmed: list[Finding] = []
+    unresolved: list[Finding] = []
+    for finding in outliers:
+        at = finding.at
+        if at is None:
+            unresolved.append(finding)
+            continue
+        here, here_prev = by_time.get(at), prev_by_time.get(at)
+        there, there_prev = ref_by_time.get(at), ref_prev.get(at)
+        if (
+            here is None or here_prev is None or here_prev.close <= 0
+            or there is None or there_prev is None or there_prev.close <= 0
+        ):
+            unresolved.append(finding)
+            continue
+        here_return = float((here.close - here_prev.close) / here_prev.close)
+        there_return = float((there.close - there_prev.close) / there_prev.close)
+        if abs(here_return - there_return) <= tolerance:
+            confirmed.append(finding)
+        else:
+            unresolved.append(finding)
+    return confirmed, unresolved
+
+
 @dataclass
 class SeriesQuality:
     """单个合约 × 单个周期的质量结论。"""
@@ -289,6 +347,11 @@ class SeriesQuality:
     last_bar: datetime | None
     gaps: list[Gap] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+
+    confirmed_by_reference: int = 0
+    """有多少条离群候选被另一家交易所确认为**真实行情**,已从 `findings`
+    里摘掉。单独记着数量,是为了让报告能说"14 条已交叉确认"而不是默默变少
+    ——统计项凭空消失比留着更让人不放心。"""
 
     @property
     def missing_bars(self) -> int:
@@ -377,8 +440,15 @@ class QualityReport:
                 lines.append(f"      ✗ [{finding.category}] {finding.at:%Y-%m-%d %H:%M} {finding.message}")
             if len(series.errors) > 5:
                 lines.append(f"      …… 另有 {len(series.errors) - 5} 条错误")
+            if series.confirmed_by_reference:
+                lines.append(
+                    f"      离群候选 {series.confirmed_by_reference} 条已用另一家"
+                    "交易所确认为**真实行情**(同一根 bar 两家走势一致)"
+                )
             if series.warnings:
-                lines.append(f"      待审阅 {len(series.warnings)} 条(统计离群,未必是错误)")
+                lines.append(
+                    f"      待审阅 {len(series.warnings)} 条(统计离群,未必是错误)"
+                )
 
         if self.cross_exchange:
             lines += ["", "跨交易所交叉验证:"]

@@ -1,0 +1,150 @@
+.recon-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.recon-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.recon-header h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* 未处理的条数。红色而不是琥珀色:这不是「留意一下」,是「你的成交流水
+   现在是不完整的」。 */
+.recon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: #7f1d1d;
+  color: #fecaca;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.recon-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #888;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.recon-status {
+  margin: 0;
+  color: #888;
+  font-size: 0.8rem;
+}
+
+.recon-status--error {
+  color: #f87171;
+}
+
+.recon-explainer {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 5px;
+  background: #1a1212;
+  border: 1px solid #3a2a2a;
+  color: #d8b0b0;
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+
+.recon-table-wrap {
+  overflow-x: auto;
+}
+
+.recon-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.recon-table th,
+.recon-table td {
+  text-align: right;
+  padding: 0.32rem 0.6rem;
+  border-bottom: 1px solid #222;
+}
+
+.recon-table thead th {
+  color: #888;
+  font-weight: 500;
+}
+
+.recon-symbol {
+  text-align: left !important;
+  color: #bbb;
+}
+
+.recon-delta {
+  color: #f87171;
+  font-weight: 600;
+}
+
+.recon-row--open td {
+  background: #1a1212;
+}
+
+.recon-action {
+  text-align: left !important;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.recon-action input {
+  min-width: 12rem;
+  font-size: 0.76rem;
+  padding: 0.22rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid #3a3a3a;
+  background: #141414;
+  color: #ddd;
+}
+
+.recon-action button {
+  font-size: 0.76rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid #3a3a3a;
+  background: #1c1c1c;
+  color: #ddd;
+  cursor: pointer;
+}
+
+.recon-action button:hover:not(:disabled) {
+  border-color: #5a5a5a;
+}
+
+.recon-action button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.recon-resolved {
+  color: #888;
+  white-space: normal;
+}
+
+.recon-error {
+  color: #f87171;
+}

@@ -12,6 +12,7 @@
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -25,7 +26,7 @@ from app.domain.enums import ContractType, InstrumentStatus, MarginModel
 from app.domain.instruments import Instrument
 from app.domain.market_data import FundingRate
 from app.services.paper_driver import PaperTradingDriver, last_settlement_slot
-from app.services.realtime import MARK_PRICE_CHANNEL, TRADE_CHANNEL
+from app.services.realtime import mark_price_channel, trade_channel
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 BTC = "BTC/USDT:USDT"
@@ -113,7 +114,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "gateio", "symbol": BTC, "mark_price": "60000", "ts": T0.isoformat()})
-        await driver._handle_market_message(MARK_PRICE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(mark_price_channel(), payload, engine.watched_pairs())
 
         assert engine.mark_calls == [(BTC, Decimal(60000), T0)]
         assert engine.trade_calls == []
@@ -123,7 +124,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "gateio", "symbol": BTC, "price": "60050", "qty": "1", "ts": T0.isoformat()})
-        await driver._handle_market_message(TRADE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(trade_channel(), payload, engine.watched_pairs())
 
         assert engine.trade_calls == [(BTC, Decimal(60050), T0)]
 
@@ -134,7 +135,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "gateio", "symbol": ETH, "mark_price": "3000", "ts": T0.isoformat()})
-        await driver._handle_market_message(MARK_PRICE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(mark_price_channel(), payload, engine.watched_pairs())
 
         assert engine.mark_calls == []
 
@@ -144,7 +145,7 @@ class TestHandleMarketMessage:
         driver = PaperTradingDriver(engine, redis=object(), adapter=object())  # type: ignore[arg-type]
 
         payload = json.dumps({"exchange": "binance", "symbol": BTC, "mark_price": "60000", "ts": T0.isoformat()})
-        await driver._handle_market_message(MARK_PRICE_CHANNEL, payload, engine.watched_pairs())
+        await driver._handle_market_message(mark_price_channel(), payload, engine.watched_pairs())
 
         assert engine.mark_calls == []
 
@@ -164,7 +165,7 @@ class TestHandleMarketMessage:
         ).encode()
         with pytest.raises(TypeError, match="decode_responses"):
             await driver._handle_market_message(
-                MARK_PRICE_CHANNEL.encode(), raw_bytes, engine.watched_pairs()  # type: ignore[arg-type]
+                mark_price_channel().encode(), raw_bytes, engine.watched_pairs()  # type: ignore[arg-type]
             )
 
 
@@ -264,26 +265,67 @@ async def real_redis() -> Any:
     await client.aclose()
 
 
+async def _until(
+    condition: Callable[[], bool],
+    *,
+    publish: Callable[[], Awaitable[Any]] | None = None,
+    timeout: float = 10.0,
+    poll: float = 0.02,
+) -> None:
+    """轮询到 `condition()` 为真;每轮可选地重发一次消息。
+
+    **超时给到 10 秒是刻意的宽松。** 它不是"期望要等这么久",而是"慢到这个
+    程度一定是真出问题了"——正常情况下第一两轮就返回。把它压到接近实测耗时
+    (比如 0.5 秒)等于把负载波动重新变成假失败,那正是这个改动要消除的东西。
+    """
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        if publish is not None:
+            await publish()
+        await asyncio.sleep(poll)
+        if condition():
+            return
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError(f"等待 {timeout}s 后条件仍未成立")
+
+
 class TestRealRedisWiring:
     """真正订阅、真正收广播——`market_stream` 那条 WS 已经用同样的理由
     (`test_market_ws.py`)做过一次真机验证,这里是模拟盘驱动那一份。
     """
 
     async def test_a_published_mark_price_reaches_the_engine(self, real_redis: Any) -> None:
+        """**不用固定时长的 sleep 等,轮询到条件成立为止。**
+
+        这条测试原先是 `sleep(0.2)` 等订阅建立、`sleep(0.3)` 等消息投递。
+        实测在机器有负载时(后台跑着实时行情采集容器,整套测试耗时从 98s
+        涨到 198s)这两个窗口就不够了,断言拿到空的 `mark_calls` —— 而失败
+        信息看起来完全像"消息没送到引擎"这个功能缺陷。
+
+        固定 sleep 在快的机器上浪费时间、在慢的机器上不够用,两头都不对;
+        轮询到条件成立(带一个宽松的总超时)才是既快又稳的写法。
+        """
         engine = FakeEngine(watched=frozenset({("gateio", BTC)}))
         driver = PaperTradingDriver(engine, redis=real_redis, adapter=object())  # type: ignore[arg-type]
         stop = asyncio.Event()
 
         run_task = asyncio.create_task(driver.run(stop))
-        await asyncio.sleep(0.2)  # 给订阅一点时间真正建立
-
         payload = json.dumps(
             {"exchange": "gateio", "symbol": BTC, "mark_price": "61234.5", "ts": T0.isoformat()}
         )
-        await real_redis.publish(MARK_PRICE_CHANNEL, payload)
-        await asyncio.sleep(0.3)
+        try:
+            # 订阅建立之前发出去的消息会被丢掉(pub/sub 没有回放),所以这里
+            # 反复发,直到引擎确实收到为止 —— 而不是赌一次"应该已经订上了"。
+            await _until(lambda: bool(engine.mark_calls), publish=lambda: real_redis.publish(
+                mark_price_channel(), payload
+            ))
+        finally:
+            stop.set()
+            await run_task
 
-        stop.set()
-        await run_task
-
-        assert engine.mark_calls == [(BTC, Decimal("61234.5"), T0)]
+        # **断言必须容忍重复。** 上面为了不赌"订阅已经建好"而反复发同一条消息,
+        # 订阅一旦建立,还没来得及被条件判断拦下的那几条会一起送达 —— 收到
+        # 两条一模一样的消息是这个写法的正常结果,不是缺陷。要验的是"送达的
+        # 内容对不对",不是"恰好送达一条"。
+        assert engine.mark_calls, "引擎一条标记价都没收到"
+        assert set(engine.mark_calls) == {(BTC, Decimal("61234.5"), T0)}

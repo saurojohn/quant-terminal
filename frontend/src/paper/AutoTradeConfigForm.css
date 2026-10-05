@@ -33,6 +33,13 @@
   line-height: 1.4;
 }
 
+.auto-trade-form-warning--live {
+  background: rgba(248, 113, 113, 0.08);
+  border-color: var(--accent-red);
+  color: var(--accent-red);
+  font-weight: 600;
+}
+
 .auto-trade-form-kill-switch {
   background: #200808;
   border: 1px solid #6b1515;
@@ -203,4 +210,19 @@
 
 .auto-trade-form-run-row--error td {
   color: #f87171;
+}
+
+/* 「全池最高分为负」——模型预测所有标的都要跌,但 top-N 仍然排出了满仓组合。
+   这是一条事实提示,不是错误,所以用琥珀色而不是红色。 */
+.auto-trade-form-run-warning {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 3px;
+  background: #3a2f14;
+  border: 1px solid #6b5520;
+  color: #e8c66a;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  cursor: help;
 }

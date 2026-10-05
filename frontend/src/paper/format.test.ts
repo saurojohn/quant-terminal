@@ -36,8 +36,16 @@ describe("money", () => {
 });
 
 describe("marginRatioLevel", () => {
-  it("is safe when there is no position (null ratio)", () => {
-    expect(marginRatioLevel(null)).toBe("safe");
+  it("拿不到保证金率时是 unknown,不是 safe", () => {
+    // **这条改过。** 原来返回 "safe" —— 那意味着一个拿不到保证金率的账户
+    // 卡片会永远显示安全色:不是少了一条信息,而是在积极地告诉用户
+    // "一切正常"。实盘账户在补上这个字段之前正是这种状态,比没有这张
+    // 卡片更糟。
+    expect(marginRatioLevel(null)).toBe("unknown");
+  });
+
+  it("解析不出数字时也是 unknown", () => {
+    expect(marginRatioLevel("abc")).toBe("unknown");
   });
 
   it("is safe below the danger threshold", () => {

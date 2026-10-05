@@ -1,0 +1,84 @@
+.emergency-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #3a2a2a;
+  border-radius: 6px;
+}
+
+.emergency-controls h3 {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #d99;
+}
+
+.emergency-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.emergency-controls button {
+  font-family: inherit;
+  font-size: 0.8rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+/* 可逆动作:边框色,不抢眼。 */
+.emergency-stop {
+  background: none;
+  border: 1px solid #78350f;
+  color: #fbbf24;
+}
+
+/* 不可逆动作:更重的红,但未确认前仍是边框态——实心红留给"确认"那一步,
+   让最后一击在视觉上明显不同于打开确认。 */
+.emergency-close {
+  background: none;
+  border: 1px solid #7f1d1d;
+  color: #f87171;
+}
+
+.emergency-close--confirm {
+  background: #7f1d1d;
+  border-color: #b91c1c;
+  color: #fff;
+  font-weight: 600;
+}
+
+.emergency-cancel {
+  background: none;
+  border: 1px solid #333;
+  color: #bbb;
+}
+
+.emergency-hint {
+  color: #777;
+  font-size: 0.72rem;
+}
+
+.emergency-hint--danger {
+  color: #c88;
+}
+
+.emergency-note {
+  margin: 0;
+  color: #bbb;
+  font-size: 0.76rem;
+  line-height: 1.7;
+}
+
+.emergency-note--error {
+  color: #f87171;
+}
+
+.emergency-failed {
+  margin: 0.3rem 0 0;
+  padding-left: 1.1rem;
+  color: #f87171;
+  font-size: 0.74rem;
+}

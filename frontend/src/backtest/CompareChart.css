@@ -1,0 +1,34 @@
+.backtest-compare-chart {
+  width: 100%;
+}
+
+.backtest-compare-legend {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.8rem;
+  color: #bbb;
+  margin-bottom: 0.4rem;
+}
+
+.backtest-compare-legend span {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.backtest-compare-legend i {
+  width: 0.75rem;
+  height: 0.2rem;
+  border-radius: 1px;
+}
+
+.backtest-compare-hint {
+  color: #888;
+  font-size: 0.75rem;
+  margin: 0.4rem 0 0;
+}
+
+.backtest-compare-empty {
+  color: #888;
+  padding: 1rem;
+}

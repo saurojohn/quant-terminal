@@ -1,22 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRefetchOnBecomingVisible, useVisiblePolling } from "../shell/usePanelVisibility";
 import { fetchPaperFills } from "../api/client";
 import { num } from "./format";
+import { FillsExportButton } from "./FillsExportButton";
+import { QueryStatus } from "../shell/QueryStatus";
 import "./FillsHistoryTable.css";
 
 export function FillsHistoryTable({ accountId }: { accountId: number }) {
   const fillsQuery = useQuery({
     queryKey: ["paper-fills", accountId],
     queryFn: () => fetchPaperFills(accountId),
-    refetchInterval: 10_000,
-    refetchIntervalInBackground: true,
+    ...useVisiblePolling(10_000),
   });
+  useRefetchOnBecomingVisible(fillsQuery.refetch);
 
   const fills = fillsQuery.data ?? [];
 
   return (
     <section className="paper-fills-table" data-testid="paper-fills-table">
-      <h3>成交历史</h3>
-      {fillsQuery.isLoading && <p className="paper-fills-status">加载中…</p>}
+      <div className="paper-fills-header">
+        <h3>成交历史</h3>
+        <FillsExportButton accountId={accountId} />
+      </div>
+      <QueryStatus query={fillsQuery} noun="成交历史" staleAfterMs={35000} />
       {fills.length === 0 && !fillsQuery.isLoading && <p className="paper-fills-status">暂无成交</p>}
       {fills.length > 0 && (
         <table>

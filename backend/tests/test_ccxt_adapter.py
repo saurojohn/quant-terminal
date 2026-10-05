@@ -9,7 +9,9 @@ tests/fixtures/gate_markets.json —— 那是从 Gate.io 实际拉取后录制�
 横跨 7 个数量级,funding_interval 含 8h / 4h / 1h 三种。
 """
 
+import asyncio
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -79,28 +81,52 @@ class FakeExchange:
         self.calls.append(("fetch_market_leverage_tiers", (symbol,)))
         return self._tiers
 
+    # 第五个参数是 CCXT 的 `params`——适配器用它传窗口右端 `until`
+    # (见 `_until_params`)。记进 calls 里,好让测试断言"没给 until 时
+    # 传的是空字典",而不是一个值为 None 的键。
     async def fetch_ohlcv(
-        self, symbol: str, timeframe: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        timeframe: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[list[Any]]:
-        self.calls.append(("fetch_ohlcv", (symbol, timeframe, since, limit)))
+        self.calls.append(("fetch_ohlcv", (symbol, timeframe, since, limit, params)))
         return self._ohlcv
 
     async def fetch_mark_ohlcv(
-        self, symbol: str, timeframe: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        timeframe: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[list[Any]]:
-        self.calls.append(("fetch_mark_ohlcv", (symbol, timeframe, since, limit)))
+        self.calls.append(("fetch_mark_ohlcv", (symbol, timeframe, since, limit, params)))
         return self._mark_ohlcv
 
     async def fetch_funding_rate_history(
-        self, symbol: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        self.calls.append(("fetch_funding_rate_history", (symbol, since, limit)))
+        self.calls.append(("fetch_funding_rate_history", (symbol, since, limit, params)))
         return self._funding
 
     async def fetch_open_interest_history(
-        self, symbol: str, timeframe: str, since: int | None, limit: int | None
+        self,
+        symbol: str,
+        timeframe: str,
+        since: int | None,
+        limit: int | None,
+        params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        self.calls.append(("fetch_open_interest_history", (symbol, timeframe, since, limit)))
+        self.calls.append(
+            ("fetch_open_interest_history", (symbol, timeframe, since, limit, params))
+        )
         return self._open_interest
 
     async def close(self) -> None:
@@ -418,3 +444,191 @@ class TestClose:
         adapter = CcxtAdapter("gate", exchange=exchange)
         await adapter.close()
         assert exchange.closed is True
+
+
+class TestUntilPassthrough:
+    """窗口右端 `until` → CCXT 的 `params`(功能:回填窗口收窄)。
+
+    这个参数存在的唯一理由见 `app/services/backfill.py`:有的交易所在区间
+    宽于单次上限时返回**最新**一段而不是最旧一段,分页会静默跳过历史。
+    """
+
+    async def test_no_until_sends_an_empty_params_dict_not_a_none_value(self) -> None:
+        """**不能传 `{"until": None}`。** 那个键会被原样拼进查询串,部分
+        交易所遇到值为 null 的参数直接报错——而这条路径是所有交易所、所有
+        回填的默认路径,炸了就是全盘炸。"""
+        exchange = FakeExchange()
+        adapter = CcxtAdapter("gate", exchange=exchange)
+        await adapter.fetch_instruments()
+
+        await adapter.fetch_klines("BTC/USDT:USDT", "1h")
+
+        _, args = next(c for c in exchange.calls if c[0] == "fetch_ohlcv")
+        assert args[-1] == {}, f"没给 until 时不该出现任何键,实际 {args[-1]}"
+
+    async def test_until_is_converted_to_milliseconds(self) -> None:
+        exchange = FakeExchange()
+        adapter = CcxtAdapter("gate", exchange=exchange)
+        await adapter.fetch_instruments()
+        moment = datetime(2026, 8, 16, tzinfo=UTC)
+
+        await adapter.fetch_klines("BTC/USDT:USDT", "1h", until=moment)
+
+        _, args = next(c for c in exchange.calls if c[0] == "fetch_ohlcv")
+        assert args[-1] == {"until": int(moment.timestamp() * 1000)}
+
+    async def test_every_history_endpoint_accepts_it(self) -> None:
+        """四个历史端点都要能接受右端——回填不知道哪一个会碰上"返回最新
+        一段"的交易所,协议层统一提供比逐个特判可靠。"""
+        exchange = FakeExchange()
+        adapter = CcxtAdapter("gate", exchange=exchange)
+        await adapter.fetch_instruments()
+        moment = datetime(2026, 8, 16, tzinfo=UTC)
+        expected = {"until": int(moment.timestamp() * 1000)}
+
+        await adapter.fetch_klines("BTC/USDT:USDT", "1h", until=moment)
+        await adapter.fetch_mark_price_klines("BTC/USDT:USDT", "1h", until=moment)
+        await adapter.fetch_funding_history("BTC/USDT:USDT", until=moment)
+        await adapter.fetch_open_interest_history("BTC/USDT:USDT", "1h", until=moment)
+
+        for name in (
+            "fetch_ohlcv",
+            "fetch_mark_ohlcv",
+            "fetch_funding_rate_history",
+            "fetch_open_interest_history",
+        ):
+            _, args = next(c for c in exchange.calls if c[0] == name)
+            assert args[-1] == expected, name
+
+
+class TestPositionMarginRatio:
+    """持仓保证金率的取值与推导。
+
+    **在此之前 `LiveTradingEngine` 把这个字段硬编码成 None**,而前端的
+    `marginRatioLevel(null)` 返回 "safe" —— 实盘账户的保证金率永远显示
+    安全色。那不是"少了一条信息",是在积极地告诉用户一切正常。
+    """
+
+    def _row(self, **overrides: object) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "symbol": "BTC/USDT:USDT", "side": "long", "contracts": 1,
+            "entryPrice": 60000, "leverage": 3, "unrealizedPnl": 0,
+            "markPrice": 60000, "liquidationPrice": 40000,
+        }
+        row.update(overrides)
+        return row
+
+    async def _adapter(self) -> CcxtAdapter:
+        adapter = CcxtAdapter("gate", exchange=FakeExchange())
+        await adapter.fetch_instruments()
+        return adapter
+
+    async def test_uses_the_exchange_reported_value_when_present(self) -> None:
+        """Binance / OKX / Bybit 都直接给 `marginRatio`——有就用,不自己算。"""
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(self._row(marginRatio=0.42))
+        assert position.margin_ratio == Decimal("0.42")
+
+    async def test_derives_it_for_gateio_which_reports_none(self) -> None:
+        """**Gate.io 是本项目的主交易所,而它把 `marginRatio` 硬编码成 None**
+        (实测 ccxt 源码)。但 `maintenanceMargin` 与 `collateral` 都给,
+        按定义算即可——与 `app/engine/account.py::margin_ratio` 同一条公式。
+        """
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(
+            self._row(marginRatio=None, maintenanceMargin=300, collateral=1000)
+        )
+        assert position.margin_ratio == Decimal("0.3")
+        assert position.maintenance_margin == Decimal(300)
+
+    async def test_reported_value_wins_over_the_derivation(self) -> None:
+        """交易所自己算的更权威——它知道自己的档位/优惠/组合保证金规则。"""
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(
+            self._row(marginRatio=0.9, maintenanceMargin=300, collateral=1000)
+        )
+        assert position.margin_ratio == Decimal("0.9")
+
+    async def test_missing_ingredients_yield_none_not_zero(self) -> None:
+        """**0 会被下游读成"离强平极远",是所有取值里最危险的一个误读。**"""
+        adapter = await self._adapter()
+        assert adapter._to_exchange_position(self._row()).margin_ratio is None
+        assert (
+            adapter._to_exchange_position(self._row(maintenanceMargin=300)).margin_ratio is None
+        )
+        assert adapter._to_exchange_position(self._row(collateral=1000)).margin_ratio is None
+
+    async def test_non_positive_collateral_yields_none(self) -> None:
+        """权益非正时"比率"没有意义(除零或符号翻转)——与内核那个函数
+        在权益非正时返回 None 是同一个判断。"""
+        adapter = await self._adapter()
+        position = adapter._to_exchange_position(
+            self._row(maintenanceMargin=300, collateral=0)
+        )
+        assert position.margin_ratio is None
+
+
+class TestFanInSurfacesADeadSubscription:
+    """`_fan_in`:所有订阅任务死掉时必须**立刻**上抛,不能挂在队列上。
+
+    **这是本项目实测中所有"行情流永久死亡"的根因。** 早先的写法是
+
+        while True:
+            done = [t for t in tasks if t.done()]   # 只在这里检查
+            if done:
+                await done[0]
+            yield await queue.get()                 # 阻塞在这里
+
+    那道检查只有在**取到一个元素之后**才会再跑一次。而各合约的订阅共用一条
+    WebSocket,超时会让它们一起炸——队列从此再无新元素,`queue.get()` 永久
+    阻塞,检查到不了,异常抛不上去,`RealtimeCollector._supervise` 那个
+    "永不放弃"的重连循环压根不知道出了事。
+
+    实测形态:采集进程 Up 数十小时、容器健康检查绿(它看的是另一条还活着的
+    流),而 K 线流已经死了 35 小时,日志里只留下一句
+    `Future exception was never retrieved`——那正是 pump 的异常没有任何人
+    取走的证据。这个会话里发生了四次。
+
+    **这条用例必须带超时**:修复前它的失败形态不是断言不成立,是永远挂住。
+    """
+
+    async def test_all_pumps_dying_raises_instead_of_hanging(self) -> None:
+        adapter = CcxtAdapter("gate", exchange=FakeExchange())
+
+        async def dies_before_producing_anything() -> list[int]:
+            # 先让出控制权:消费者因此已经阻塞在 `queue.get()` 上,之后才死。
+            # 这正是生产里的顺序,也是旧写法唯一漏掉的那条路径。
+            await asyncio.sleep(0)
+            raise ConnectionError("订阅断开")
+
+        async def drain() -> None:
+            async for _ in adapter._fan_in([dies_before_producing_anything] * 3):
+                pass
+
+        with pytest.raises(ConnectionError, match="订阅断开"):
+            await asyncio.wait_for(drain(), timeout=2.0)
+
+    async def test_a_healthy_stream_still_yields(self) -> None:
+        """**反向那一半:不能把"检测死亡"做成"什么都收不到"。**
+
+        修复动的是取元素这条主路径,必须证明正常情况下它照样出数据。
+        """
+        adapter = CcxtAdapter("gate", exchange=FakeExchange())
+        produced = [1, 2, 3]
+
+        async def produce_then_idle() -> list[int]:
+            if produced:
+                return [produced.pop(0)]
+            await asyncio.sleep(3600)  # 之后安静地挂着,不死也不产出
+            return []
+
+        received: list[int] = []
+
+        async def take_three() -> None:
+            async for item in adapter._fan_in([produce_then_idle]):
+                received.append(item)
+                if len(received) == 3:
+                    return
+
+        await asyncio.wait_for(take_three(), timeout=2.0)
+        assert received == [1, 2, 3]

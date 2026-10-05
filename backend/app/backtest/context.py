@@ -18,7 +18,7 @@
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -26,7 +26,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 import numpy.typing as npt
 
+from app.domain.enums import OrderSide, OrderType, TimeInForce
 from app.domain.market_data import Kline
+from app.domain.periods import bucket_of
 from app.engine.account import (
     Account,
     available_margin,
@@ -45,8 +47,47 @@ from app.engine.spec import InstrumentSpec
 if TYPE_CHECKING:
     from app.backtest.rebalancer import RebalancePlan
 
-FIELDS = ("open", "high", "low", "close", "volume")
+FIELDS = ("open", "high", "low", "close", "volume", "quote_volume")
+"""`quote_volume` 是**计价货币**成交额(USDT),`volume` 是标的数量。
+
+两个都留着不是冗余:滑点的冲击成本要拿"这根 bar 吸收了多少钱"跟订单的
+名义价值比,用 `volume × 收盘价` 凑出来的近似在长下影线那种 bar 上能差
+出几成——而这个数正是用来判断"我这一单相对这根 bar 有多大"的。
+"""
 Field = str
+
+
+@dataclass(frozen=True)
+class _Buckets:
+    """一个面板按某个周期切出来的桶边界。
+
+    `seq[i]` 是第 i 根 bar 属于第几个桶(从 0 起,随时间递增);
+    `starts[b]` 是第 b 个桶的起始下标,`starts[b + 1]`(或面板长度)是它的
+    结束下标。只依赖 open_times,与取值无关。
+    """
+
+    seq: npt.NDArray[np.int64]
+    starts: npt.NDArray[np.int64]
+    keys: list[tuple[int, ...]]
+    """每个桶的 `bucket_of` 原值,用来和 `bucket_of(now)` 比。"""
+
+    @classmethod
+    def build(cls, open_times: Sequence[datetime], period: str) -> "_Buckets":
+        seq = np.empty(len(open_times), dtype=np.int64)
+        starts: list[int] = []
+        keys: list[tuple[int, ...]] = []
+        previous: tuple[int, ...] | None = None
+        for i, ts in enumerate(open_times):
+            key = bucket_of(ts, period)
+            if key != previous:
+                starts.append(i)
+                keys.append(key)
+                previous = key
+            seq[i] = len(starts) - 1
+        return cls(seq=seq, starts=np.array(starts, dtype=np.int64), keys=keys)
+
+    def end_of(self, bucket: int, length: int) -> int:
+        return int(self.starts[bucket + 1]) if bucket + 1 < len(self.starts) else length
 
 
 class LookaheadError(LookupError):
@@ -69,13 +110,30 @@ class SymbolPanel:
     open_times: list[datetime]
     columns: Mapping[str, npt.NDArray[np.float64]]
 
+    _bucket_cache: dict[str, "_Buckets"] = field(default_factory=dict, compare=False, repr=False)
+    """周期 → 分桶索引的缓存。**缓存的是"每根 bar 属于第几个桶"这件纯粹的
+    重新贴标签,不含任何取值**——所以它既不可能泄露未来,也不随游标变化,
+    算一次就够。
+
+    这个缓存不是可有可无的优化:没有它,`resampled` 每根 bar 都要对窗口里
+    每一根重算一次 `bucket_of`,而 `bucket_of` 要走 `datetime.timestamp()`。
+    实测一次一年 × 20 标的的回测,光这一项就是 **102 秒**(周线 180 秒)。
+    """
+
+    def buckets(self, period: str) -> "_Buckets":
+        cached = self._bucket_cache.get(period)
+        if cached is None:
+            cached = _Buckets.build(self.open_times, period)
+            self._bucket_cache[period] = cached
+        return cached
+
     @classmethod
     def from_klines(cls, bars: Sequence[Kline]) -> "SymbolPanel":
         ordered = sorted(bars, key=lambda b: b.open_time)
         columns: dict[str, npt.NDArray[np.float64]] = {}
-        for field in FIELDS:
-            values = [getattr(bar, field) for bar in ordered]
-            columns[field] = np.array(
+        for name in FIELDS:
+            values = [getattr(bar, name) for bar in ordered]
+            columns[name] = np.array(
                 [float(v) if v is not None else np.nan for v in values], dtype=np.float64
             )
         return cls(open_times=[b.open_time for b in ordered], columns=columns)
@@ -130,6 +188,75 @@ class HistoryView:
         start = max(0, cursor - lookback)
         return _readonly(panel.columns[field][start:cursor])
 
+    def resampled(
+        self,
+        symbol: str,
+        period: str,
+        field: Field = "close",
+        lookback: int = 1,
+    ) -> npt.NDArray[np.float64]:
+        """把可见的基础周期 bar 聚成 `period` 周期,返回最近 `lookback` 个
+        **已完成**桶的 `field` 值,按时间升序。
+
+        **多周期不是靠再读一份数据实现的,是从已经截断过的窗口聚出来的。**
+        这不是图省事:再从数据库读一份日线,就要另建一套时间轴、另推一组
+        游标,而"日线游标推早了一格"是一条全新的、和现有防线无关的未来函数
+        路径。从 `[:cursor]` 这个已经防住的窗口聚合,则**在结构上不可能**
+        看到未来——聚合是它的纯函数。
+
+        **只返回已完成的桶。** 判据是 `bucket_of(now)`:属于当前这个桶的 bar
+        全部丢掉。一个走到一半的日线桶,它的 high/low/close 会在这一天里
+        反复变(repaint),按它算出来的信号可以在同一天内翻来覆去——而回测
+        里这种信号看起来还挺好,因为它悄悄用上了当天后面的走势。
+
+        这个判据是精确的、不损失新鲜度:一天最后一根 1h bar 收在次日 00:00,
+        `bucket_of` 那一刻已经落到新的一天,所以刚过完的那一天当场就可见。
+
+        聚合方式:`open` 取首、`close` 取尾、`high` 取最大、`low` 取最小、
+        `volume`/`quote_volume` 求和。
+
+        **按时间戳分桶,不按根数切。** 每 24 根算一天在有数据缺口时会整段
+        错位,而且错得没有任何提示——那正是加密永续数据里常有的情形。
+        """
+        if field not in FIELDS:
+            raise KeyError(f"未知字段 {field!r},可用:{FIELDS}")
+        if lookback <= 0:
+            raise ValueError(f"lookback 必须为正,收到 {lookback}")
+
+        panel = self._panels.get(symbol)
+        if panel is None:
+            return _readonly(np.empty(0, dtype=np.float64))
+        cursor = self._cursors.get(symbol, 0)
+        if cursor > len(panel):
+            raise LookaheadError(
+                f"{symbol} 的游标 {cursor} 超出面板长度 {len(panel)} —— 引擎内部错误"
+            )
+
+        if cursor == 0:
+            return _readonly(np.empty(0, dtype=np.float64))
+
+        current = bucket_of(self._now, period)
+        column = panel.columns[field]
+        buckets = panel.buckets(period)
+
+        # 最后一个可见的桶。它如果就是 `now` 所在的那个桶,说明还没走完,
+        # 往前退一个——**只需退一次**:桶随下标递增,当前桶一定是末尾那一个。
+        last = int(buckets.seq[cursor - 1])
+        if buckets.keys[last] == current:
+            last -= 1
+
+        first = max(0, last - lookback + 1)
+        values: list[float] = []
+        for b in range(first, last + 1):
+            start = int(buckets.starts[b])
+            # 截到游标为止 —— 落在游标之后的 bar 一根都不能进聚合。
+            end = min(buckets.end_of(b, len(panel)), cursor)
+            if start >= end:
+                continue
+            values.append(_aggregate(field, column[start:end]))
+
+        return _readonly(np.array(values, dtype=np.float64))
+
     def available(self, symbol: str) -> int:
         """该标的到当前时刻为止可见的 bar 根数。策略据此判断预热是否够。"""
         return self._cursors.get(symbol, 0)
@@ -137,6 +264,26 @@ class HistoryView:
     @property
     def now(self) -> datetime:
         return self._now
+
+
+def _aggregate(field: Field, values: npt.NDArray[np.float64]) -> float:
+    """把一个桶里的若干根基础 bar 聚成一个值。`values` 按时间升序。
+
+    全是 NaN(整个桶都缺数据)时返回 NaN——不往前借上一个桶的值填,那会
+    凭空造出一根实际不存在的 bar。
+    """
+    valid = ~np.isnan(values)
+    if not valid.any():
+        return float("nan")
+    if field == "open":
+        return float(values[valid][0])
+    if field == "close":
+        return float(values[valid][-1])
+    if field == "high":
+        return float(np.nanmax(values))
+    if field == "low":
+        return float(np.nanmin(values))
+    return float(np.nansum(values))   # volume / quote_volume
 
 
 def _readonly(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
@@ -313,8 +460,98 @@ class Context:
         self._orders.append(built)
         return built
 
+    def limit_order(
+        self, symbol: str, qty: Decimal, price: Decimal, *, post_only: bool = True
+    ) -> Order | None:
+        """按**带符号数量**下一张限价单(正=买入,负=卖出)。
+
+        **在这个方法之前,策略根本下不出限价单** —— `order()` 只构造市价单,
+        撮合内核里那整条 LIMIT/POST_ONLY 分支从公开 API 完全够不着。
+
+        `post_only=True` 是默认:下限价单的动机通常就是拿 maker 费率(Gate.io
+        的 maker 是**返佣**),而一张能立即成交的限价单会变成吃单,费率反号。
+        宁可被拒、这一轮不交易,也不要拿着"我在赚返佣"的以为去付吃单费。
+
+        与 `order()` 一样,订单进待成交队列,不会在本根成交。**能不能挂住
+        等成交由 `BacktestConfig.limit_resting_bars` 决定**——默认 0 表示
+        下一根开盘价上不能成交就撤掉。
+        """
+        if qty == 0:
+            return None
+        built = Order(
+            symbol=symbol,
+            side=OrderSide.BUY if qty > 0 else OrderSide.SELL,
+            order_type=OrderType.LIMIT,
+            qty=abs(qty),
+            price=price,
+            time_in_force=TimeInForce.POST_ONLY if post_only else TimeInForce.GTC,
+        )
+        self._orders.append(built)
+        return built
+
+    def stop_order(
+        self, symbol: str, qty: Decimal, stop_price: Decimal, *, reduce_only: bool = True
+    ) -> Order | None:
+        """止损单:价格朝**不利**方向穿过 `stop_price` 时触发,按市价成交。
+
+        **在这个方法之前,策略根本下不出条件单。** 撮合内核里的触发逻辑、
+        跳空处理(`_stop_fill_price`:跳空时按开盘价而不是触发价成交)、以及
+        实盘适配器把三种条件单映射到交易所触发价字段的那一整套,全都建好也
+        测过了,却没有任何公开入口够得着。
+
+        **这补的是一个真实的风控缺口:内置策略的调仓间隔是 4h 到 1w,期间
+        一个走反的仓位没有任何手段被切掉。** 账户级的回撤熔断是事后的,而且
+        它明确不平仓——只阻止下一次调仓。
+
+        `reduce_only` 默认 **True**,这不是保守起见:一张保护多头的止损卖单,
+        如果它保护的仓位已经被调仓平掉、而它自己还挂着,触发时会开出一个
+        **裸空头**——策略从没打算持有的仓位,而且是在价格已经跌破止损价的
+        时候开的。默认 False 等于把这个事故设成默认行为。引擎在成交那一刻
+        重新校验(见 `_reduce_only_blocked`),仓位没了就作废。
+
+        与其它下单方法一样,订单进待成交队列,不会在本根成交;**条件单默认
+        一直挂到被触发或失效**(`BacktestConfig.stop_resting_bars`)。
+        """
+        return self._conditional(symbol, qty, stop_price, OrderType.STOP_MARKET, reduce_only)
+
+    def take_profit_order(
+        self, symbol: str, qty: Decimal, stop_price: Decimal, *, reduce_only: bool = True
+    ) -> Order | None:
+        """止盈单:价格朝**有利**方向穿过 `stop_price` 时触发,按市价成交。
+
+        方向语义与 `stop_order` 相反,这也正是实盘那边要用
+        `takeProfitPrice` 而不是通用 `triggerPrice` 的原因——后者把方向留给
+        交易所按 side 猜,而各家猜法不一致。
+        """
+        return self._conditional(symbol, qty, stop_price, OrderType.TAKE_PROFIT, reduce_only)
+
+    def _conditional(
+        self,
+        symbol: str,
+        qty: Decimal,
+        stop_price: Decimal,
+        order_type: OrderType,
+        reduce_only: bool,
+    ) -> Order | None:
+        if qty == 0:
+            return None
+        built = Order(
+            symbol=symbol,
+            side=OrderSide.BUY if qty > 0 else OrderSide.SELL,
+            order_type=order_type,
+            qty=abs(qty),
+            stop_price=stop_price,
+            reduce_only=reduce_only,
+        )
+        self._orders.append(built)
+        return built
+
     def set_target_weights(
-        self, weights: Mapping[str, Decimal], *, leverage: Decimal = Decimal(1)
+        self,
+        weights: Mapping[str, Decimal],
+        *,
+        leverage: Decimal = Decimal(1),
+        maker_offset_bps: Decimal | None = None,
     ) -> "RebalancePlan":
         """按目标权重调仓(DESIGN.md §5.2)。订单同样进待成交队列,T+1 成交。
 
@@ -327,11 +564,17 @@ class Context:
         返回完整的 `RebalancePlan`:哪些目标没达成、被缩减了多少,都在里面。
         调用方**应当把它留档**——执行约束扭曲了组合而不自知,是回测结论
         失真的常见来源。
+
+        `maker_offset_bps` 见 `plan_rebalance`:给了值就改下 post-only 挂单,
+        省下 taker 与 maker 的费差,代价是可能不成交。要让挂单真的有机会
+        成交,还得把 `BacktestConfig.limit_resting_bars` 设成大于 0——否则
+        挂单在下一根开盘价上不成交就被撤掉了。
         """
         from app.backtest.rebalancer import plan_rebalance
 
         plan = plan_rebalance(
-            weights, self._account, self._specs, self._marks, leverage=leverage
+            weights, self._account, self._specs, self._marks,
+            leverage=leverage, maker_offset_bps=maker_offset_bps,
         )
         for order in plan.orders:
             self._orders.append(order)

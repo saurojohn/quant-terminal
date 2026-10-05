@@ -49,6 +49,15 @@
 @media (max-width: 860px) {
   .shell-sidebar {
     width: 100%;
+    /* **没有这一条,整页会横向溢出 32px。** 本项目没有全局 border-box
+       reset(只有 `#root` 单独设了),`width: 100%` 加上左右各 1rem 的
+       padding 就比视口宽出 2rem——`overflow-x: auto` 管的是自己内部的
+       内容,管不住自己这个盒子本身比父容器宽。
+
+       没有改成全局 reset:实测把 `*{box-sizing:border-box}` 加上去,
+       模拟盘那一页有 108 个元素的位置会变。整套布局是按 content-box
+       调出来的,为了修一处 padding 去动全局盒模型不划算。 */
+    box-sizing: border-box;
     flex-direction: row;
     align-items: center;
     gap: 1rem;

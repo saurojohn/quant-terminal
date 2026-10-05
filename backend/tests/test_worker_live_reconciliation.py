@@ -399,6 +399,50 @@ class TestFillBackfill:
         assert fill_row.qty == Decimal(1)  # BUY → 正数
         assert fill_row.fee == Decimal("2.25")
 
+    async def test_recovers_an_older_fill_the_cursor_would_have_skipped_past(
+        self, db_session: AsyncSession
+    ) -> None:
+        """WS 漏了较早的一笔 A,却记下了同一合约更晚的一笔 B。游标若直接取 B
+        的时间,A 之后每一轮都拉不到,本地成交流水永久缺一笔。"""
+
+        class SinceRespectingAdapter(FakeReconciliationAdapter):
+            async def fetch_my_trades(
+                self, symbol: str, since: datetime | None = None
+            ) -> list[ExchangeFill]:
+                trades = await super().fetch_my_trades(symbol, since)
+                return [t for t in trades if since is None or t.ts >= since]
+
+        account = await _seed_live_account(db_session)
+        instrument_id = await _seed_instrument(db_session)
+        await _seed_order(
+            db_session, account_id=account.id, instrument_id=instrument_id,
+            status=OrderStatus.FILLED, client_order_id="co-1", exchange_order_id="ex-1",
+        )
+        missed = ExchangeFill(
+            exchange_fill_id="fill-A", exchange_order_id="ex-1", symbol=SYMBOL,
+            side=OrderSide.BUY, qty=Decimal(1), price=Decimal(50000),
+            fee=Decimal(1), is_maker=False, ts=T0,
+        )
+        later = ExchangeFill(
+            exchange_fill_id="fill-B", exchange_order_id="ex-1", symbol=SYMBOL,
+            side=OrderSide.BUY, qty=Decimal(1), price=Decimal(50010),
+            fee=Decimal(1), is_maker=False, ts=T0 + timedelta(minutes=5),
+        )
+        # 先只有 B 被记下(模拟 WS 只收到了 B)。
+        first = SinceRespectingAdapter(trades_by_symbol={SYMBOL: [later]})
+        await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(first)  # type: ignore[arg-type]
+        )
+        # 之后交易所的成交历史里 A 与 B 都在。
+        second = SinceRespectingAdapter(trades_by_symbol={SYMBOL: [missed, later]})
+        stats = await _sweep_live_reconciliation(
+            db_session, make_adapter=_make_adapter_factory(second)  # type: ignore[arg-type]
+        )
+
+        assert stats["fills_recorded"] == 1, "A 必须被补回来,B 已经有了不能重复"
+        recorded = {f.exchange_fill_id for f, _ in await TradingRepository(db_session).list_fills(account.id)}
+        assert recorded == {"fill-A", "fill-B"}
+
     async def test_does_not_duplicate_a_fill_already_recorded(self, db_session: AsyncSession) -> None:
         account = await _seed_live_account(db_session)
         instrument_id = await _seed_instrument(db_session)

@@ -197,7 +197,12 @@ def _from_ccxt_order_status(raw_status: str) -> OrderStatus:
     return _CCXT_ORDER_STATUS.get(raw_status, OrderStatus.NEW)
 
 
+
 class CcxtAdapter:
+    _exchange_client_order_id_prefix: str | None = None
+    """交易所替我们的 client order id 补的前缀(回报里原样带着)。默认没有;
+    Gate.io 要求 `t-`,见 `GateioAdapter` 与 `_local_client_order_id`。"""
+
     """实现 ExchangeAdapter 协议的 CCXT 通用后端。"""
 
     def __init__(
@@ -846,7 +851,7 @@ class CcxtAdapter:
             lambda: self._exchange.fetch_orders(symbol, None, 50), self._retry_policy
         )
         for row in rows:
-            if row.get("clientOrderId") == client_order_id:
+            if self._local_client_order_id(row.get("clientOrderId")) == client_order_id:
                 return self._to_order_ack(symbol, row)
         return None
 
@@ -860,8 +865,28 @@ class CcxtAdapter:
             # (本文件模块文档字符串已反复确认这类字段的单位),换算成标的数量。
             filled_qty=to_decimal(raw.get("filled") or 0) * contract_size,
             average_price=to_decimal(average) if average is not None else None,
-            client_order_id=raw.get("clientOrderId"),
+            client_order_id=self._local_client_order_id(raw.get("clientOrderId")),
         )
+
+    def _local_client_order_id(self, raw_client_order_id: Any) -> str | None:
+        """把交易所回报里的 client order id 还原成我们提交时用的那一个。
+
+        **Gate.io 会在我们的 id 前面补 `t-`**(ccxt `gate.createOrder` 对不以
+        't' 开头的 id 一律补前缀,回报里的 `text` 也原样带着它)。不还原的话,
+        本地存的 `client_order_id` 永远对不上交易所回报的那个——幂等确认路径
+        (`fetch_order_by_client_id`)查不到自己刚提交的订单,WS 推送与对账也
+        认不出它,`SUBMITTING` 的订单 5 分钟后会被误判成"提交失败"。
+
+        以 `t-` 开头的 id 是调用方自己带来的前缀(ccxt 不会再补),无法与我们
+        补的区分——所以 Gate.io 上不要使用以 `t-` 开头的自定义 id。
+        """
+        if raw_client_order_id is None:
+            return None
+        client_order_id = str(raw_client_order_id)
+        prefix = self._exchange_client_order_id_prefix
+        if prefix is not None and client_order_id.startswith(prefix):
+            return client_order_id[len(prefix):]
+        return client_order_id
 
     # ------------------------------------------------------------------
     # 实时成交监听 + 对账兜底(实盘 Phase 3)

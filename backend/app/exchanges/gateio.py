@@ -69,6 +69,8 @@ class GateioAdapter(CcxtAdapter):
     规格与保证金档位的解析。
     """
 
+    _exchange_client_order_id_prefix = "t-"
+
     def __init__(self, *, retry_policy: RetryPolicy | None = None, exchange: Any = None) -> None:
         super().__init__("gate", retry_policy=retry_policy, exchange=exchange)
         # 对外用稳定短名,不暴露 CCXT 的内部 id。
@@ -134,14 +136,14 @@ class GateioAdapter(CcxtAdapter):
             lambda: self._exchange.fetch_open_orders(symbol, None, 50, params), self._retry_policy
         )
         for row in open_rows:
-            if row.get("clientOrderId") == client_order_id:
+            if self._local_client_order_id(row.get("clientOrderId")) == client_order_id:
                 return self._to_order_ack(symbol, row)
 
         closed_rows = await with_retry(
             lambda: self._exchange.fetch_closed_orders(symbol, None, 50, params), self._retry_policy
         )
         for row in closed_rows:
-            if row.get("clientOrderId") == client_order_id:
+            if self._local_client_order_id(row.get("clientOrderId")) == client_order_id:
                 return self._to_order_ack(symbol, row)
         return None
 

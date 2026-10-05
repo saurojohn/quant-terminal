@@ -627,3 +627,64 @@ class TestConditionalOrders:
         params = fake.create_order_calls[0]["params"]
         assert "stopLossPrice" not in params
         assert "takeProfitPrice" not in params
+
+
+class TestGateioClientOrderIdPrefix:
+    """Gate.io 会在我们的 client order id 前补 `t-`(ccxt `gate.createOrder`),
+    回报里的 `text` 带着它。不还原,幂等确认路径查不到自己刚提交的订单。"""
+
+    async def test_lookup_matches_an_order_the_exchange_returned_with_the_t_prefix(self) -> None:
+        adapter, fake = await make_gateio_adapter()
+        fake._fetch_open_orders_response = [
+            {"id": "1", "clientOrderId": "t-other-order", "status": "open", "filled": "0"},
+            {"id": "123456789", "clientOrderId": "t-co-abc", "status": "open", "filled": "0", "average": None},
+        ]
+
+        ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
+
+        assert ack is not None
+        assert ack.exchange_order_id == "123456789"
+
+    async def test_lookup_finds_a_prefixed_order_among_closed_orders(self) -> None:
+        adapter, fake = await make_gateio_adapter()
+        fake._fetch_open_orders_response = []
+        fake._fetch_closed_orders_response = [
+            {"id": "42", "clientOrderId": "t-co-abc", "status": "closed", "filled": "100", "average": "60000"},
+        ]
+
+        ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
+
+        assert ack is not None and ack.exchange_order_id == "42"
+
+    async def test_acks_carry_the_client_order_id_we_submitted(self) -> None:
+        """WS 推送与对账用 `ack.client_order_id` 去本地找订单行,必须是提交时的那个。"""
+        adapter, fake = await make_gateio_adapter()
+        fake._create_order_response = {**GATE_ORDER_RESPONSE, "clientOrderId": "t-co-abc"}
+
+        ack = await adapter.place_order(
+            "BTC/USDT:USDT", OrderSide.BUY, OrderType.MARKET, Decimal(1), client_order_id="co-abc"
+        )
+
+        assert ack.client_order_id == "co-abc"
+
+    async def test_other_exchanges_ids_are_left_untouched(self) -> None:
+        adapter, fake = await make_binance_adapter()
+        fake._create_order_response = {**GATE_ORDER_RESPONSE, "clientOrderId": "t-co-abc", "filled": "1"}
+
+        ack = await adapter.place_order(
+            "BTC/USDT:USDT", OrderSide.BUY, OrderType.MARKET, Decimal(1), client_order_id="t-co-abc"
+        )
+
+        assert ack.client_order_id == "t-co-abc"
+
+
+def test_generated_client_order_ids_fit_gateios_28_character_limit() -> None:
+    """ccxt 对超过 28 个字符的 id 直接抛 `BadRequest`,`place_order` 会把它当
+    业务性错误标成 `REJECTED`——32 位 hex 会让每一笔自动生成 id 的订单都被拒。"""
+    from app.services.live_engine import new_client_order_id
+
+    ids = {new_client_order_id() for _ in range(100)}
+
+    assert len(ids) == 100, "必须仍然足够随机"
+    assert all(len(i) <= 28 for i in ids)
+    assert all(not i.startswith("t") for i in ids), "以 t 开头会让 ccxt 不补前缀,还原逻辑对不上"

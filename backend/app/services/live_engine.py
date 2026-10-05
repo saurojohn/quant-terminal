@@ -64,6 +64,18 @@ from app.services.realtime import LAST_TRADE_KEY, MARK_PRICE_KEY
 logger = logging.getLogger(__name__)
 
 
+CLIENT_ORDER_ID_LENGTH = 28
+"""自动生成的 client order id 长度。**不能用完整的 32 位 hex。** Gate.io(主交易所)
+要求自定义 id 不超过 28 个字符(不含它补的 `t-` 前缀),ccxt 对更长的直接抛
+`BadRequest`——那是业务性错误,`place_order` 会把订单标成 `REJECTED`,于是每一笔
+自动生成 id 的订单都会被拒。其它三家的上限都不低于 32,28 位 hex(112 位随机)
+对它们同样足够唯一。"""
+
+
+def new_client_order_id() -> str:
+    return uuid4().hex[:CLIENT_ORDER_ID_LENGTH]
+
+
 class LiveAccountMisconfiguredError(ValueError):
     """账户不是实盘账户,或还没有配置交易所凭据——正常操作流程不会撞到
     (创建实盘账户与存凭据是同一次请求的一部分,见 `app/api/live_
@@ -452,7 +464,7 @@ class LiveTradingEngine:
 
         rounded_qty = self.adapter.round_qty(symbol, qty)
         rounded_price = self.adapter.round_price(symbol, price) if price is not None else None
-        resolved_client_order_id = client_order_id or uuid4().hex
+        resolved_client_order_id = client_order_id or new_client_order_id()
 
         domain_order = DomainOrder(
             symbol=symbol, side=side, order_type=order_type, qty=rounded_qty, price=rounded_price,

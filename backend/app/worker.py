@@ -811,7 +811,13 @@ async def _reconcile_account(
         instrument = instruments.get(instrument_id)
         if instrument is None:
             continue
-        since = await trading_repo.latest_fill_ts(account_id, instrument_id)
+        latest_fill = await trading_repo.latest_fill_ts(account_id, instrument_id)
+        # **游标要往回退一段,不能直接用最新成交时间。** 本地最新成交时间是 WS
+        # 监听和这条对账路径共同推进的:监听漏了较早的一笔(断线、或成交先于
+        # 订单 id 落库而被跳过),随后又记下了同一合约更晚的一笔,游标就越过了
+        # 那笔缺失的成交——之后每一轮都从它后面开始拉,永远补不回来。成交靠
+        # `exchange_fill_id` 唯一约束幂等去重,多拉一段重叠区间只是多读几行。
+        since = None if latest_fill is None else latest_fill - _FILL_BACKFILL_OVERLAP
         try:
             fills = await adapter.fetch_my_trades(instrument.symbol, since=since)
         except Exception:
@@ -995,6 +1001,9 @@ _SUBMITTING_GIVE_UP_AFTER = timedelta(minutes=5)
 判 `REJECTED` 而不是 `SUBMISSION_UNKNOWN`:后者的语义是"提交结果不确定,
 需要人工核实",而这里交易所已经明确回答了"我没收到"——结果是确定的,
 不该塞给人去核实。"""
+
+_FILL_BACKFILL_OVERLAP = timedelta(hours=1)
+"""对账拉成交时,游标比本地最新成交时间提前多久。见 `_reconcile_account`。"""
 
 LIVE_CONNECTION_FRESHNESS = timedelta(minutes=5)
 """实盘账户的 `exchange_credentials.last_verified_at` 超过这个时长没被

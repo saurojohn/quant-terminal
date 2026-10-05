@@ -25,6 +25,7 @@ from app.domain.enums import (
 )
 from app.domain.instruments import Instrument
 from app.domain.market_data import Kline
+from app.models.account import AccountEquitySnapshot
 from app.models.ml import MLAlgorithm
 from app.repositories.auto_trade import AutoTradeRepository
 from app.repositories.instrument import InstrumentRepository
@@ -756,6 +757,108 @@ class TestDrawdownCircuitBreaker:
 
         assert stats["tripped"] == 0
         assert mocked.called, "健康账户的 tick 应该照常执行"
+
+    async def _account_with_dense_equity(
+        self,
+        session: AsyncSession,
+        real_redis: Any,
+        samples: list[tuple[timedelta, str]],
+        **valves: Any,
+    ) -> dict[str, Any]:
+        """与 `_account_with_equity` 同义,但 `samples` 是 `(距 T0 多久, 权益)`,
+        且批量写入——密集采样的测试要写几千行,逐条 upsert 太慢。"""
+        state = await _setup(session, real_redis)
+        await _enable(
+            session, state["account_id"], model_id=state["model_id"],
+            universe_id=state["universe_id"], **valves,
+        )
+        session.add_all(
+            AccountEquitySnapshot(
+                account_id=state["account_id"],
+                ts=T0 - ago,
+                equity=Decimal(equity),
+                wallet_balance=Decimal(equity),
+                margin_ratio=None,
+            )
+            for ago, equity in samples
+        )
+        await session.commit()
+        return state
+
+    # 采样节奏与生产一致(`sample_account_equity` 每 5 分钟一次),数量要超过
+    # `list_equity_snapshots` 的默认 5000 条上限——约 17 天的采样就够了。
+    _STEP = timedelta(minutes=5)
+    _DENSE = 6000
+
+    async def test_recent_loss_is_seen_when_samples_exceed_the_row_limit(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """**回归测试:取数截断丢掉的是最新那一端。** 升序取前 5000 条时,账户
+        跑过约 17 天后读到的 `history[-1]` 是十几天前的权益,熔断对最近的
+        亏损完全失明。这里旧采样全是 100000、最近 8 小时跌到 80000——旧实现
+        只看得到前者,不会熔断。"""
+        recent = 100  # 最近 100 条 ≈ 8 小时
+        samples = [
+            (self._STEP * (self._DENSE - i), "100000" if i < self._DENSE - recent else "80000")
+            for i in range(self._DENSE)
+        ]
+        state = await self._account_with_dense_equity(
+            db_session, real_redis, samples, max_drawdown_pct=Decimal("0.15"),
+        )
+
+        with patch.object(
+            worker_module, "run_auto_trading_tick", side_effect=AssertionError("不该被调用")
+        ):
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 1
+        config = await AutoTradeRepository(db_session).get_config(state["account_id"])
+        assert config is not None and config.kill_switch_tripped is True
+        assert "20.00%" in (config.kill_switch_reason or "")
+
+    async def test_peak_older_than_the_fetched_rows_still_counts(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """取回来的只是最近一段采样,更早的历史高点要靠聚合查询补上。窗口内
+        60 天前有过 100000;最近 17 天在 90000 附近,最新跌到 84000——相对
+        取回的那段只跌了 6.7%,相对真正的峰值跌了 16%,应当熔断。"""
+        samples: list[tuple[timedelta, str]] = [(timedelta(days=60), "100000")]
+        recent = 50
+        samples += [
+            (self._STEP * (self._DENSE - i), "90000" if i < self._DENSE - recent else "84000")
+            for i in range(self._DENSE)
+        ]
+        state = await self._account_with_dense_equity(
+            db_session, real_redis, samples, max_drawdown_pct=Decimal("0.15"),
+        )
+
+        with patch.object(
+            worker_module, "run_auto_trading_tick", side_effect=AssertionError("不该被调用")
+        ):
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 1
+        config = await AutoTradeRepository(db_session).get_config(state["account_id"])
+        assert config is not None and config.kill_switch_tripped is True
+        assert "16.00%" in (config.kill_switch_reason or "")
+
+    async def test_dense_healthy_history_is_not_tripped(
+        self, db_session: AsyncSession, real_redis: Any
+    ) -> None:
+        """对照:同样超过行数上限的采样量,权益平稳就不该熔断——保证上面两条
+        是因为数据而触发,不是因为取数改了之后总会触发。"""
+        samples = [(self._STEP * (self._DENSE - i), "100000") for i in range(self._DENSE)]
+        await self._account_with_dense_equity(
+            db_session, real_redis, samples,
+            max_drawdown_pct=Decimal("0.15"), max_daily_loss_pct=Decimal("0.1"),
+        )
+
+        with patch.object(worker_module, "run_auto_trading_tick") as mocked:
+            mocked.return_value = AutoTradingTickResult(target_weights={}, achieved_weights={})
+            stats = await _run_auto_trading(db_session, redis=real_redis, now=T0)
+
+        assert stats["tripped"] == 0
+        assert mocked.called
 
     async def test_no_thresholds_configured_means_no_check(
         self, db_session: AsyncSession, real_redis: Any

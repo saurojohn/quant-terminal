@@ -77,6 +77,8 @@ class FakeOrderExchange:
         self._fetch_open_orders_response: list[dict[str, Any]] = []
         self._fetch_closed_orders_response: list[dict[str, Any]] = []
         self._fetch_my_trades_response: list[dict[str, Any]] = []
+        self.fetch_order_calls: list[tuple[str, str]] = []
+        self._fetch_order_responses: dict[str, dict[str, Any]] = {}
         self._watch_orders_batches: list[list[dict[str, Any]]] = []
         self._watch_my_trades_batches: list[list[dict[str, Any]]] = []
 
@@ -108,6 +110,13 @@ class FakeOrderExchange:
 
     async def cancel_order(self, exchange_order_id: str, symbol: str) -> None:
         self.cancel_order_calls.append((exchange_order_id, symbol))
+
+    async def fetch_order(self, order_id: str, symbol: str, params: Any = None) -> dict[str, Any]:
+        """按 id(或带 `t-` 的自定义 id)查单笔订单;不存在抛 `OrderNotFound`,与 ccxt 一致。"""
+        self.fetch_order_calls.append((order_id, symbol))
+        if order_id not in self._fetch_order_responses:
+            raise ccxt.OrderNotFound(f"gate ORDER_NOT_FOUND {order_id}")
+        return self._fetch_order_responses[order_id]
 
     async def fetch_orders(self, symbol: str, since: Any, limit: Any) -> list[dict[str, Any]]:
         self.fetch_orders_calls.append((symbol, since, limit))
@@ -369,43 +378,62 @@ class TestFetchOrderByClientId:
 
 
 class TestGateioFetchOrderByClientId:
-    """Gate.io 的 ccxt 后端实测不支持 `fetchOrders`(`ex.has["fetchOrders"]`
-    为 `None`,真调用抛 `ccxt.NotSupported`)——`GateioAdapter` 覆盖基类
-    实现,改用 `fetchOpenOrders`+`fetchClosedOrders`(见 `gateio.py::
-    fetch_order_by_client_id`)。这里覆盖的正是这个覆盖版本,不是基类的。"""
+    """Gate.io 的 ccxt 后端不支持 `fetchOrders`,`GateioAdapter` 覆盖基类实现,
+    直接按 id 查单笔订单(`GET /futures/{settle}/orders/{order_id}` 接受带 `t-`
+    的自定义 id,2026-10 在测试网实测:未完结/已成交/已撤销都查得到)。
+    这里覆盖的正是这个覆盖版本。"""
 
-    async def test_finds_the_matching_order_among_open_orders(self) -> None:
+    async def test_queries_the_order_directly_with_the_t_prefixed_custom_id(self) -> None:
         adapter, fake = await make_gateio_adapter()
-        fake._fetch_open_orders_response = [
-            {"id": "1", "clientOrderId": "other-order", "status": "open", "filled": "0"},
-            {"id": "123456789", "clientOrderId": "co-abc", "status": "open", "filled": "0", "average": None},
-        ]
+        fake._fetch_order_responses["t-co-abc"] = {
+            "id": "123456789", "clientOrderId": "t-co-abc", "status": "open", "filled": "0", "average": None,
+        }
 
         ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
 
         assert ack is not None
         assert ack.exchange_order_id == "123456789"
-        assert fake.fetch_closed_orders_calls == []  # 未完结订单里已经找到,不必再查已完结的
+        assert ack.client_order_id == "co-abc"  # 还原成提交时的那个
+        assert fake.fetch_order_calls == [("t-co-abc", "BTC/USDT:USDT")]
 
-    async def test_falls_back_to_closed_orders_when_not_open(self) -> None:
+    async def test_finds_a_canceled_order_that_never_filled(self) -> None:
+        """**这是旧实现的洞:** Gate.io 的已完结列表只有成交过的订单,没成交就被
+        撤销/过期的(比如没吃到量的 IOC 市价单)不在里面,被当成"没提交过"。"""
         adapter, fake = await make_gateio_adapter()
-        fake._fetch_open_orders_response = []
-        fake._fetch_closed_orders_response = [
-            {"id": "123456789", "clientOrderId": "co-abc", "status": "closed", "filled": "100", "average": "60000"},
-        ]
+        fake._fetch_order_responses["t-co-abc"] = {
+            "id": "42", "clientOrderId": "t-co-abc", "status": "canceled", "filled": "0",
+        }
 
         ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
 
-        assert ack is not None
-        assert ack.exchange_order_id == "123456789"
-        assert ack.filled_qty == Decimal(100) * Decimal("0.0001")
+        assert ack is not None and ack.status is OrderStatus.CANCELED
 
-    async def test_returns_none_when_not_found_in_either(self) -> None:
+    async def test_an_id_already_starting_with_t_is_not_prefixed_again(self) -> None:
+        """与 ccxt `gate.createOrder` 同一条规则:以 't' 开头的不再补前缀。"""
         adapter, fake = await make_gateio_adapter()
-        fake._fetch_open_orders_response = []
-        fake._fetch_closed_orders_response = []
+        fake._fetch_order_responses["tco"] = {"id": "7", "clientOrderId": "tco", "status": "open", "filled": "0"}
+
+        ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "tco")
+
+        assert ack is not None and ack.exchange_order_id == "7"
+        assert fake.fetch_order_calls == [("tco", "BTC/USDT:USDT")]
+
+    async def test_returns_none_only_when_the_exchange_says_order_not_found(self) -> None:
+        adapter, _ = await make_gateio_adapter()
 
         assert await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc") is None
+
+    async def test_other_errors_are_not_swallowed_as_not_found(self) -> None:
+        """查询本身失败必须让状态机走 SUBMISSION_UNKNOWN,而不是被当成"没提交过"
+        进而重试下单。"""
+        adapter, fake = await make_gateio_adapter()
+
+        async def boom(*args: Any, **kwargs: Any) -> Any:
+            raise ccxt.NetworkError("timeout")
+
+        fake.fetch_order = boom  # type: ignore[method-assign]
+        with pytest.raises(ccxt.NetworkError):
+            await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
 
 
 class TestFetchOpenOrders:
@@ -632,29 +660,6 @@ class TestConditionalOrders:
 class TestGateioClientOrderIdPrefix:
     """Gate.io 会在我们的 client order id 前补 `t-`(ccxt `gate.createOrder`),
     回报里的 `text` 带着它。不还原,幂等确认路径查不到自己刚提交的订单。"""
-
-    async def test_lookup_matches_an_order_the_exchange_returned_with_the_t_prefix(self) -> None:
-        adapter, fake = await make_gateio_adapter()
-        fake._fetch_open_orders_response = [
-            {"id": "1", "clientOrderId": "t-other-order", "status": "open", "filled": "0"},
-            {"id": "123456789", "clientOrderId": "t-co-abc", "status": "open", "filled": "0", "average": None},
-        ]
-
-        ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
-
-        assert ack is not None
-        assert ack.exchange_order_id == "123456789"
-
-    async def test_lookup_finds_a_prefixed_order_among_closed_orders(self) -> None:
-        adapter, fake = await make_gateio_adapter()
-        fake._fetch_open_orders_response = []
-        fake._fetch_closed_orders_response = [
-            {"id": "42", "clientOrderId": "t-co-abc", "status": "closed", "filled": "100", "average": "60000"},
-        ]
-
-        ack = await adapter.fetch_order_by_client_id("BTC/USDT:USDT", "co-abc")
-
-        assert ack is not None and ack.exchange_order_id == "42"
 
     async def test_acks_carry_the_client_order_id_we_submitted(self) -> None:
         """WS 推送与对账用 `ack.client_order_id` 去本地找订单行,必须是提交时的那个。"""

@@ -567,6 +567,12 @@ class LiveTradingEngine:
 
         # 确认没查到——安全重试一次,用同一个 client_order_id。这是本状态机
         # 里唯一一次真正的重试,再失败就不再自动做任何事。
+        #
+        # **"安全"完全取决于上面那次查询是精确的,而不是交易所会拒绝重复 id。**
+        # Gate.io 测试网实测:同一个 client id 提交两次会成立两笔订单,不报错。
+        # 所以适配器的 `fetch_order_by_client_id` 必须按 id 精确查(Gate.io 的实现
+        # 直接查单笔订单),不能靠扫最近 N 条列表——那种实现漏掉哪怕一类订单
+        # (比如没成交就被撤销的),这里就会把已提交的单再提交一遍。
         logger.info(
             "账户 %d 的订单(client_order_id=%s)确认未在交易所成立,安全重试一次",
             self.account_id, client_order_id,

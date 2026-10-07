@@ -217,3 +217,71 @@ async def test_emergency_close_flattens_a_real_position(
     assert result.fully_flat, result.failed
     assert [c["symbol"] for c in result.closed] == [SYMBOL]
     assert await _signed_position(adapter) == 0
+
+
+async def _collect(stream: Any, sink: list[Any], errors: list[BaseException]) -> None:
+    try:
+        async for item in stream:
+            sink.append(item)
+    except asyncio.CancelledError:
+        raise
+    except BaseException as exc:  # noqa: BLE001 — 订阅失败要在断言消息里看得到
+        errors.append(exc)
+
+
+async def _wait_for(predicate: Any, timeout: float = 20.0) -> bool:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        if predicate():
+            return True
+        await asyncio.sleep(0.5)
+    return False
+
+
+async def test_websocket_streams_deliver_the_orders_and_fills_of_a_real_order(adapter: Any) -> None:
+    """`live_fill_listener` 依赖 `watch_orders()`/`watch_my_trades()` 真的收到合约订单
+    的推送。ccxt.pro 的 Gate.io 在没指定市场/类型时默认订阅现货——那样连接是通的、
+    心跳是绿的,却永远收不到合约成交。"""
+    orders: list[Any] = []
+    trades: list[Any] = []
+    errors: list[BaseException] = []
+    seen: list[str] = []  # 收到的原始消息摘要(不含凭据),断言失败时用来定位
+    original_handle = adapter._pro.handle_message
+
+    def recording_handle(client: Any, message: Any) -> Any:
+        if isinstance(message, dict):
+            seen.append(
+                f"{message.get('channel')}/{message.get('event')} err={message.get('error')} "
+                f"result={str(message.get('result'))[:120]}"
+            )
+        return original_handle(client, message)
+
+    adapter._pro.handle_message = recording_handle
+    tasks = [
+        asyncio.create_task(_collect(adapter.watch_orders(), orders, errors)),
+        asyncio.create_task(_collect(adapter.watch_my_trades(), trades, errors)),
+    ]
+    try:
+        # 必须等两条订阅都确认成功再下单:建立连接 + 加载市场要好几秒,订阅确认之前
+        # 发生的成交不会补推(`live_fill_listener` 靠对账 cron 兜住那个窗口)。
+        subscribed = await _wait_for(
+            lambda: any("futures.orders/subscribe" in m for m in seen)
+            and any("futures.usertrades/subscribe" in m for m in seen),
+            timeout=40,
+        )
+        assert subscribed, f"订阅没有在 40 秒内建立成功,订阅错误 {errors!r},原始消息 {seen[:12]!r}"
+        ack = await adapter.place_order(
+            SYMBOL, OrderSide.BUY, OrderType.MARKET, QTY,
+            client_order_id=new_client_order_id(), time_in_force=TimeInForce.IOC,
+        )
+        got_trade = await _wait_for(lambda: any(t.exchange_order_id == ack.exchange_order_id for t in trades))
+        got_order = await _wait_for(lambda: any(o.exchange_order_id == ack.exchange_order_id for o in orders))
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert got_trade, f"watch_my_trades 没收到合约成交推送(收到 {len(trades)} 条,订阅错误 {errors!r},原始消息 {seen[:12]!r})"
+    assert got_order, f"watch_orders 没收到合约订单推送(收到 {len(orders)} 条,订阅错误 {errors!r},原始消息 {seen[:12]!r})"
+    fills = [t for t in trades if t.exchange_order_id == ack.exchange_order_id]
+    assert sum((t.qty for t in fills), Decimal(0)) == QTY, "WS 成交数量必须与下单量一致(张数换算)"

@@ -71,6 +71,9 @@ class FakeOrderExchange:
         self.fetch_closed_orders_calls: list[tuple[Any, Any, Any, Any]] = []
         self.fetch_my_trades_calls: list[tuple[Any, Any, Any, Any]] = []
         self.watch_orders_calls = 0
+        self.watch_params_seen: list[Any] = []
+        self.uid: str | None = None
+        self.account_calls = 0
         self.watch_my_trades_calls = 0
         self._create_order_response: dict[str, Any] | Exception = {}
         self._fetch_orders_response: list[dict[str, Any]] = []
@@ -140,7 +143,9 @@ class FakeOrderExchange:
         self.fetch_my_trades_calls.append((symbol, since, limit, params))
         return self._fetch_my_trades_response
 
-    async def watch_orders(self) -> list[dict[str, Any]]:
+    async def watch_orders(
+        self, symbol: Any = None, since: Any = None, limit: Any = None, params: Any = None
+    ) -> list[dict[str, Any]]:
         """`self._pro` 与 `self._exchange` 在测试里是同一个对象(见
         `CcxtAdapter.__init__`:构造时只传 `exchange`,`pro_exchange` 省略时
         复用同一个),所以这个假类同时承担 REST 与 WS 两侧的替身。批次消费完
@@ -148,15 +153,24 @@ class FakeOrderExchange:
         循环,断言时用 `pytest.raises` 包住消费过程,不能让测试永远挂起。
         """
         self.watch_orders_calls += 1
+        self.watch_params_seen.append(params)
         if not self._watch_orders_batches:
             raise RuntimeError("watch_orders exhausted (fake)")
         return self._watch_orders_batches.pop(0)
 
-    async def watch_my_trades(self) -> list[dict[str, Any]]:
+    async def watch_my_trades(
+        self, symbol: Any = None, since: Any = None, limit: Any = None, params: Any = None
+    ) -> list[dict[str, Any]]:
         self.watch_my_trades_calls += 1
+        self.watch_params_seen.append(params)
         if not self._watch_my_trades_batches:
             raise RuntimeError("watch_my_trades exhausted (fake)")
         return self._watch_my_trades_batches.pop(0)
+
+    async def privateFuturesGetSettleAccounts(self, params: Any) -> dict[str, Any]:
+        """Gate.io 合约账户接口——响应里的 `user` 就是 WS 私有频道要的 uid。"""
+        self.account_calls += 1
+        return {"user": 1666, "currency": "USDT", "total": "1000"}
 
     async def close(self) -> None:
         pass
@@ -693,3 +707,40 @@ def test_generated_client_order_ids_fit_gateios_28_character_limit() -> None:
     assert len(ids) == 100, "必须仍然足够随机"
     assert all(len(i) <= 28 for i in ids)
     assert all(not i.startswith("t") for i in ids), "以 t 开头会让 ccxt 不补前缀,还原逻辑对不上"
+
+
+class TestGateioWebSocketSubscription:
+    """ccxt.pro 的 Gate.io 在没指定市场类型时订阅**现货**频道、且合约私有频道要求
+    uid——两者在测试网实测都会让 `live_fill_listener` 收不到任何合约成交。"""
+
+    async def test_subscriptions_ask_for_the_swap_market(self) -> None:
+        adapter, fake = await make_gateio_adapter()
+        # 没有批次:第一次调用记下参数后就抛(假替身用抛异常模拟断线)
+        with pytest.raises(RuntimeError):
+            async for _ in adapter.watch_my_trades():
+                pass
+
+        assert fake.watch_params_seen == [{"type": "swap"}]
+
+    async def test_the_uid_comes_from_the_futures_account_and_is_fetched_once(self) -> None:
+        adapter, fake = await make_gateio_adapter()
+        fake._watch_orders_batches = [[], []]
+
+        with pytest.raises(RuntimeError):
+            async for _ in adapter.watch_orders():
+                pass
+        with pytest.raises(RuntimeError):
+            async for _ in adapter.watch_orders():
+                pass
+
+        assert fake.uid == "1666"
+        assert fake.account_calls == 1, "已经有 uid 就不再查"
+
+    async def test_other_exchanges_get_no_extra_params_and_no_uid_lookup(self) -> None:
+        adapter, fake = await make_binance_adapter()
+        with pytest.raises(RuntimeError):
+            async for _ in adapter.watch_orders():
+                pass
+
+        assert fake.watch_params_seen == [{}]
+        assert fake.account_calls == 0

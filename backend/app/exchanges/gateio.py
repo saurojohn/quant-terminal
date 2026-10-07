@@ -107,6 +107,33 @@ class GateioAdapter(CcxtAdapter):
         `settle` 时的默认钱包判断变化。"""
         return {"settle": SETTLE, "type": "swap"}
 
+    async def _prepare_watch(self) -> None:
+        """**合约私有频道要求先有用户 uid**(ccxt.pro:`gate requires uid to
+        subscribe`)。uid 不属于必填凭据,要自己用 REST 查出来再设上。没有这一步,
+        指定了合约市场之后订阅直接抛 `ArgumentsRequired`——`live_fill_listener`
+        的监督循环会不停重连失败。"""
+        if getattr(self._pro, "uid", None):
+            return
+        # 用合约账户接口里的 `user` 字段,不用 `GET /account/detail`:后者要求 Key 另有
+        # "账户"读取权限(实测:只勾了合约权限的 Key 会得到 FORBIDDEN),而这里只需要
+        # 下单本来就必须有的合约权限。
+        account = await with_retry(
+            lambda: self._exchange.privateFuturesGetSettleAccounts({"settle": SETTLE}),
+            self._retry_policy,
+        )
+        uid = str(account["user"])
+        self._pro.uid = uid
+        self._exchange.uid = uid
+
+    def _watch_params(self) -> dict[str, Any]:
+        """**WebSocket 订阅必须显式指定合约市场。** 不指定市场时 ccxt.pro 的
+        `watchOrders`/`watchMyTrades` 按默认类型(现货)订阅 `spot.usertrades`——
+        连接是通的、心跳是绿的,却永远收不到合约订单和成交(2026-10 在测试网实测:
+        下一笔真实市价单,`watch_my_trades` 一条都没收到)。`live_fill_listener`
+        于是整个失效,而它的健康检查只看订阅任务在不在跑。与 `_balance_params`
+        同一个"ccxt 默认钱包/市场在 Gate.io 上不对"的问题。"""
+        return {"type": "swap"}
+
     def _to_exchange_amount(self, symbol: str, qty: Decimal) -> Decimal:
         """Gate.io 的 `create_order` 要的是**合约张数**,不是标的数量——
         与 `to_contracts()` 已经承担的换算是同一个规则(见 `base.py::

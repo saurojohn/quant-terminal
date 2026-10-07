@@ -910,15 +910,26 @@ class CcxtAdapter:
         )
         return [self._to_exchange_fill(row) for row in rows]
 
+    def _watch_params(self) -> dict[str, Any]:
+        """`watch_orders`/`watch_my_trades` 的额外参数。默认没有;Gate.io 覆盖——
+        见 `GateioAdapter._watch_params`。"""
+        return {}
+
+    async def _prepare_watch(self) -> None:
+        """订阅前的准备工作(每次订阅循环开始时调一次)。默认什么都不做;
+        Gate.io 要先查出用户 uid,见 `GateioAdapter._prepare_watch`。"""
+
     async def watch_orders(self) -> AsyncIterator[ExchangeOrderAck]:
+        await self._prepare_watch()
         while True:
-            rows = await self._pro.watch_orders()
+            rows = await self._pro.watch_orders(None, None, None, self._watch_params())
             for row in rows:
                 yield self._to_order_ack(str(row["symbol"]), row)
 
     async def watch_my_trades(self) -> AsyncIterator[ExchangeFill]:
+        await self._prepare_watch()
         while True:
-            rows = await self._pro.watch_my_trades()
+            rows = await self._pro.watch_my_trades(None, None, None, self._watch_params())
             for row in rows:
                 yield self._to_exchange_fill(row)
 

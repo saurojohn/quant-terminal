@@ -31,6 +31,10 @@ from app.scripts.testnet_smoke import SYMBOL, _assert_sandbox, _load_env_file
 from app.services.emergency import close_all_positions
 from app.services.live_engine import LiveTradingEngine, new_client_order_id
 from app.worker import _POSITION_DRIFT, _reconcile_account
+from tests.test_auto_trading_service import (  # noqa: F401  (fixtures)
+    _isolated_artifact_dir,
+    real_redis,
+)
 from tests.test_live_engine import _seed_instrument, _seed_live_account
 
 _load_env_file()
@@ -285,3 +289,100 @@ async def test_websocket_streams_deliver_the_orders_and_fills_of_a_real_order(ad
     assert got_order, f"watch_orders 没收到合约订单推送(收到 {len(orders)} 条,订阅错误 {errors!r},原始消息 {seen[:12]!r})"
     fills = [t for t in trades if t.exchange_order_id == ack.exchange_order_id]
     assert sum((t.qty for t in fills), Decimal(0)) == QTY, "WS 成交数量必须与下单量一致(张数换算)"
+
+
+async def test_auto_trading_tick_opens_and_closes_a_real_position(
+    db_session: AsyncSession, adapter: Any, real_redis: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """自动调仓整条链路对真实测试网:模型打分 → 调仓计划 → `LiveTradingEngine` →
+    真实下单 → 持仓。再跑一轮应当不动(已在目标权重);把最低分门槛调到不可能达到
+    时目标为空仓,应当把持仓平掉。
+
+    行情/模型用 `tests/test_auto_trading_service.py` 的合成数据(选哪个标的由模型
+    决定),标记价用测试网的真实价格,保证下单量与交易所的真实规则相符。"""
+    import app.services.auto_trading as auto_trading_module
+    from app.repositories.auto_trade import AutoTradeRepository
+    from app.repositories.universe import UniverseRepository
+    from app.services.auto_trading import run_auto_trading_tick, snapshot_config
+    from tests.conftest import seed_last_trade
+    from tests.test_auto_trading_service import (
+        BTC,
+        ETH,
+        HOUR,
+        SOL,
+        T0,
+        _seed_three_symbols,
+        _train_a_real_model,
+    )
+
+    ids = await _seed_three_symbols(db_session)
+    account_id = await _seed_live_account(db_session)
+    row = await TradingRepository(db_session).get_account_row(account_id)
+    assert row is not None
+    user_id = row.user_id
+    universe = await UniverseRepository(db_session, user_id).get_or_create_adhoc(
+        list(ids.values()), T0 + 10 * HOUR
+    )
+    model_id = await _train_a_real_model(db_session, user_id, ids, universe.id)
+
+    for symbol in (BTC, ETH, SOL):
+        ticker = await adapter._exchange.fetch_ticker(symbol)
+        await seed_last_trade(real_redis, "gateio", symbol, str(ticker["last"]))
+
+    engine = LiveTradingEngine(
+        account_row=row, adapter=adapter, instrument_repo=InstrumentRepository(db_session),
+        trading_repo=TradingRepository(db_session), redis=real_redis,
+    )
+
+    async def fake_create_engine_for(*args: Any, **kwargs: Any) -> LiveTradingEngine:
+        return engine
+
+    monkeypatch.setattr(auto_trading_module, "create_engine_for", fake_create_engine_for)
+
+    auto_repo = AutoTradeRepository(db_session)
+
+    async def tick(*, min_score: Decimal | None = None) -> Any:
+        config = await auto_repo.upsert_config(
+            account_id, model_id=model_id, universe_id=universe.id, enabled=True,
+            top_n=1, allow_short=False, leverage_cap=Decimal(1), interval="1h",
+            min_rebalance_interval_minutes=1, margin_buffer=Decimal("0.10"),
+            min_weight_change=Decimal("0.05"), min_score=min_score,
+            max_notional_per_tick=Decimal(5000),
+        )
+        await db_session.commit()
+        return await run_auto_trading_tick(
+            db_session, snapshot_config(config), account_id=account_id, user_id=user_id,
+            ts=T0 + 90 * HOUR, redis=real_redis,
+        )
+
+    async def held() -> dict[str, Decimal]:
+        await asyncio.sleep(2)
+        return {p.symbol: p.qty for p in await adapter.fetch_positions() if p.qty != 0}
+
+    # 1. 开仓
+    first = await tick()
+    assert first.order_count >= 1, f"应当下出订单,skipped={first.skipped}"
+    assert not [s for s in first.skipped if "未被接受" in s["reason"]], first.skipped
+    positions = await held()
+    assert len(positions) == 1, f"top_n=1,应当只持有一个标的:{positions}"
+    symbol, qty = next(iter(positions.items()))
+    notional = qty * Decimal(str((await adapter._exchange.fetch_ticker(symbol))["last"]))
+    balance = await adapter.fetch_balance()
+    assert Decimal("0.5") * balance.total < notional < Decimal("1.1") * balance.total, (
+        f"名义价值 {notional} 应当接近权益 {balance.total}(杠杆 1、权重 100%、留 10% 保证金缓冲)"
+    )
+
+    # 2. 再跑一轮:收敛,不翻向、不超限。(调仓器每轮按剩余保证金补仓,所以可能
+    #    再下一小笔,直到贴近 `margin_buffer` 留出的上限。)
+    second = await tick()
+    assert not [s for s in second.skipped if "未被接受" in s["reason"]], second.skipped
+    after = await held()
+    assert list(after) == [symbol], f"仍然只持有同一个标的:{after}"
+    assert qty <= after[symbol], "不该减仓"
+    new_notional = after[symbol] * Decimal(str((await adapter._exchange.fetch_ticker(symbol))["last"]))
+    assert new_notional < Decimal("1.1") * (await adapter.fetch_balance()).total
+
+    # 3. 门槛高到没有任何标的够格 → 目标空仓 → 平掉
+    third = await tick(min_score=Decimal(1000))
+    assert third.order_count >= 1
+    assert await held() == {}, "目标空仓时应当把持仓平掉"

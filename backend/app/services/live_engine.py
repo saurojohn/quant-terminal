@@ -456,6 +456,19 @@ class LiveTradingEngine:
            `_resolve_ambiguous_submission()` 处理。
         5. 成功 → 回填 `exchange_order_id` 与最终状态,提交本地事务。
         """
+        if exchange != self._exchange:
+            # **适配器绑死在账户自己的交易所上,下单一定发往那里。** 调用方传了
+            # 别的交易所(API 请求体里的 `exchange`、或标的池混了别家的合约),
+            # 订单照样发往本账户的交易所,本地订单行却挂在另一家的合约行上——
+            # 成交回填、对账、持仓核对都按合约行对不上号。交易所之间同名的统一
+            # 符号(如 BTC/USDT:USDT)让这种错位不会报任何错,所以在这里拒绝。
+            return PlaceOrderResult(
+                accepted=False,
+                rejection=Rejection(
+                    "exchange_mismatch",
+                    f"账户在 {self._exchange} 上交易,不能提交 {exchange} 的订单",
+                ),
+            )
         instrument = await self._instrument_repo.get_by_symbol(exchange, symbol)
         if instrument is None:
             return PlaceOrderResult(

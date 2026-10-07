@@ -235,6 +235,27 @@ class TestPlaceOrderHappyPath:
         assert orders[0].status is OrderStatus.FILLED
         assert orders[0].exchange_order_id == "ex-1"
 
+    async def test_an_order_for_another_exchange_is_rejected_before_any_network_call(
+        self, db_session: AsyncSession
+    ) -> None:
+        """适配器绑死在账户自己的交易所上。调用方传了别家的 `exchange`,订单
+        会照样发往本账户的交易所,本地订单行却挂在别家的合约行上。"""
+        account_id = await _seed_live_account(db_session)
+        await _seed_instrument(db_session)
+        adapter = FakeLiveAdapter()
+        adapter.place_order_responses = [_ack()]
+        engine = await _make_engine(db_session, account_id, adapter)
+
+        result = await engine.place_order(
+            exchange="binance", symbol=SYMBOL, side=OrderSide.BUY, order_type=OrderType.MARKET,
+            qty=Decimal(1), ts=T0,
+        )
+
+        assert result.accepted is False
+        assert result.rejection is not None and result.rejection.code == "exchange_mismatch"
+        assert adapter.place_order_calls == []
+        assert await TradingRepository(db_session).list_orders(account_id) == []
+
     async def test_sell_side_fill_is_signed_negative(self, db_session: AsyncSession) -> None:
         account_id = await _seed_live_account(db_session)
         await _seed_instrument(db_session)
